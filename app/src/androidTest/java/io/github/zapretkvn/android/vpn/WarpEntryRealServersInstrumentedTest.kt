@@ -235,6 +235,20 @@ class WarpEntryRealServersInstrumentedTest {
         assertTrue("the entry was not paused after the fallback", WarpHopSuspension.active(null))
     }
 
+    /**
+     * Owner request 2026-11-28 (the WARP edge scan, core patch 0035): the host drops every UDP packet to the account's block and
+     * the fixed alternates (`android-scan-e2e.sh`), and the real service still brings a real server up through the hop, over a
+     * WireGuard edge that the core's scan found with real handshakes on a protected socket (not over MASQUE).
+     */
+    @Test
+    fun aScannedEdgeCarriesTheHopWhenTheFixedEdgesAreDropped() = runBlocking {
+        assumeTrue("the host must drop the fixed WARP edges (run through android-scan-e2e.sh)", shell("cat /data/local/tmp/kvn-hop-scan") == "1")
+        assertAnyAnswersThroughTheHop(servers("vless_subscription_url").map { ManagedProfileFactory.subscription(listOf(it)) })
+        val log = coreMessages()
+        assertTrue("the scan did not run${hopLog()}", log.any { "WARP scan: " in it && "edges answered" in it })
+        assertTrue("the hop came up over MASQUE, not over a scanned edge${hopLog()}", log.none { "WARP tunnel answered at masque" in it })
+    }
+
     private fun servers(key: String) = (ImportParser.parse(
         fetch(JSONObject(subscription()!!).getString(key)),
         ProfileSource.Url,
