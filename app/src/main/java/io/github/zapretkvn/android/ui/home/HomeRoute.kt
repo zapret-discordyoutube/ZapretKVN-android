@@ -10,12 +10,14 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.zapretkvn.android.BuildConfig
 import io.github.zapretkvn.android.clientreports.FailureReport
 import io.github.zapretkvn.android.clientreports.SendStatus
+import io.github.zapretkvn.android.config.Ipv6OfferPolicy
 import io.github.zapretkvn.android.network.probes.services.ServiceCatalog
 import io.github.zapretkvn.android.ui.AppDependencies
 import io.github.zapretkvn.android.ui.AppNavigation
 import io.github.zapretkvn.android.ui.AppPickerMode
 import io.github.zapretkvn.android.ui.CurrentServerLabel
 import io.github.zapretkvn.android.ui.nav.AppTab
+import io.github.zapretkvn.android.vpn.Ipv6OfferReason
 import io.github.zapretkvn.android.vpn.VpnConnectionState
 import io.github.zapretkvn.android.vpn.runtime.ServerFamilyReadout
 
@@ -35,6 +37,7 @@ fun HomeRoute(deps: AppDependencies, nav: AppNavigation, padding: PaddingValues)
     val sessionServices = deps.vpn.serviceAvailability.collectAsStateWithLifecycle()
     val directServices = deps.directServices.collectAsStateWithLifecycle()
     val failureReport by deps.failureReport.collectAsStateWithLifecycle()
+    val ipv6Offer by deps.vpn.ipv6Offer.collectAsStateWithLifecycle()
 
     val activeProfile = state.profiles.firstOrNull { it.id == state.settings.activeProfileId }
     val summary = activeProfile?.let { state.serverSummaries[it.id] }
@@ -98,6 +101,15 @@ fun HomeRoute(deps: AppDependencies, nav: AppNavigation, padding: PaddingValues)
         slowServerSwitch = state.settings.slowServerSwitch,
         failureReport = failureReport?.toUi(),
         warpOffer = !state.settings.warpEntryHop,
+        // The button disappears once the user turned the setting on (the reconnect clears the hint too).
+        ipv6Offer = ipv6Offer
+            ?.takeUnless { it.reason == Ipv6OfferReason.SETTING_OFF && state.settings.serverIpv6First }
+            ?.let {
+                Ipv6OfferUi(
+                    text = Ipv6OfferPolicy.text(it.reason, it.server),
+                    button = Ipv6OfferPolicy.BUTTON.takeIf { _ -> it.reason == Ipv6OfferReason.SETTING_OFF },
+                )
+            },
     )
     val callbacks = remember(deps, nav) {
         HomeCallbacks(
@@ -127,6 +139,7 @@ fun HomeRoute(deps: AppDependencies, nav: AppNavigation, padding: PaddingValues)
             onSlowServerSwitchChange = deps.profiles.settings::setSlowServerSwitch,
             onOpenServices = { nav.switchTab(AppTab.Services) },
             onSendReport = deps.sendFailureReport,
+            onEnableIpv6First = { deps.profiles.settings.setServerIpv6First(true) },
             onOpenWarpSetting = {
                 WarpOfferSpotlight.request()
                 nav.openSettingsPage(io.github.zapretkvn.android.ui.settings.SettingsPage.Advanced.id)

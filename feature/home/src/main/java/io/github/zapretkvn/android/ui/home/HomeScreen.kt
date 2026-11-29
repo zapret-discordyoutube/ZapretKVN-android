@@ -135,6 +135,12 @@ data class HomeServerUi(
 /** Состояние кнопки «Отправить отчёт» у ошибки подключения. */
 enum class ReportButtonState { Available, Sending, Sent, Queued, Hidden }
 
+/**
+ * «У сервера есть IPv6» (владелец 2026-11-29): сервер не ответил по IPv4. [button] — подпись кнопки, которая включает
+ * «IPv6 к серверу первым»; null — только текст (у сети нет IPv6). Приложение само ничего не включает.
+ */
+data class Ipv6OfferUi(val text: String, val button: String?)
+
 /** Проверка пути до сервера после отказа и отчёт о нём (решения владельца 19.11.2026). */
 data class FailureReportUi(
     /** Идёт проверка пути. */
@@ -168,6 +174,8 @@ data class HomeUi(
     val failureReport: FailureReportUi? = null,
     /** Вход через WARP выключен: карточка ошибки предлагает его включить (владелец 2026-11-26). */
     val warpOffer: Boolean = false,
+    /** Подсказка «IPv4 не ответил, у сервера есть IPv6»; null — нечего показать. */
+    val ipv6Offer: Ipv6OfferUi? = null,
 )
 
 class HomeCallbacks(
@@ -188,6 +196,8 @@ class HomeCallbacks(
     val onSendReport: () -> Unit = {},
     /** «Включить вход через WARP»: страница «Дополнительно» с подсвеченным переключателем. */
     val onOpenWarpSetting: () -> Unit = {},
+    /** Кнопка подсказки об IPv6: включает «IPv6 к серверу первым» и переподключает (только по нажатию). */
+    val onEnableIpv6First: () -> Unit = {},
 )
 
 /**
@@ -365,6 +375,26 @@ private fun Hero(ui: HomeUi, callbacks: HomeCallbacks) {
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center,
                     )
+                }
+            }
+        }
+
+        ui.ipv6Offer?.let { offer ->
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(MaterialTheme.shapes.medium)
+                    .background(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f))
+                    .padding(Spacing.m)
+                    .testTag("home-ipv6-offer"),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(offer.text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("home-ipv6-offer-text"))
+                offer.button?.let { label ->
+                    androidx.compose.material3.Button(
+                        onClick = callbacks.onEnableIpv6First,
+                        modifier = Modifier.fillMaxWidth().testTag("home-ipv6-offer-enable"),
+                    ) { Text(label) }
                 }
             }
         }

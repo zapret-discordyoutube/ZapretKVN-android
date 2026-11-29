@@ -28,6 +28,8 @@ import io.github.zapretkvn.android.config.ParsedConfig
 import io.github.zapretkvn.android.config.RuntimeConfigBuilder
 import io.github.zapretkvn.android.config.RuntimeConfigOptions
 import io.github.zapretkvn.android.config.RuntimeConfigResult
+import io.github.zapretkvn.android.config.Ipv6OfferPolicy
+import io.github.zapretkvn.android.vpn.Ipv6Offer
 import io.github.zapretkvn.android.config.ServerIpv6First
 import io.github.zapretkvn.android.slots.SlotRoutes
 import io.github.zapretkvn.android.diagnostics.DiagnosticRuntimeMap
@@ -80,6 +82,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.yield
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** Кандидат замены сервера, выбранный после отказа запуска; сохраняется после готовности. */
 internal data class PendingReplacement(
@@ -485,6 +488,9 @@ internal class SessionStarter(
         RuntimeLog.configure(uiSettings.resetStalledFlows)
         val uplinkIpv6 = uplinkHasIpv6(underlying.network)
         val serverIpv6First = ServerIpv6First.enabled(uiSettings.serverIpv6First, uplinkIpv6)
+        // A new attempt starts without the old «У сервера есть IPv6» hint; the facts below let a failed start say why IPv4 may be the problem.
+        controller.publishIpv6Offer(null)
+        dialFacts = DialFacts(uiSettings.serverIpv6First, uplinkIpv6, underlying.network)
         // Naive line selected: apps get IPv4 answers only (owner 2026-11-29, see NaiveIpv4Policy); the user's own switch still wins.
         val naiveIpv4 = NaiveIpv4Policy.forced(effectiveConfig.root, BootstrapConfig.selectedProxyTag(effectiveConfig))
         val dnsIpv4Only = uiSettings.proxyIpv4Only || naiveIpv4
@@ -1015,6 +1021,7 @@ internal class SessionStarter(
         val switched = budget.apart(StartupFallbackPolicy.budgetMillis(verifyMillis)) {
             fallbackTo(candidates, session, plan, dnsServer, budget, verifyMillis, dead)
         }
+        offerIpv6IfPossible(session, plan.currentId)
         if (switched != null) {
             events.onStartupFallback(session, dead, switched.first, code)
             return VerifiedServer(switched.second, switched = true)
@@ -1141,6 +1148,40 @@ internal class SessionStarter(
             }
         }
     }
+
+    /** What the family decision of the running start was based on (setting, network IPv6, the network the app dials from). */
+    private class DialFacts(val settingOn: Boolean, val uplinkIpv6: Boolean, val network: android.net.Network?)
+
+    @Volatile private var dialFacts: DialFacts? = null
+
+    /**
+     * The selected server did not answer over IPv4 (a start check failed): when its name has an IPv6 address and IPv6 was not
+     * used (setting off, or the network has none), the screen gets the hint of [Ipv6OfferPolicy]. The setting is never
+     * changed here (owner 2026-11-29: nothing on the sly); only the user's button turns it on.
+     */
+    private suspend fun offerIpv6IfPossible(session: CoreSession, failedTag: String) {
+        val facts = dialFacts ?: return
+        if (facts.settingOn && facts.uplinkIpv6) return // IPv6 was tried first already
+        val host = outboundServer(session.profileConfig.root, failedTag) ?: return
+        val hasIpv6 = withContext(Dispatchers.IO) {
+            withTimeoutOrNull(2_000L) {
+                runCatching {
+                    val addresses = facts.network?.getAllByName(host) ?: java.net.InetAddress.getAllByName(host)
+                    addresses.any { it is java.net.Inet6Address }
+                }.getOrDefault(false)
+            } ?: false
+        }
+        val reason = Ipv6OfferPolicy.decide(facts.settingOn, facts.uplinkIpv6, hasIpv6) ?: return
+        controller.publishIpv6Offer(Ipv6Offer(reason, failedTag))
+        controller.publishDiagnosticWarning(Ipv6OfferPolicy.text(reason, SecretRedactor.redactInline(failedTag)))
+    }
+
+    private fun outboundServer(root: kotlinx.serialization.json.JsonObject?, tag: String): String? =
+        (root?.get("outbounds") as? kotlinx.serialization.json.JsonArray)
+            ?.mapNotNull { it as? kotlinx.serialization.json.JsonObject }
+            ?.firstOrNull { (it["tag"] as? kotlinx.serialization.json.JsonPrimitive)?.content == tag }
+            ?.get("server")?.let { it as? kotlinx.serialization.json.JsonPrimitive }?.content
+            ?.trim()?.takeIf { it.isNotEmpty() }
 
     /** Собственный глобальный IPv6 у основной сети (LinkProperties, без зондов); любая ошибка — «нет». */
     private fun uplinkHasIpv6(network: android.net.Network?): Boolean {

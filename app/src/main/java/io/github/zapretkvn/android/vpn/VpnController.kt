@@ -55,6 +55,7 @@ class VpnController(
     private val mutableSlots = MutableStateFlow<List<SlotState>>(emptyList())
     private val mutableMessage = MutableStateFlow<String?>(null)
     private val mutablePathStatus = MutableStateFlow(PathStatus.Ok)
+    private val mutableIpv6Offer = MutableStateFlow<Ipv6Offer?>(null)
     private val mutableHomeVisible = MutableStateFlow(false)
     private val mutableDiagnosticsVisible = MutableStateFlow(false)
     private val latestGeneration = AtomicLong(0)
@@ -90,6 +91,17 @@ class VpnController(
      * любая смена состояния и новое поколение сессии сбрасывают флаг.
      */
     val pathStatus: StateFlow<PathStatus> = mutablePathStatus.asStateFlow()
+
+    /**
+     * «У сервера есть IPv6» (владелец 2026-11-29): сервер не ответил по IPv4, а настройка «IPv6 к серверу первым» выключена
+     * или у сети нет IPv6. Экран показывает текст и, при выключенной настройке, кнопку; сама настройка не меняется.
+     * Новая попытка подключения сбрасывает подсказку.
+     */
+    val ipv6Offer: StateFlow<Ipv6Offer?> = mutableIpv6Offer.asStateFlow()
+
+    internal fun publishIpv6Offer(offer: Ipv6Offer?) {
+        mutableIpv6Offer.value = offer
+    }
     val sessionStats: StateFlow<VpnSessionStats> = mutableSessionStats.asStateFlow()
     val diagnostics: StateFlow<DiagnosticState> = diagnosticsRecorder.diagnostics
 
