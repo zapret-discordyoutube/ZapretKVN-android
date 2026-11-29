@@ -103,6 +103,29 @@ class NaiveImportTest {
     }
 
     @Test
+    fun `IPv6 first reaches the naive server dial through the runtime builder and off leaves it alone`() {
+        // The stock client's forwarder dials the real server by NAME with sing-box's own dialer (patch 0029), so the
+        // resolver strategy of the outbound is what races the families and remembers the winner (patch 0020).
+        val stored = ManagedProfileFactory.subscription(managed().servers)
+        fun naive(ipv6First: Boolean): JsonObject {
+            val result = RuntimeConfigBuilder.build(
+                ParsedConfig.parse(stored),
+                options = RuntimeConfigOptions(
+                    naiveExecutablePath = "/data/app/lib/arm64/libnaive.so", serverIpv6First = ipv6First,
+                    dnsMode = io.github.zapretkvn.android.config.DnsMode.Android,
+                ),
+            )
+            val ready = result as? RuntimeConfigResult.Ready ?: error("expected a runtime config, got $result")
+            return (ParsedConfig.parse(ready.json).root!!["outbounds"] as JsonArray)
+                .map { it as JsonObject }.single { it["type"]?.jsonPrimitive?.content == "naive" }
+        }
+        val on = naive(true)["domain_resolver"] as? JsonObject ?: error("the naive outbound got no resolver")
+        assertEquals("prefer_ipv6", on["strategy"]?.jsonPrimitive?.content)
+        val off = naive(false)["domain_resolver"]
+        assertTrue("off keeps the old resolver", off == null || (off as? JsonObject)?.get("strategy") == null)
+    }
+
+    @Test
     fun `without the client a profile with a naive server is refused clearly`() {
         val stored = ManagedProfileFactory.subscription(managed().servers)
         val result = RuntimeConfigBuilder.build(ParsedConfig.parse(stored), options = RuntimeConfigOptions())
