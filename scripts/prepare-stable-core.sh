@@ -26,7 +26,8 @@ fi
 }
 
 git -C "$WINDOWS_ROOT" fetch --quiet --tags origin
-WINDOWS_TAG="$(git -C "$WINDOWS_ROOT" tag --list 'v[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname | head -n 1)"
+# Only stable tags pair: the Windows repository also carries dev tags (v0.9.0-devN) that sort above the stable ones.
+WINDOWS_TAG="$(git -C "$WINDOWS_ROOT" tag --list 'v[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -n 1 || true)"
 [[ "$WINDOWS_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || {
     echo "No stable Windows tag found in $WINDOWS_ROOT" >&2
     exit 1
