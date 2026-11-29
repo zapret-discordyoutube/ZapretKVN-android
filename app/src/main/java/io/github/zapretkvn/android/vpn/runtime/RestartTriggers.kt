@@ -10,6 +10,7 @@ package io.github.zapretkvn.android.vpn.runtime
 internal object RestartTriggers {
     const val REPLACEMENT_REASON = "Переключение на резервный сервер"
     const val GENERIC = "restart"
+    const val NAIVE_IPV4_REASON = "Смена IP-семейства DNS: naive-сервер"
 
     /** Все причины, которые приложение передаёт в перезапуск, и их триггеры. */
     val KNOWN: Map<String, String> = linkedMapOf(
@@ -26,6 +27,7 @@ internal object RestartTriggers {
         "Смена IP-стратегии DNS" to "dns_strategy_change",
         "Смена блокировки QUIC" to "quic_block_change",
         "Смена «IPv6 к серверу первым»" to "server_ipv6_first_change",
+        NAIVE_IPV4_REASON to "naive_ipv4_policy",
         "Смена «Вход через WARP»" to "warp_entry_hop_change",
         "Аккаунт WARP зарегистрирован" to "warp_account_registered",
         "Смена раздельных серверов" to "service_slots_change",

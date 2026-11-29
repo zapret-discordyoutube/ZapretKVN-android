@@ -91,6 +91,10 @@ internal class CoreSession(
     serviceProbePaths: AndroidServiceProbePaths,
     /** Раздельные серверы этой сессии (docs/SERVICE_SLOTS.md); null — слоты не используются. */
     val slotPlan: SlotPlan? = null,
+    /** The user's own «Только IPv4» switch at the start of this session. */
+    val userIpv4Only: Boolean = false,
+    /** Whether the DNS of this session already hands apps IPv4 answers only (the switch, or a naive line, see NaiveIpv4Policy). */
+    val dnsIpv4Applied: Boolean = false,
 ) : AutoCloseable {
     /** JSON профиля этой сессии (текст [profileConfig]). */
     val profileJson: String get() = profileConfig.raw

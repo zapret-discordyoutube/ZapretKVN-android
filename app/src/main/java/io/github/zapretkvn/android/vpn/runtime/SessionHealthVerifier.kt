@@ -9,6 +9,7 @@ import io.github.zapretkvn.android.network.probes.VpnHealthStageOutcome
 import io.github.zapretkvn.android.diagnostics.RuntimeErrors
 import io.github.zapretkvn.android.diagnostics.ServerAddressRedactor
 import io.github.zapretkvn.android.network.VpnNetworkLostException
+import io.github.zapretkvn.android.network.probes.VpnHealthPipeline
 import io.github.zapretkvn.android.network.probes.VpnHealthTimeoutException
 import io.github.zapretkvn.android.clientreports.HealthCheckFact
 import io.github.zapretkvn.android.clientreports.ProbeTargets
@@ -28,11 +29,12 @@ internal class SessionHealthVerifier(private val container: AppContainer) {
         config: ParsedConfig,
         dnsServer: String,
         reportStages: Boolean,
+        firstAnswerCapMillis: Long = VpnHealthPipeline.NO_FIRST_ANSWER_CAP,
     ): HealthCheckResult {
         val startedAt = System.currentTimeMillis()
         val startedElapsed = android.os.SystemClock.elapsedRealtime()
         val result = try {
-            runPipeline(session, config, dnsServer, reportStages)
+            runPipeline(session, config, dnsServer, reportStages, firstAnswerCapMillis)
         } catch (cancelled: CancellationException) {
             // Бюджет запуска кончился на проверке: сервер не дал рабочего трафика за отведённое время.
             // Это отказ, а не отмена; отмена — переключение или остановка.
@@ -58,6 +60,7 @@ internal class SessionHealthVerifier(private val container: AppContainer) {
         config: ParsedConfig,
         dnsServer: String,
         reportStages: Boolean,
+        firstAnswerCapMillis: Long,
     ): HealthCheckResult {
         val controller = container.vpnController
         val token = session.generation
@@ -67,6 +70,7 @@ internal class SessionHealthVerifier(private val container: AppContainer) {
             proxyIpFamily = BootstrapConfig.selectedProxyIpFamily(config),
             strictPrivateDns = session.networkPolicyKey.strictPrivateDns,
             transportWarm = session::proxyTrafficSeen,
+            firstAnswerCapMillis = firstAnswerCapMillis,
             onNetworkLease = { identity -> controller.recordConnectionVpnNetwork(token, identity.toString()) },
             onNetworkLost = { controller.recordConnectionVpnNetwork(token, lost = true) },
             onStageStarted = { stage ->

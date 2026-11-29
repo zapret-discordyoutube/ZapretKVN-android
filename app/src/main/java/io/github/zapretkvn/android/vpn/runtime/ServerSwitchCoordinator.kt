@@ -2,6 +2,7 @@ package io.github.zapretkvn.android.vpn.runtime
 
 import io.github.zapretkvn.android.AppContainer
 import io.github.zapretkvn.android.config.ParsedConfig
+import io.github.zapretkvn.android.config.NaiveIpv4Policy
 import io.github.zapretkvn.android.diagnostics.RuntimeErrors
 import io.github.zapretkvn.android.diagnostics.RuntimeLog
 import io.github.zapretkvn.android.diagnostics.VpnFailureStates
@@ -244,6 +245,7 @@ internal class ServerSwitchCoordinator(
                 host.showForeground(ForegroundState.Connected)
                 controller.clearConnectionIdentity(session.generation)
                 onExitChanged(session)
+                ensureIpv4Policy(session, outboundTag)
                 if (checkError != null) {
                     val failure = VpnFailureStates.from(checkError)
                     timeline("Выбранный ${server(outboundTag)} не ответил на проверку связи (${failure.code}); выбор оставлен.")
@@ -453,6 +455,7 @@ internal class ServerSwitchCoordinator(
                 setLinkLost(session, false, "переключение на ${server(toId)}")
                 controller.clearConnectionIdentity(session.generation)
                 onExitChanged(session)
+                ensureIpv4Policy(session, toId)
             }
             is SwitchOutcome.RolledBack -> {
                 supervisor.onSwitchResult(episode, committed = false)
@@ -475,6 +478,24 @@ internal class ServerSwitchCoordinator(
                 )
             }
         }
+    }
+
+    /**
+     * A naive line became the active server while this session's DNS still hands apps IPv6 answers: the naive entries refuse
+     * IPv6 destinations and an app does not fall back (field log 2026-11-29). The DNS rules are fixed when the core starts,
+     * so the policy of [NaiveIpv4Policy] needs one restart; the other way round nothing is restarted (IPv4-only is harmless).
+     */
+    private fun ensureIpv4Policy(session: CoreSession, toTag: String) {
+        val needed = session.userIpv4Only || NaiveIpv4Policy.forced(session.profileConfig.root, toTag)
+        if (!needed || session.dnsIpv4Applied) return
+        timeline("Активен naive-сервер ${server(toTag)}: приложениям отдаются только адреса IPv4, перезапуск VPN.")
+        ops.restart(
+            profileId = session.profileId,
+            reason = RestartTriggers.NAIVE_IPV4_REASON,
+            startId = 0,
+            updaterRouting = null,
+            expectedGeneration = session.generation,
+        )
     }
 
     /** Проверка кандидата после команды селектора: тот же DNS/HTTPS, что при подключении. */

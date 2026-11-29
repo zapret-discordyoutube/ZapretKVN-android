@@ -42,4 +42,9 @@ internal data class FailoverTarget(
      */
     val valid: Boolean,
     val maintenance: Boolean = false,
+    /**
+     * The entry this line goes through ([EntryKey]); lines of the same entry fail together, so a replacement prefers another
+     * entry (owner 2026-11-29: no retry storm against the same entry).
+     */
+    val entry: String? = null,
 )

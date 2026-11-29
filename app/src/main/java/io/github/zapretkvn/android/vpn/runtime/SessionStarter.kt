@@ -23,6 +23,7 @@ import io.github.zapretkvn.android.config.WarpEdges
 import io.github.zapretkvn.android.config.WarpHopFacts
 import io.github.zapretkvn.android.config.WarpHopSuspension
 import io.github.zapretkvn.android.config.ForcedProxyDomains
+import io.github.zapretkvn.android.config.NaiveIpv4Policy
 import io.github.zapretkvn.android.config.ParsedConfig
 import io.github.zapretkvn.android.config.RuntimeConfigBuilder
 import io.github.zapretkvn.android.config.RuntimeConfigOptions
@@ -484,9 +485,13 @@ internal class SessionStarter(
         RuntimeLog.configure(uiSettings.resetStalledFlows)
         val uplinkIpv6 = uplinkHasIpv6(underlying.network)
         val serverIpv6First = ServerIpv6First.enabled(uiSettings.serverIpv6First, uplinkIpv6)
+        // Naive line selected: apps get IPv4 answers only (owner 2026-11-29, see NaiveIpv4Policy); the user's own switch still wins.
+        val naiveIpv4 = NaiveIpv4Policy.forced(effectiveConfig.root, BootstrapConfig.selectedProxyTag(effectiveConfig))
+        val dnsIpv4Only = uiSettings.proxyIpv4Only || naiveIpv4
         RuntimeLog.app(
             4,
-            "настройки сессии: dns=${dnsMode.name} ipv4Only=${uiSettings.proxyIpv4Only} blockQuic=${uiSettings.blockQuic} " +
+            "настройки сессии: dns=${dnsMode.name} ipv4Only=${uiSettings.proxyIpv4Only} naiveIpv4=$naiveIpv4 " +
+                "blockQuic=${uiSettings.blockQuic} " +
                 "resetStalledFlows=${uiSettings.resetStalledFlows} serverIpv6First=$serverIpv6First " +
                 "(настройка=${uiSettings.serverIpv6First}, IPv6 у сети=$uplinkIpv6) warpEntryHop=${uiSettings.warpEntryHop}",
         )
@@ -607,7 +612,7 @@ internal class SessionStarter(
                 enableTrafficStats = true,
                 options = RuntimeConfigOptions(
                     dnsMode = dnsMode,
-                    proxyIpv4Only = uiSettings.proxyIpv4Only,
+                    proxyIpv4Only = dnsIpv4Only,
                     blockQuic = uiSettings.blockQuic,
                     serverIpv6First = serverIpv6First,
                     entryHop = EntryHopOptions(
@@ -719,6 +724,8 @@ internal class SessionStarter(
             serviceProbePaths = container.serviceProbePaths,
             latencyStore = container.serverLatencyStore,
             slotPlan = slotPlan?.takeIf { it.specs.isNotEmpty() },
+            userIpv4Only = uiSettings.proxyIpv4Only,
+            dnsIpv4Applied = dnsIpv4Only,
         )
         if (!sessions.registerPending(session, token)) {
             session.close()
@@ -932,12 +939,27 @@ internal class SessionStarter(
 
     private class VerifiedServer(val health: HealthCheckResult, val switched: Boolean)
 
+    /** The selected server has at least one replacement in its group that the start would try. */
+    private fun hasFallbackCandidates(session: CoreSession, failedBefore: String?): Boolean {
+        val plan = FailoverPlanner.plan(session.profileConfig, session.runtimeSelections(), session.primaryGroupTag) ?: return false
+        return PathSupervisor.rank(
+            plan,
+            container.serverLatencyStore.failoverHints(session.profileId),
+            excluded = setOfNotNull(failedBefore),
+        ).isNotEmpty()
+    }
+
     /** Та же проверка DNS/HTTPS для выбранного сервера и для каждого кандидата. */
     private suspend fun verifyServer(session: CoreSession, json: String, dnsServer: String): HealthCheckResult =
         verifyServer(session, ParsedConfig.parse(json), dnsServer)
 
-    private suspend fun verifyServer(session: CoreSession, config: ParsedConfig, dnsServer: String): HealthCheckResult =
-        healthVerifier.verify(session, config, dnsServer, reportStages = true)
+    private suspend fun verifyServer(
+        session: CoreSession,
+        config: ParsedConfig,
+        dnsServer: String,
+        firstAnswerCapMillis: Long = VpnHealthPipeline.NO_FIRST_ANSWER_CAP,
+    ): HealthCheckResult =
+        healthVerifier.verify(session, config, dnsServer, reportStages = true, firstAnswerCapMillis = firstAnswerCapMillis)
 
     /**
      * Проверяет выбранный сервер; если мёртв именно он
@@ -959,8 +981,16 @@ internal class SessionStarter(
         failedBefore: String?,
     ): VerifiedServer {
         verifyKnownDeadFirst(session, dnsServer, budget, failedBefore)?.let { return it }
+        // Fast failover (owner 2026-11-29): the selected line of a start that has other lines to go to gets one cold round
+        // (5 s) to answer; a fallback candidate below keeps the whole cold budget, because a cold healthy line measured
+        // on the emulator needed more than 5 s and was wrongly dropped with the cap.
+        val firstCap = if (!hopActedInAttempt && hasFallbackCandidates(session, failedBefore)) {
+            VpnHealthPipeline.FIRST_ANSWER_DEADLINE_MILLIS
+        } else {
+            VpnHealthPipeline.NO_FIRST_ANSWER_CAP
+        }
         val failure = try {
-            return VerifiedServer(verifyServer(session, selected, dnsServer), switched = false)
+            return VerifiedServer(verifyServer(session, selected, dnsServer, firstCap), switched = false)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Throwable) {

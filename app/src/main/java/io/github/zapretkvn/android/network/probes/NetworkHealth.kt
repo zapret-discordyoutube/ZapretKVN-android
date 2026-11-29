@@ -419,12 +419,18 @@ class VpnHealthPipeline internal constructor(
         onNetworkLost: () -> Unit = {},
         onStageStarted: (VpnHealthStage) -> Unit = {},
         onStageFinished: (VpnHealthStage, VpnHealthStageOutcome, String?) -> Unit = { _, _, _ -> },
+        /**
+         * Fast failover (owner 2026-11-29): the longest a cold line may take for its first DNS answer before it counts as
+         * silent. Only the selected line of a start that has other lines to go to passes [FIRST_ANSWER_DEADLINE_MILLIS]; a
+         * fallback candidate keeps the whole cold budget (measured: a cold healthy line needed more than 5 s).
+         */
+        firstAnswerCapMillis: Long = NO_FIRST_ANSWER_CAP,
     ): HealthCheckResult {
         val lease = lane?.acquireOrNull(ProbeLane.Owner.Connect, ProbeLane.CONNECT_WAIT_MILLIS)
         try {
             return verifyOnLane(
                 mode, internalDnsServer, proxyIpFamily, strictPrivateDns, transportWarm,
-                onNetworkLease, onNetworkLost, onStageStarted, onStageFinished,
+                onNetworkLease, onNetworkLost, onStageStarted, onStageFinished, firstAnswerCapMillis,
             )
         } finally {
             lease?.release()
@@ -441,6 +447,7 @@ class VpnHealthPipeline internal constructor(
         onNetworkLost: () -> Unit,
         onStageStarted: (VpnHealthStage) -> Unit,
         onStageFinished: (VpnHealthStage, VpnHealthStageOutcome, String?) -> Unit,
+        firstAnswerCapMillis: Long,
     ): HealthCheckResult {
         onStageStarted(VpnHealthStage.AwaitVpnNetwork)
         if (VpnTestHooks.consumeHealthFailureOverride()) {
@@ -495,6 +502,7 @@ class VpnHealthPipeline internal constructor(
                             deadlineElapsedRealtimeMillis = healthDeadline,
                             onStageStarted = onStageStarted,
                             onStageFinished = onStageFinished,
+                            firstAnswerCapMillis = firstAnswerCapMillis,
                         )
                     }
                 }
@@ -515,6 +523,7 @@ class VpnHealthPipeline internal constructor(
         deadlineElapsedRealtimeMillis: Long,
         onStageStarted: (VpnHealthStage) -> Unit,
         onStageFinished: (VpnHealthStage, VpnHealthStageOutcome, String?) -> Unit,
+        firstAnswerCapMillis: Long,
     ): HealthCheckResult {
         if (VpnTestHooks.consumeDnsProbeFailure()) {
                 val failedStage = if (mode == DnsMode.Automatic || mode == DnsMode.Secure) {
@@ -550,6 +559,7 @@ class VpnHealthPipeline internal constructor(
                     strictPrivateDns,
                     transportWarm,
                     deadlineElapsedRealtimeMillis,
+                    firstAnswerCapMillis,
                     { stage ->
                         if (!decided.get()) {
                             runningDnsStage.set(stage)
@@ -670,12 +680,13 @@ class VpnHealthPipeline internal constructor(
         strictPrivateDns: Boolean,
         transportWarm: () -> Boolean,
         deadlineElapsedRealtimeMillis: Long,
+        firstAnswerCapMillis: Long,
         onStageStarted: (VpnHealthStage) -> Unit,
         onStageFinished: (VpnHealthStage, VpnHealthStageOutcome, String?) -> Unit,
     ) {
         // Холодный транспорт: повтор до общего срока (с запасом на вердикт), а не отказ.
         val coldBudget = (deadlineElapsedRealtimeMillis - SystemClock.elapsedRealtime() - COLD_RETRY_MARGIN_MILLIS)
-            .coerceAtLeast(0L)
+            .coerceIn(0L, firstAnswerCapMillis)
         val retryWhileCold: (Throwable) -> Boolean = { !transportWarm() }
         if (mode == DnsMode.Automatic || mode == DnsMode.Secure) {
             StrictPrivateDnsProbe.resolve(budgetMillis = coldBudget, retryWhen = retryWhileCold) {
@@ -1282,6 +1293,16 @@ class VpnHealthPipeline internal constructor(
          * общий тайм-аут VPN-120.
          */
         const val COLD_RETRY_MARGIN_MILLIS = 5_500L
+
+        /**
+         * Fast failover (owner 2026-11-29): a cold line that has given no DNS answer after one round (UDP 2.5 s + TCP 2.5 s) is
+         * silent, so the start moves to the next line instead of repeating rounds until the 20 s limit (field: 16-18 s on a
+         * dead line). 5 s now; the owner will make it 3 s once the routes through Russia are removed.
+         */
+        const val FIRST_ANSWER_DEADLINE_MILLIS = 5_000L
+
+        /** No cap: the whole cold budget (a fallback candidate, a switch in a running session). */
+        const val NO_FIRST_ANSWER_CAP = Long.MAX_VALUE
 
         /**
          * Strict Private DNS: Android проверяет резолвер заново на каждой новой

@@ -83,6 +83,8 @@ internal class PathSupervisor(
     private val deadUntil = mutableMapOf<String, Long>()
     private val avoidUntil = mutableMapOf<String, Long>()
     private val switchTimes = ArrayDeque<Long>()
+    /** Confirmed failures in a row per server: the pause before it is tried again grows 1, 5, then 10 minutes (never a ban). */
+    private val strikes = mutableMapOf<String, Int>()
 
     val busy: Boolean get() = state != State.Idle
 
@@ -98,6 +100,7 @@ internal class PathSupervisor(
         deadUntil.clear()
         avoidUntil.clear()
         switchTimes.clear()
+        strikes.clear()
     }
 
     /** Эпизод прерван извне (смена сервера пользователем, остановка). */
@@ -146,6 +149,7 @@ internal class PathSupervisor(
         if (alive) {
             state = State.Idle
             mutedUntil[probing.serverId] = now + FALSE_ALARM_MUTE_MILLIS
+            strikes.remove(probing.serverId)
             return PathDecision.Ignore("false alarm")
         }
         if (plan == null || plan.currentId != probing.serverId) {
@@ -170,7 +174,9 @@ internal class PathSupervisor(
         hints: Map<String, LatencyHint>,
         now: Long,
     ): PathDecision {
-        deadUntil[plan.currentId] = now + DEAD_SERVER_COOLDOWN_MILLIS
+        val strike = (strikes[plan.currentId] ?: 0) + 1
+        strikes[plan.currentId] = strike
+        deadUntil[plan.currentId] = now + backoffMillis(strike)
         pruneSwitches(now)
         val candidate = candidates(plan, hints).firstOrNull()
         if (candidate == null) {
@@ -285,7 +291,9 @@ internal class PathSupervisor(
             hints: Map<String, LatencyHint>,
             excluded: Set<String> = emptySet(),
             avoided: Set<String> = emptySet(),
-        ): List<FailoverTarget> = plan.targets
+        ): List<FailoverTarget> {
+            val currentEntry = plan.targets.firstOrNull { it.id == plan.currentId }?.entry
+            return plan.targets
             .asSequence()
             .filter { it.id != plan.currentId && it.valid && !it.maintenance }
             .filter { it.id !in excluded }
@@ -293,11 +301,14 @@ internal class PathSupervisor(
             .withIndex()
             .sortedWith(
                 compareBy<IndexedValue<FailoverTarget>> { it.value.id in avoided }
+                    // Another entry first: lines of the failed entry fail with it (still allowed when nothing else is left).
+                    .thenBy { currentEntry != null && it.value.entry == currentEntry }
                     .thenBy { hints[it.value.id]?.millis ?: Int.MAX_VALUE }
                     .thenBy { it.index },
             )
             .map { it.value }
             .toList()
+        }
 
         /** Сервер ответил на пробу: подсказки о нём не проверяются снова столько времени. */
         const val FALSE_ALARM_MUTE_MILLIS = 60_000L
@@ -310,6 +321,13 @@ internal class PathSupervisor(
 
         /** Подтверждённо мёртвый сервер не рассматривается как кандидат. */
         const val DEAD_SERVER_COOLDOWN_MILLIS = 5 * 60_000L
+
+        /** Pause before a failed line is tried again: 1 min, then 5 min, then 10 min (owner 2026-11-29). */
+        fun backoffMillis(strike: Int): Long = when {
+            strike <= 1 -> 60_000L
+            strike == 2 -> DEAD_SERVER_COOLDOWN_MILLIS
+            else -> 10 * 60_000L
+        }
 
         /** После отказа и текущего, и кандидата автоматика ждёт восстановления сети. */
         const val NETWORK_WIDE_HOLD_MILLIS = 2 * 60_000L

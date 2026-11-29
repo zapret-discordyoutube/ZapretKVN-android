@@ -78,7 +78,7 @@ internal object FailoverPlanner {
             }
             val maintenance = (listOf("name", "remarks", "group").mapNotNull { key -> outbound.text(key) } + tag)
                 .any { value -> value.lowercase(Locale.ROOT) in MAINTENANCE_MARKERS }
-            FailoverTarget(tag, valid = valid, maintenance = maintenance)
+            FailoverTarget(tag, valid = valid, maintenance = maintenance, entry = EntryKey.of(outbound.text("server")))
         }
         if (targets.firstOrNull { it.id == current }?.valid != true) return null
         return FailoverPlan(group.tag, current, checkNotNull(typeOf(current)), targets)
