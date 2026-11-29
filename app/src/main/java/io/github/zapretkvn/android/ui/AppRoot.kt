@@ -82,6 +82,8 @@ class AppDependencies(
     val restartVpn: () -> Unit,
     val installUpdate: () -> Unit,
     val createDiagnosticShare: suspend () -> Intent,
+    /** «Проверить соединение»: проверка пути до серверов, возвращает окно отправки с одним журналом. */
+    val runPathTest: suspend (Boolean, Boolean, (Int, Int) -> Unit) -> Intent = { _, _, _ -> Intent() },
     /** Страница обращений в поддержку: открытое зеркало сайта или входная страница Zapret Links (ждёт сеть). */
     val resolveSupportUrl: suspend () -> String,
     /** Проверка сервисов без VPN: результаты (только в памяти) и нажатие на карточку. */

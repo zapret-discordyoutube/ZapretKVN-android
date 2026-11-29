@@ -39,6 +39,7 @@ import io.github.zapretkvn.android.diagnostics.DiagnosticState
 import io.github.zapretkvn.android.diagnostics.DiagnosticStopAttempt
 import io.github.zapretkvn.android.vpn.VpnConnectionState
 import io.github.zapretkvn.core.designsystem.DiagnosticShareButton
+import io.github.zapretkvn.core.designsystem.PathTestButton
 import io.github.zapretkvn.core.designsystem.FactRow
 import io.github.zapretkvn.core.designsystem.Spacing
 import io.github.zapretkvn.core.designsystem.Tone
@@ -58,6 +59,8 @@ fun DiagnosticsScreen(
     diagnostics: DiagnosticState,
     onCreateDiagnosticShare: suspend () -> Intent,
     onClearDnsCache: () -> Unit,
+    /** «Проверить соединение»: один полный журнал проверки пути до серверов. */
+    onRunPathTest: suspend (Boolean, Boolean, (Int, Int) -> Unit) -> Intent = { _, _, _ -> Intent() },
     /** Адрес страницы обращений: открытое зеркало сайта или входная страница Zapret Links; пустая строка — не открывать. */
     onResolveSupportUrl: suspend () -> String = { "" },
 ) {
@@ -78,6 +81,18 @@ fun DiagnosticsScreen(
     SettingsPageList(contentPadding, tag = "diagnostics-screen") {
         item(key = "summary", contentType = "summary") {
             SummaryCard(summary, vpnState, onCreateDiagnosticShare, onResolveSupportUrl)
+        }
+
+        item(key = "path-test", contentType = "path-test") {
+            ZapretCard {
+                Text("Проверка соединения", style = MaterialTheme.typography.titleSmall)
+                HintText(
+                    "Проверяет DNS, TCP и рукопожатие до сохранённых серверов теми же клиентами, что и подключение, " +
+                        "12 попыток на сервер, и собирает один полный журнал. Пароли и ключи в него не попадают. " +
+                        "Для чистого замера выключите VPN.",
+                )
+                PathTestButton(onRunPathTest = onRunPathTest, modifier = Modifier.fillMaxWidth())
+            }
         }
 
         item(key = DiagnosticsSections.Error, contentType = "section") {

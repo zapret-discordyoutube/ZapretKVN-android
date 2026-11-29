@@ -121,6 +121,7 @@ class MainActivity : ComponentActivity() {
             },
             installUpdate = ::requestUpdateInstall,
             createDiagnosticShare = { container.diagnosticExporter.createShareIntent() },
+            runPathTest = { includeNames, allServers, onProgress -> container.pathTestService.run(includeNames, allServers, onProgress) },
             resolveSupportUrl = { withContext(Dispatchers.IO) { SupportLinks.resolve() } },
             directServices = container.directServiceChecker.state,
             checkServicesDirect = container.directServiceChecker::check,

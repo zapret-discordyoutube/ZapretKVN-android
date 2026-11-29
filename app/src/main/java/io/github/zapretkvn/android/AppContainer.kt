@@ -221,12 +221,17 @@ class AppContainer(
         packageAvailability = AndroidPackageAvailability(appContext.packageManager),
     )
     val vpnController = VpnController(appContext, appCrashStore.read())
+    val pathTestService = io.github.zapretkvn.android.diagnostics.pathtest.PathTestService(
+        appContext, profileStore, vpnController,
+        activeProfileId = { uiSettingsStore.settings.first().activeProfileId },
+    )
     val diagnosticExporter = DiagnosticExporter(
         context = appContext,
         settingsStore = uiSettingsStore,
         vpnController = vpnController,
         crashStore = appCrashStore,
         subscriptionFetchJournal = subscriptionFetchJournal,
+        extraEntries = pathTestService::lastLogEntries,
     ).also(DiagnosticExporter::cleanupStaleFiles)
     val appForeground = AppForeground(appContext as Application)
     // Обновления идут напрямую даже при включённом VPN; через VPN — только если прямой путь не сработал.

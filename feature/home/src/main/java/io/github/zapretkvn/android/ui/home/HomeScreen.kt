@@ -99,6 +99,7 @@ import io.github.zapretkvn.android.vpn.VpnConnectionState
 import io.github.zapretkvn.android.vpn.VpnSessionStats
 import io.github.zapretkvn.core.designsystem.CardTitle
 import io.github.zapretkvn.core.designsystem.DiagnosticShareButton
+import io.github.zapretkvn.core.designsystem.PathTestButton
 import io.github.zapretkvn.core.designsystem.FlagBadge
 import io.github.zapretkvn.core.designsystem.Motion
 import io.github.zapretkvn.core.designsystem.PresetPicker
@@ -174,6 +175,8 @@ class HomeCallbacks(
     val onSelectPreset: (RoutingPreset) -> Unit,
     val createDiagnosticShare: suspend () -> Intent,
     val onCheckServices: () -> Unit,
+    /** «Проверить соединение» после отказа запуска. */
+    val runPathTest: suspend (Boolean, Boolean, (Int, Int) -> Unit) -> Intent = { _, _, _ -> Intent() },
     /** «Показать IP»: единственный запрос внешнего IP, только по нажатию. */
     val onRequestExternalIp: () -> Unit,
     val onSlowServerSwitchChange: (Boolean) -> Unit = {},
@@ -369,6 +372,7 @@ private fun Hero(ui: HomeUi, callbacks: HomeCallbacks) {
                 error = state,
                 context = ui.errorContext,
                 onCreateDiagnosticShare = callbacks.createDiagnosticShare,
+                onRunPathTest = callbacks.runPathTest,
                 report = ui.failureReport,
                 onSendReport = callbacks.onSendReport,
                 warpOffer = ui.warpOffer,
@@ -1110,6 +1114,7 @@ private fun VpnErrorDetails(
     error: VpnConnectionState.Error,
     context: VpnErrorContext,
     onCreateDiagnosticShare: suspend () -> Intent,
+    onRunPathTest: suspend (Boolean, Boolean, (Int, Int) -> Unit) -> Intent,
     report: FailureReportUi?,
     onSendReport: () -> Unit,
     warpOffer: Boolean = false,
@@ -1185,6 +1190,12 @@ private fun VpnErrorDetails(
             onCreateDiagnosticShare = onCreateDiagnosticShare,
             modifier = Modifier.fillMaxWidth(),
             testTag = "vpn-error-share-diagnostics",
+        )
+        // Отказ запуска чаще всего про путь до сервера: предлагаем проверить его прямо здесь.
+        PathTestButton(
+            onRunPathTest = onRunPathTest,
+            modifier = Modifier.fillMaxWidth(),
+            testTag = "vpn-error-path-test",
         )
     }
 }

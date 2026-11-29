@@ -910,3 +910,15 @@ Gate: APK не выпускается при failed fixture, instrumented test, 
 - [Pinned core: status/log command server](https://github.com/shtorm-7/sing-box-extended/blob/ff11f007ec798136a5de258f947a4f34011a37ea/daemon/started_service.go)
 - [Pinned core: internal Clash API creation from PlatformLogWriter](https://github.com/shtorm-7/sing-box-extended/blob/ff11f007ec798136a5de258f947a4f34011a37ea/box.go)
 - [Pinned core: traffic manager](https://github.com/shtorm-7/sing-box-extended/blob/ff11f007ec798136a5de258f947a4f34011a37ea/experimental/clashapi/trafficontrol/manager.go)
+
+## Проверка соединения (path test)
+
+Заказ владельца 2026-11-29 (случай молчащих фронтов timama/timentry: TCP открывается, рукопожатие никто не читает, и нельзя было отличить сеть телефона от сервера). Кнопка «Проверить соединение» есть на странице «Диагностика» и под ошибкой запуска. Она собирает ОДИН полный журнал (текст и JSONL), который отдают целиком.
+
+- **Правило владельца: проверка идёт теми же клиентами, что и подключение.** Шаг «настоящий клиент» запускает stock `libnaive.so` (сетевой стек Chromium) с теми же флагами `--listen=socks://… --proxy=https://… --log=`, но с ПОДДЕЛЬНЫМИ случайными учётными данными (`NaiveClientProbe`). Рабочий сервер отвечает на поддельный вход HTTP-ошибкой (`ERR_TUNNEL_CONNECTION_FAILED`): это успех, туннель с настоящим видом клиента поднялся. Своих ClientHello, отпечатков и «вариантов камуфляжа» у проверки нет: иначе клиент работал бы одним образом, а диагностика другим.
+- **Контроль.** Платформенный TLS (Conscrypt) и контрольный хост (`cp.cloudflare.com`) отделяют «сеть режет всё» от «режется только вид клиента».
+- **12 попыток.** Раунд идёт тремя шагами рядом (TCP, платформенный TLS, настоящий клиент). Явно здоровый хост останавливается после 4 чистых раундов, нечистый проходит все 12: так «3 из 12» (перегруженный фронт) отличается от «0 из 12» (постоянное правило). Вердикты: `ok`, `silent_after_tcp`, `reset_after_tcp`, `intermittent`, `fingerprint_dependent`, `control_also_fails`, `tcp_blocked`, `dns_failed`, `not_run`.
+- **Журнал** `diagnostics/pathtest/PathTestLog`: хосты скрыты стабильным `ep-…`, настоящие имена только по отметке «Показать имена серверов» на этот запуск; ни учётных данных, ни ключей, ни ссылок подписок. Последний журнал лежит в `noBackupFilesDir/path-test` и едет внутри следующего архива диагностики (`path-test/last.txt`, `last.jsonl`).
+- **Известное отличие от работающего клиента:** в соединении TCP-ногу naive ведёт через loopback-форвардер ядра (`--host-resolver-rules`), проверка запускает naive напрямую. TLS, а значит и отпечаток, в обоих случаях у naive; различие пишется в заметки журнала.
+- **Покрытие:** шаг настоящего клиента есть только у naive. Для остальных протоколов проверка даёт DNS и TCP и честно пишет `not_run`.
+- Проверено на настоящих данных (эмулятор, stock `libnaive.so`): 3 рабочих хоста `tunnel_up` 4/4, timama и timentry `ERR_TIMED_OUT` и молчащий платформенный TLS, вердикт `silent_after_tcp` 0/4.

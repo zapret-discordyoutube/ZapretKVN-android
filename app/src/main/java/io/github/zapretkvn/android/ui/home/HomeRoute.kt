@@ -102,6 +102,7 @@ fun HomeRoute(deps: AppDependencies, nav: AppNavigation, padding: PaddingValues)
             onOpenRouting = { nav.switchTab(AppTab.Routing) },
             onSelectPreset = { preset -> deps.routing.applyPreset(preset) },
             createDiagnosticShare = deps.createDiagnosticShare,
+            runPathTest = deps.runPathTest,
             // Остановленный VPN: проверка напрямую; подключённый: проверка сессии (через VPN и напрямую).
             onCheckServices = {
                 if (deps.vpn.state.value is VpnConnectionState.Stopped) deps.checkServicesDirect()

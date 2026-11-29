@@ -50,6 +50,8 @@ class DiagnosticExporter(
     private val vpnController: VpnController,
     private val crashStore: AppCrashStore,
     private val subscriptionFetchJournal: SubscriptionFetchJournal = SubscriptionFetchJournal(),
+    /** Extra archive entries (name to bytes), e.g. the last path-test log: one file carries everything. */
+    private val extraEntries: () -> List<Pair<String, ByteArray>> = { emptyList() },
 ) {
     private val appContext = context.applicationContext
     private val exportDirectory = File(appContext.cacheDir, DIRECTORY_NAME)
@@ -73,7 +75,11 @@ class DiagnosticExporter(
                 // Одно действие — один архив: сводка (адреса закрыты, как раньше) и весь подробный
                 // журнал работы на диске (с доменами и IP-адресами, решение владельца 2026-11-08).
                 target.outputStream().buffered().use { stream ->
-                    RuntimeLog.writeZip(stream, listOf(ZipExtra(REPORT_ENTRY_NAME, report.toByteArray(Charsets.UTF_8))))
+                    RuntimeLog.writeZip(
+                        stream,
+                        listOf(ZipExtra(REPORT_ENTRY_NAME, report.toByteArray(Charsets.UTF_8))) +
+                            extraEntries().map { (name, bytes) -> ZipExtra(name, bytes) },
+                    )
                 }
             } catch (error: Throwable) {
                 target.delete()
