@@ -1,0 +1,190 @@
+diff --git a/common/familymemory/memory.go b/common/familymemory/memory.go
+index d727db1e..a064574d 100644
+--- a/common/familymemory/memory.go
++++ b/common/familymemory/memory.go
+@@ -16,6 +16,7 @@ package familymemory
+ import (
+ 	"context"
+ 	"net/netip"
++	"strings"
+ 	"sync"
+ 	"time"
+ )
+@@ -70,7 +71,14 @@ func New(ttl time.Duration, now func() time.Time) *Memory {
+ // Default is the process-wide memory used by the protected server dialers.
+ var Default = New(DefaultTTL, nil)
+ 
++// key is how a server name is stored: DNS names are case-insensitive and may
++// carry a root dot, and the app that reads the memory spells them in lower case.
++func key(name string) string {
++	return strings.ToLower(strings.TrimSuffix(strings.TrimSpace(name), "."))
++}
++
+ func (m *Memory) fresh(name string) (entry, bool) {
++	name = key(name)
+ 	current, loaded := m.entries[name]
+ 	if !loaded {
+ 		return entry{}, false
+@@ -83,6 +91,7 @@ func (m *Memory) fresh(name string) (entry, bool) {
+ }
+ 
+ func (m *Memory) store(name string, value entry) {
++	name = key(name)
+ 	if _, loaded := m.entries[name]; !loaded && len(m.entries) >= maxEntries {
+ 		var oldestName string
+ 		var oldest time.Time
+@@ -167,6 +176,19 @@ func (m *Memory) Failed(name string, address netip.Addr) {
+ 	m.store(name, current)
+ }
+ 
++// Worked returns the IP version (4 or 6) of the family that last carried a
++// working connection to name, or 0 when nothing fresh is remembered or the last
++// outcome was a failure. It is read-only: nothing is recorded or refreshed.
++func (m *Memory) Worked(name string) int {
++	m.access.Lock()
++	defer m.access.Unlock()
++	current, loaded := m.fresh(name)
++	if !loaded {
++		return 0
++	}
++	return int(current.worked)
++}
++
+ // Reset forgets every outcome; called when the underlying network changes.
+ func (m *Memory) Reset() {
+ 	m.access.Lock()
+diff --git a/common/familymemory/memory_test.go b/common/familymemory/memory_test.go
+index f6ad16a4..b3d72896 100644
+--- a/common/familymemory/memory_test.go
++++ b/common/familymemory/memory_test.go
+@@ -172,3 +172,40 @@ func TestConcurrentUse(t *testing.T) {
+ 	}
+ 	group.Wait()
+ }
++
++func TestWorkedReportsOnlyAFreshSuccess(t *testing.T) {
++	now := time.Unix(1000, 0)
++	memory := New(time.Minute, func() time.Time { return now })
++	v4, v6 := netip.MustParseAddr("192.0.2.1"), netip.MustParseAddr("2001:db8::1")
++	if memory.Worked("a.example") != 0 {
++		t.Fatal("an unknown name has no family")
++	}
++	memory.Succeeded("a.example", v6)
++	if memory.Worked("a.example") != 6 {
++		t.Fatal("IPv6 worked")
++	}
++	memory.Failed("a.example", v6)
++	if memory.Worked("a.example") != 0 {
++		t.Fatal("a failure clears the family that worked")
++	}
++	memory.Succeeded("a.example", v4)
++	if memory.Worked("a.example") != 4 {
++		t.Fatal("IPv4 worked")
++	}
++	now = now.Add(2 * time.Minute)
++	if memory.Worked("a.example") != 0 {
++		t.Fatal("an expired outcome is not reported")
++	}
++}
++
++func TestNamesAreCaseAndRootDotInsensitive(t *testing.T) {
++	memory := New(time.Minute, nil)
++	memory.Succeeded("Server.Example.", netip.MustParseAddr("2001:db8::1"))
++	if memory.Worked("server.example") != 6 || !memory.PreferIPv6("SERVER.example", false) {
++		t.Fatal("the same name spelled differently must reach the same entry")
++	}
++	memory.Failed("server.example", netip.MustParseAddr("2001:db8::1"))
++	if memory.Worked("Server.Example.") != 0 {
++		t.Fatal("a failure recorded under another spelling must clear the entry")
++	}
++}
+diff --git a/experimental/libbox/server_family.go b/experimental/libbox/server_family.go
+new file mode 100644
+index 00000000..6328492f
+--- /dev/null
++++ b/experimental/libbox/server_family.go
+@@ -0,0 +1,12 @@
++package libbox
++
++import "github.com/sagernet/sing-box/common/familymemory"
++
++// ServerFamily tells which IP version carried the last working connection to the
++// VPN server called name: 6, 4, or 0 when it is not known (nothing connected yet,
++// the memory expired, the last attempt failed, or the dialer does not report
++// outcomes, as a UDP socket opened once). The app asks for it when it draws its
++// own status; the core runs no timer and stores nothing for this.
++func ServerFamily(name string) int32 {
++	return int32(familymemory.Default.Worked(name))
++}
+diff --git a/experimental/libbox/server_family_test.go b/experimental/libbox/server_family_test.go
+new file mode 100644
+index 00000000..ef9db7ee
+--- /dev/null
++++ b/experimental/libbox/server_family_test.go
+@@ -0,0 +1,66 @@
++package libbox
++
++import (
++	"net"
++	"net/netip"
++	"testing"
++
++	"github.com/sagernet/sing-box/common/dialer"
++	"github.com/sagernet/sing-box/common/familymemory"
++)
++
++func TestServerFamilyReadsTheSharedMemory(t *testing.T) {
++	familymemory.Default.Reset()
++	t.Cleanup(familymemory.Default.Reset)
++	if ServerFamily("nothing.example") != 0 || ServerFamily("") != 0 {
++		t.Fatal("an unknown name has no family")
++	}
++	familymemory.Default.Succeeded("server.example", netip.MustParseAddr("2001:db8::7"))
++	if ServerFamily("server.example") != 6 {
++		t.Fatal("IPv6 worked")
++	}
++	if ServerFamily(" Server.Example. ") != 6 {
++		t.Fatal("the app's spelling of the name (case, trailing dot) must find the dialer's entry")
++	}
++	familymemory.Default.Succeeded("server.example", netip.MustParseAddr("192.0.2.7"))
++	if ServerFamily("server.example") != 4 {
++		t.Fatal("IPv4 worked last")
++	}
++	familymemory.Default.Failed("server.example", netip.MustParseAddr("192.0.2.7"))
++	if ServerFamily("server.example") != 0 {
++		t.Fatal("a failed family is not reported")
++	}
++}
++
++// A real TCP connection on each family, recorded the way the server dialer records it.
++func TestServerFamilyFollowsRealConnections(t *testing.T) {
++	familymemory.Default.Reset()
++	t.Cleanup(familymemory.Default.Reset)
++	for _, item := range []struct {
++		network, address string
++		want             int32
++	}{{"tcp4", "127.0.0.1:0", 4}, {"tcp6", "[::1]:0", 6}} {
++		listener, err := net.Listen(item.network, item.address)
++		if err != nil {
++			t.Skipf("%s is not available here: %v", item.network, err)
++		}
++		accepted := make(chan struct{})
++		go func() {
++			if connection, err := listener.Accept(); err == nil {
++				connection.Close()
++			}
++			close(accepted)
++		}()
++		connection, err := net.Dial(item.network, listener.Addr().String())
++		if err != nil {
++			t.Fatal(err)
++		}
++		dialer.RememberSucceeded("Real.Example", connection)
++		connection.Close()
++		<-accepted
++		listener.Close()
++		if got := ServerFamily("real.example"); got != item.want {
++			t.Fatalf("%s connection: ServerFamily = %d, want %d", item.network, got, item.want)
++		}
++	}
++}

@@ -154,6 +154,9 @@ object ServerNameRegistry {
 
     fun contains(hostname: String?): Boolean = normalize(hostname) in names
 
+    /** Имя выбранного сейчас сервера в нижнем регистре; null — выбор без имени (IP-адрес) или ещё не сделан. */
+    fun selectedHost(): String? = selected
+
     /**
      * Можно ли спросить имя у системного DNS, когда доверенный недоступен:
      * любое чужое имя — да, из серверов — только выбранный. Его адрес провайдер

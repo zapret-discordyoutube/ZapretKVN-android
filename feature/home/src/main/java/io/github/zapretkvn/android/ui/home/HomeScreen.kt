@@ -128,6 +128,8 @@ data class HomeServerUi(
     val latency: LatencyBadgeUi?,
     val relay: LatencyProbeState?,
     val switchable: Boolean,
+    /** Каким адресом ядро дозвонилось до сервера: «к серверу по IPv6»; null — неизвестно (см. [serverFamilyText]). */
+    val family: String? = null,
 )
 
 /** Состояние кнопки «Отправить отчёт» у ошибки подключения. */
@@ -686,7 +688,8 @@ private fun ServerCard(server: HomeServerUi, onClick: () -> Unit, modifier: Modi
                 )
                 Text(server.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                 Text(
-                    listOfNotNull(server.protocol.takeIf(String::isNotBlank), server.modeLabel).joinToString(" · "),
+                    listOfNotNull(server.protocol.takeIf(String::isNotBlank), server.modeLabel, server.family)
+                        .joinToString(" · "),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

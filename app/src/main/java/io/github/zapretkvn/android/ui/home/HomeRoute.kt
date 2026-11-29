@@ -2,7 +2,9 @@ package io.github.zapretkvn.android.ui.home
 
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.zapretkvn.android.BuildConfig
@@ -12,8 +14,10 @@ import io.github.zapretkvn.android.network.probes.services.ServiceCatalog
 import io.github.zapretkvn.android.ui.AppDependencies
 import io.github.zapretkvn.android.ui.AppNavigation
 import io.github.zapretkvn.android.ui.AppPickerMode
+import io.github.zapretkvn.android.ui.CurrentServerLabel
 import io.github.zapretkvn.android.ui.nav.AppTab
 import io.github.zapretkvn.android.vpn.VpnConnectionState
+import io.github.zapretkvn.android.vpn.runtime.ServerFamilyReadout
 
 @Composable
 fun HomeRoute(deps: AppDependencies, nav: AppNavigation, padding: PaddingValues) {
@@ -38,14 +42,25 @@ fun HomeRoute(deps: AppDependencies, nav: AppNavigation, padding: PaddingValues)
     val hide = state.hideActiveAddresses
     // Подписка сервиса Zapret VPN: страна только по флагу имени, GeoIP адреса не участвует.
     val countries = state.hostCountriesFor(activeProfile?.id, hostCountries)
-    val server = remember(vpnState is VpnConnectionState.Connected, selectorGroups, summary, latency, hide, countries) {
+    // Каким адресом ядро дозвонилось до сервера (патч 0036). Перечитывается по событиям, не по таймеру: смена сервера,
+    // подключения и объёма трафика; ступень считается из потока трафика, так что Главная не перерисовывается каждую секунду.
+    val familyBucket by remember { derivedStateOf { familyReadBucket(sessionStats.value.downloadTotalBytes) } }
+    val serverFamily by produceState(
+        initialValue = 0,
+        vpnState is VpnConnectionState.Connected,
+        CurrentServerLabel.currentTag(selectorGroups),
+        familyBucket,
+    ) {
+        value = if (vpnState is VpnConnectionState.Connected) ServerFamilyReadout.read() else 0
+    }
+    val server = remember(vpnState is VpnConnectionState.Connected, selectorGroups, summary, latency, hide, countries, serverFamily) {
         if (vpnState is VpnConnectionState.Connected) {
             onlineServer(
                 selectorGroups,
                 hide,
                 countries,
                 connectedAtEpochMillis = (vpnState as VpnConnectionState.Connected).connectedAtEpochMillis,
-            )
+            )?.copy(family = serverFamilyText(serverFamily))
         } else {
             offlineServer(summary, latency, hide, countries)
         }
