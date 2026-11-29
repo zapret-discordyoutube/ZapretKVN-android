@@ -543,6 +543,14 @@ A server's IPv4 address is often blocked by address while its IPv6 address still
 
 The session log line «настройки сессии» shows `serverIpv6First` with the setting and the network's IPv6. The app can only use IPv6 when the link names a host with an AAAA record (or an IPv6 literal) and the server listens on IPv6.
 
+### Start skips a server that just failed its probe (owner decision 2026-11-28, speed-up (c))
+
+A start whose selected server is dead used to pay the whole startup check before the fallback began: the HTTPS probe plus three UDP/TCP DNS rounds of 2.5 s, 16-18 s in the field (7 of 18 servers of the test person's real profile were dead on 2026-11-28). The persisted probe results already know it: `ServerLatencyStore` keeps a failed probe for `FAILOVER_FAILURE_TTL_MILLIS` (10 min), and `PathSupervisor.rank` already hides such servers from the candidates. `SessionStarter.verifyKnownDeadFirst` runs first in `verifyWithFallback`: when the selected server's hint is `failed` it goes straight to the same `fallbackTo(candidates)` (at most `MAX_CANDIDATES_PER_START`, same budget, same selector switch, same core), without the full check of the dead server. If no candidate passes, the normal check of the selected server runs (the probe may be stale), so the change can only save time. It is not used after a WARP hop acted in the attempt (`hopActedInAttempt`).
+
+- Switch: `StartupFallbackPolicy.SKIP_KNOWN_DEAD_AT_START` (false restores the old order). Log stage `known_dead_skip`, then the usual `server_fallback`.
+- Proof on real data (emulator, the real test person's servers, real startup check, a fresh [dead, alive] profile per arm, `KnownDeadStartInstrumentedTest`): no probe record 20.95 s to connected (HTTPS 15.1 s, three DNS rounds, then fallback), the dead server recorded as failed 2.46 s. One pair and one run per arm: the size of the gain is not a distribution.
+- Windows has no such start-time check (its dead-server handling is auto-switch after failed pings), so there is nothing to port.
+
 ## WARP as the entry hop to our server (owner decision 2026-11-25)
 
 Device -> WARP -> our server -> internet. The provider sees only Cloudflare, never the server address. This is Hiddify's "Proxy unblocker" scheme, improved. Setting "Вход через Cloudflare WARP" (Advanced), off by default.

@@ -2,6 +2,7 @@ package io.github.zapretkvn.android.vpn.runtime
 
 import io.github.zapretkvn.android.diagnostics.RuntimeFailure
 import io.github.zapretkvn.android.diagnostics.ServerAddressRedactor
+import io.github.zapretkvn.android.engines.failover.LatencyHint
 import io.github.zapretkvn.android.engines.hysteria.HysteriaFailureCode
 import io.github.zapretkvn.android.network.VpnNetworkLostException
 import io.github.zapretkvn.android.network.probes.VpnDnsHealthException
@@ -53,6 +54,16 @@ internal object StartupFallbackPolicy {
             else -> null
         }
     }
+
+    /**
+     * Ускорение запуска (c), владелец 2026-11-28: выбранный сервер, на недавнюю пробу которого не пришёл ответ
+     * ([FAILOVER_FAILURE_TTL_MILLIS]), не тратит 16-18 с полной проверки, а запуск сразу пробует резервные. False
+     * возвращает прежний порядок целиком.
+     */
+    const val SKIP_KNOWN_DEAD_AT_START = true
+
+    /** Сервер недавно не ответил на пробу. [LatencyHint.failed] уже учитывает срок годности пробы. */
+    fun isKnownDead(hint: LatencyHint?): Boolean = hint?.failed == true
 
     /** Кандидат проверяется, только если на полную проверку хватает бюджета перебора. */
     fun fitsBudget(remainingMillis: Long, verifyMillis: Long): Boolean =

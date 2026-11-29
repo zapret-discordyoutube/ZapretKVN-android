@@ -958,6 +958,7 @@ internal class SessionStarter(
         budget: StartupBudget,
         failedBefore: String?,
     ): VerifiedServer {
+        verifyKnownDeadFirst(session, dnsServer, budget, failedBefore)?.let { return it }
         val failure = try {
             return VerifiedServer(verifyServer(session, selected, dnsServer), switched = false)
         } catch (cancelled: CancellationException) {
@@ -989,6 +990,43 @@ internal class SessionStarter(
             return VerifiedServer(switched.second, switched = true)
         }
         throw original
+    }
+
+    /**
+     * Сервер, не ответивший на пробу меньше [FAILOVER_FAILURE_TTL_MILLIS] назад, не проверяется полной проверкой запуска:
+     * мёртвый сервер стоил 16-18 с (три круга DNS и HTTPS) прежде, чем начинался перебор резервных (измерение 2026-11-28 на
+     * реальном профиле тестового человека: 7 из 18 серверов). Сразу идёт перебор резервных тем же [fallbackTo]; если
+     * никто не прошёл, селектор возвращён и выбранный сервер проверяется как всегда (проба могла устареть). Владелец
+     * 2026-11-28: ускорение (c). Выключатель: [StartupFallbackPolicy.SKIP_KNOWN_DEAD_AT_START].
+     *
+     * @return null — пропуск не применился или резервные не прошли: идёт обычная проверка выбранного сервера.
+     */
+    private suspend fun verifyKnownDeadFirst(
+        session: CoreSession,
+        dnsServer: String,
+        budget: StartupBudget,
+        failedBefore: String?,
+    ): VerifiedServer? {
+        if (!StartupFallbackPolicy.SKIP_KNOWN_DEAD_AT_START || hopActedInAttempt) return null
+        val plan = FailoverPlanner.plan(session.profileConfig, session.runtimeSelections(), session.primaryGroupTag) ?: return null
+        val hints = container.serverLatencyStore.failoverHints(session.profileId)
+        if (!StartupFallbackPolicy.isKnownDead(hints[plan.currentId])) return null
+        val candidates = PathSupervisor.rank(plan, hints, excluded = setOfNotNull(failedBefore))
+            .take(StartupFallbackPolicy.MAX_CANDIDATES_PER_START)
+        if (candidates.isEmpty()) return null
+        val token = session.generation
+        controller.startConnectionDiagnosticStage(
+            token,
+            "known_dead_skip",
+            "Сервер не отвечал на недавнюю пробу: проверка пропущена, пробуем резервный",
+        )
+        val dead = listOfNotNull(plan.currentId, failedBefore).toMutableList()
+        val verifyMillis = VpnHealthPipeline.HEALTH_TIMEOUT_MILLIS
+        val switched = budget.apart(StartupFallbackPolicy.budgetMillis(verifyMillis)) {
+            fallbackTo(candidates, session, plan, dnsServer, budget, verifyMillis, dead)
+        } ?: return null
+        events.onStartupFallback(session, dead, switched.first, HysteriaFailureCode.TARGET_NETWORK_TIMEOUT)
+        return VerifiedServer(switched.second, switched = true)
     }
 
     /** @return тег и результат проверки первого прошедшего кандидата; null — никто не прошёл. */

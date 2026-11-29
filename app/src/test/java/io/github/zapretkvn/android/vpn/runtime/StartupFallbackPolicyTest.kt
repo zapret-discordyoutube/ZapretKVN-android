@@ -4,6 +4,7 @@ import io.github.zapretkvn.android.diagnostics.RuntimeErrors
 import io.github.zapretkvn.android.diagnostics.RuntimeFailure
 import io.github.zapretkvn.android.diagnostics.RuntimeStartupFailure
 import io.github.zapretkvn.android.engines.failover.FailoverTarget
+import io.github.zapretkvn.android.engines.failover.LatencyHint
 import io.github.zapretkvn.android.engines.hysteria.HysteriaFailureCode
 import io.github.zapretkvn.android.network.VpnNetworkLostException
 import io.github.zapretkvn.android.network.probes.VpnDnsHealthException
@@ -197,5 +198,18 @@ class StartupFallbackPolicyTest {
         // Вышла из окна только отметка из 0: освободилось одно место.
         assertTrue(allowance.tryTake())
         assertFalse(allowance.tryTake())
+    }
+
+    @Test
+    fun `a server that did not answer a recent probe skips the full start check`() {
+        assertTrue(StartupFallbackPolicy.isKnownDead(LatencyHint(millis = 146, failed = true)))
+        assertTrue(StartupFallbackPolicy.isKnownDead(LatencyHint(millis = null, failed = true)))
+    }
+
+    @Test
+    fun `a server with an answered, expired or missing probe is verified as before`() {
+        assertFalse(StartupFallbackPolicy.isKnownDead(LatencyHint(millis = 146, failed = false)))
+        assertFalse(StartupFallbackPolicy.isKnownDead(LatencyHint(millis = null, failed = false)))
+        assertFalse("no probe at all says nothing", StartupFallbackPolicy.isKnownDead(null))
     }
 }
