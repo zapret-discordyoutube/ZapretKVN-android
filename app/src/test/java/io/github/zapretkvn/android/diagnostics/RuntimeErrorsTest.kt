@@ -7,6 +7,15 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class RuntimeErrorsTest {
+    /** Real line from the owner's Windows 0.9 log (2026-11-30, c_4mt9w2g4gs): the program on the PC closed its own connection to the local proxy. */
+    @Test
+    fun aLocalClientClosingItsOwnConnectionIsEvidenceOnly() {
+        val message = "ERROR inbound/http[http-in]: process connection from 127.0.0.1:13857: read http request: read tcp4 127.0.0.1:1391->127.0.0.1:13857: use of closed network connection"
+        val failure = RuntimeErrors.capture("sing-box", "runtime", message)
+        assertEquals("LOCAL_CLIENT_CONNECTION_CLOSED", failure.code)
+        assertEquals("record_only", failure.action)
+    }
+
     @Test
     fun localSocketResetIsEvidenceButCannotStopHysteria() {
         val message = "WARN SOCKS5 TCP error: read tcp4 127.0.0.1:11809->127.0.0.1:28327: wsarecv: An existing connection was forcibly closed by the remote host."
