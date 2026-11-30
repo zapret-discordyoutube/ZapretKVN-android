@@ -87,6 +87,12 @@ internal class ServerSwitchCoordinator(
     private val onExitChanged: (CoreSession) -> Unit,
     private val postToActor: (() -> Unit) -> Unit,
     private val clock: () -> Long,
+    /**
+     * EPOCH time for everything that is saved or shown as a measurement: the latency store judges a failure's age against
+     * System.currentTimeMillis, while [clock] is the actor's monotonic one (a failure stamped with it never counted as recent,
+     * 2026-11-30: manual pick, slots, and the startup fallback of 0.6.81 first).
+     */
+    private val epochClock: () -> Long = { System.currentTimeMillis() },
 ) {
     private enum class Operation { Select, Probe, Failover, Smart }
 
@@ -219,7 +225,7 @@ internal class ServerSwitchCoordinator(
     /** The server did not answer the test before the switch: traffic never moved, the previous server stays. */
     private fun onSelectRefused(session: CoreSession, groupTag: String, outboundTag: String) {
         if (sessions.active() !== session || session.generation != controller.currentGeneration()) return
-        val now = clock()
+        val now = epochClock()
         controller.publishUnreachable(session.generation, groupTag, outboundTag, now)
         setPathStatus(session, PathStatus.Ok, "прежний сервер сохранён")
         timeline("Выбранный ${server(outboundTag)} не ответил на проверку до переключения: прежний сервер не тронут.")
@@ -263,7 +269,7 @@ internal class ServerSwitchCoordinator(
                 val failure = VpnFailureStates.from(dead?.cause ?: outcome.error)
                 if (dead != null) {
                     // The row must say why the pick did not stay: «Нет ответа» instead of the old number.
-                    val now = clock()
+                    val now = epochClock()
                     controller.publishUnreachable(session.generation, groupTag, outboundTag, now)
                     session.recordUnreachable(outboundTag, now)
                 }
@@ -375,9 +381,8 @@ internal class ServerSwitchCoordinator(
         supervisor.markDead(deadIds)
         // Owner 2026-11-30: a server that failed its start check is remembered between starts, not only in memory: the next
         // start within the failure TTL skips its full check (speed-up (c), StartupFallbackPolicy.isKnownDead) and goes
-        // straight to a spare line. The list says «Нет ответа», as after a failed manual pick. The store and the list want
-        // EPOCH time (the failure TTL is judged against System.currentTimeMillis): `clock` here is the actor's monotonic one.
-        val now = System.currentTimeMillis()
+        // straight to a spare line. The list says «Нет ответа», as after a failed manual pick.
+        val now = epochClock()
         deadIds.forEach { id ->
             session.recordUnreachable(id, now)
             session.primaryGroupTag?.let { controller.publishUnreachable(session.generation, it, id, now) }
@@ -930,7 +935,7 @@ internal class ServerSwitchCoordinator(
         }
 
         override fun recordUnreachable(session: CoreSession, serverId: String) {
-            val now = clock()
+            val now = epochClock()
             val foreign = session.slotPlan?.foreign?.firstOrNull { it.runtimeTag == serverId }
             if (foreign != null) {
                 container.serverLatencyStore.record(

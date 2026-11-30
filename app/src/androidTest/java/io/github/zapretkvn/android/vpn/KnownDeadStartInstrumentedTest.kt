@@ -14,6 +14,9 @@ import io.github.zapretkvn.android.profiles.ManagedProfileFactory
 import io.github.zapretkvn.android.profiles.ManagedServer
 import io.github.zapretkvn.android.profiles.ProfileMetadata
 import io.github.zapretkvn.android.profiles.ProfileSource
+import io.github.zapretkvn.android.config.ConfigAnalyzer
+import io.github.zapretkvn.android.network.probes.FAILOVER_FAILURE_TTL_MILLIS
+import io.github.zapretkvn.android.network.probes.hint
 import io.github.zapretkvn.android.vpn.runtime.StartupFallbackPolicy
 import io.github.zapretkvn.android.vpn.runtime.failoverHints
 import java.io.File
@@ -160,6 +163,12 @@ class KnownDeadStartInstrumentedTest {
         val hints = container.serverLatencyStore.failoverHints(pair)
         val deadKnown = StartupFallbackPolicy.isKnownDead(hints[deadTag])
         val aliveKnown = StartupFallbackPolicy.isKnownDead(hints[aliveTag])
+        // the record is EPOCH-stamped (a monotonic stamp never counted as recent), fresh inside the TTL and expired after it
+        val entry = container.serverLatencyStore.forProfile(pair)[deadTag]
+        val stampedAt = entry?.relay?.measuredAtEpochMillis ?: 0L
+        val stampIsEpochNow = System.currentTimeMillis() - stampedAt in 0..120_000L
+        val freshInsideTtl = entry?.hint(stampedAt + FAILOVER_FAILURE_TTL_MILLIS - 1_000L)?.failed == true
+        val expiredAfterTtl = entry?.hint(stampedAt + FAILOVER_FAILURE_TTL_MILLIS + 1_000L)?.failed == false
         val fellBack = (0 until (row.optJSONArray("stages")?.length() ?: 0))
             .any { row.getJSONArray("stages").getJSONObject(it).getString("key") == "server_fallback" }
         val out = File(context.getExternalFilesDir(null), "known-dead-recorded.jsonl")
@@ -167,12 +176,68 @@ class KnownDeadStartInstrumentedTest {
             row.put("fell_back", fellBack).put("dead_recorded_before", before.containsKey(deadTag))
                 .put("dead_known_after", deadKnown).put("alive_known_after", aliveKnown)
                 .put("entries_after", container.serverLatencyStore.forProfile(pair).size)
+                .put("stamp_is_epoch_now", stampIsEpochNow).put("fresh_inside_ttl", freshInsideTtl)
+                .put("expired_after_ttl", expiredAfterTtl)
                 .put("dead_entry_after", container.serverLatencyStore.forProfile(pair)[deadTag]?.toString() ?: "none")
                 .toString() + "\n",
         )
         assertTrue("the start fell back to the live server", row.optBoolean("connected") && fellBack)
         assertTrue("the failed server is remembered as dead after the start", deadKnown)
         assertTrue("the live server is not remembered as dead", !aliveKnown)
+        assertTrue("the record carries epoch time", stampIsEpochNow)
+        assertTrue("the failure is fresh just inside the 10 min TTL", freshInsideTtl)
+        assertTrue("the failure has expired just after the TTL", expiredAfterTtl)
+    }
+
+    /**
+     * Owner 2026-11-30: a failed manual pick is stamped with EPOCH time (the coordinator passed its monotonic clock, so the
+     * «Нет ответа» row of a failed pick carried a stamp from 1970 and lost to every older result). The REAL pair, no probe
+     * record: the start connects on the live server, then the user picks the dead one; the pre-selection check refuses it
+     * and the row of the dead server must say «Нет ответа» with a failure time within two minutes of now. One row in
+     * `known-dead-manual.jsonl`.
+     */
+    @Test
+    fun aFailedManualPickOfTheRealDeadServerIsStampedWithEpochTime() = runBlocking {
+        assumeTrue("opt-in: pass -e kvnKnownDead 1", enabled)
+        val servers = (ImportParser.parse(
+            fetch(JSONObject(subscription()!!).getString("vless_subscription_url")), ProfileSource.Url,
+        ) as ImportCandidate.Managed).servers.take(8)
+        container.appSelectionStore.replaceAllowlist(setOf(SHELL_PACKAGE))
+        container.profileStore.initialize()
+        container.vpnController.setDiagnosticsVisible(true)
+        previousDnsMode = container.uiSettingsStore.settings.first().dnsMode
+        container.uiSettingsStore.setDnsMode(DnsMode.Secure)
+        container.uiSettingsStore.setWarpEntryHop(false)
+        val (dead, alive) = findDeadAndAliveServers(servers)
+        assumeTrue("no dead and alive real server pair among the first eight", dead != null && alive != null)
+
+        // the live server first, so the start connects on it and the dead one is only picked by hand
+        val tagged = ManagedProfileFactory.taggedServers(listOf(alive!!, dead!!))
+        val deadTag = tagged.last().tag
+        val pair = newProfile(listOf(alive, dead))
+        val started = start(pair)
+        assertTrue("the start connects on the live server", started?.optBoolean("connected") == true)
+        val controller = container.vpnController
+        controller.consumeMessage()
+        val pickedAt = System.currentTimeMillis()
+        controller.selectOutbound(pair, ConfigAnalyzer.MANAGED_SELECTOR_TAG, deadTag)
+        val message = withTimeout(60_000) { controller.message.first { it != null } }
+        delay(1_500)
+        val relay = controller.selectorGroups.value.flatMap { it.items }.firstOrNull { it.tag == deadTag }?.relay
+        val failedAt = (relay as? LatencyProbeState.Failed)?.failedAtEpochMillis
+        val out = File(context.getExternalFilesDir(null), "known-dead-manual.jsonl")
+        out.writeText(
+            JSONObject().put("message_refused", message?.contains("не ответил") == true)
+                .put("row_failed", relay is LatencyProbeState.Failed)
+                .put("failed_at_minus_picked_ms", failedAt?.let { it - pickedAt } ?: JSONObject.NULL)
+                .toString() + "\n",
+        )
+        assertTrue("the pick was refused: $message", message?.contains("не ответил") == true)
+        assertTrue("the row of the dead server says no answer", relay is LatencyProbeState.Failed)
+        assertTrue(
+            "the failure time is epoch time of this pick (failedAt - pickedAt = ${failedAt?.minus(pickedAt)} ms)",
+            failedAt != null && failedAt - pickedAt in -1_000L..120_000L,
+        )
     }
 
     private suspend fun newProfile(servers: List<ManagedServer>): String {
