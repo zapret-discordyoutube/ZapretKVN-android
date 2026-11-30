@@ -14,6 +14,8 @@ import io.github.zapretkvn.android.profiles.ManagedProfileFactory
 import io.github.zapretkvn.android.profiles.ManagedServer
 import io.github.zapretkvn.android.profiles.ProfileMetadata
 import io.github.zapretkvn.android.profiles.ProfileSource
+import io.github.zapretkvn.android.vpn.runtime.StartupFallbackPolicy
+import io.github.zapretkvn.android.vpn.runtime.failoverHints
 import java.io.File
 import java.io.FileInputStream
 import java.net.HttpURLConnection
@@ -85,18 +87,7 @@ class KnownDeadStartInstrumentedTest {
         container.uiSettingsStore.setDnsMode(DnsMode.Secure)
         container.uiSettingsStore.setWarpEntryHop(false)
 
-        var dead: ManagedServer? = null
-        var alive: ManagedServer? = null
-        for (server in servers) {
-            if (dead != null && alive != null) break
-            val id = newProfile(listOf(server))
-            val row = start(id)
-            val connected = row?.optBoolean("connected") == true
-            if (container.vpnController.state.value !is VpnConnectionState.Stopped) stopVpn()
-            if (connected && alive == null) alive = server
-            if (!connected && dead == null) dead = server
-            delay(PAUSE_MILLIS)
-        }
+        val (dead, alive) = findDeadAndAliveServers(servers)
         assumeTrue("no dead and alive real server pair among the first eight", dead != null && alive != null)
 
         val out = File(context.getExternalFilesDir(null), "known-dead-start.jsonl")
@@ -119,6 +110,69 @@ class KnownDeadStartInstrumentedTest {
             delay(PAUSE_MILLIS)
         }
         assertTrue("both arms left a row", out.readLines().size == 2)
+    }
+
+    /** One real server that is dead from this device and one that answers (each started alone with the real health check). */
+    private suspend fun findDeadAndAliveServers(servers: List<ManagedServer>): Pair<ManagedServer?, ManagedServer?> {
+        var dead: ManagedServer? = null
+        var alive: ManagedServer? = null
+        for (server in servers) {
+            if (dead != null && alive != null) break
+            val id = newProfile(listOf(server))
+            val row = start(id)
+            val connected = row?.optBoolean("connected") == true
+            if (container.vpnController.state.value !is VpnConnectionState.Stopped) stopVpn()
+            if (connected && alive == null) alive = server
+            if (!connected && dead == null) dead = server
+            delay(PAUSE_MILLIS)
+        }
+        return dead to alive
+    }
+
+    /**
+     * Owner 2026-11-30: a start that FELL BACK from a dead server to a spare one remembers the dead one for the failure TTL
+     * (the startup fallback used to mark it dead in memory only, so the skip of speed-up (c) never saw a server that had
+     * just failed its ~17 s start). The REAL pair of the previous test, no probe record, the real health check: the dead
+     * server comes first, the start falls back, and afterwards the saved probe record of the dead server must be a recent
+     * failure ([StartupFallbackPolicy.isKnownDead]) while the live one has none. One row in `known-dead-recorded.jsonl`.
+     */
+    @Test
+    fun aStartThatFellBackRemembersTheDeadServer() = runBlocking {
+        assumeTrue("opt-in: pass -e kvnKnownDead 1", enabled)
+        val servers = (ImportParser.parse(
+            fetch(JSONObject(subscription()!!).getString("vless_subscription_url")), ProfileSource.Url,
+        ) as ImportCandidate.Managed).servers.take(8)
+        container.appSelectionStore.replaceAllowlist(setOf(SHELL_PACKAGE))
+        container.profileStore.initialize()
+        container.vpnController.setDiagnosticsVisible(true)
+        previousDnsMode = container.uiSettingsStore.settings.first().dnsMode
+        container.uiSettingsStore.setDnsMode(DnsMode.Secure)
+        container.uiSettingsStore.setWarpEntryHop(false)
+        val (dead, alive) = findDeadAndAliveServers(servers)
+        assumeTrue("no dead and alive real server pair among the first eight", dead != null && alive != null)
+
+        val tagged = ManagedProfileFactory.taggedServers(listOf(dead!!, alive!!))
+        val deadTag = tagged.first().tag
+        val aliveTag = tagged.last().tag
+        val pair = newProfile(listOf(dead, alive))
+        val before = container.serverLatencyStore.forProfile(pair)
+        val row = start(pair) ?: JSONObject().put("connected", false)
+        val hints = container.serverLatencyStore.failoverHints(pair)
+        val deadKnown = StartupFallbackPolicy.isKnownDead(hints[deadTag])
+        val aliveKnown = StartupFallbackPolicy.isKnownDead(hints[aliveTag])
+        val fellBack = (0 until (row.optJSONArray("stages")?.length() ?: 0))
+            .any { row.getJSONArray("stages").getJSONObject(it).getString("key") == "server_fallback" }
+        val out = File(context.getExternalFilesDir(null), "known-dead-recorded.jsonl")
+        out.writeText(
+            row.put("fell_back", fellBack).put("dead_recorded_before", before.containsKey(deadTag))
+                .put("dead_known_after", deadKnown).put("alive_known_after", aliveKnown)
+                .put("entries_after", container.serverLatencyStore.forProfile(pair).size)
+                .put("dead_entry_after", container.serverLatencyStore.forProfile(pair)[deadTag]?.toString() ?: "none")
+                .toString() + "\n",
+        )
+        assertTrue("the start fell back to the live server", row.optBoolean("connected") && fellBack)
+        assertTrue("the failed server is remembered as dead after the start", deadKnown)
+        assertTrue("the live server is not remembered as dead", !aliveKnown)
     }
 
     private suspend fun newProfile(servers: List<ManagedServer>): String {

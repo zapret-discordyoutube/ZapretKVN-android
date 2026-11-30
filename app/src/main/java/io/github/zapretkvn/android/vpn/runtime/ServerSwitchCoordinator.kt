@@ -373,6 +373,15 @@ internal class ServerSwitchCoordinator(
     fun onStartupFallback(session: CoreSession, deadIds: List<String>, toId: String, code: HysteriaFailureCode) {
         if (session.generation != controller.currentGeneration() || ops.stopInProgress) return
         supervisor.markDead(deadIds)
+        // Owner 2026-11-30: a server that failed its start check is remembered between starts, not only in memory: the next
+        // start within the failure TTL skips its full check (speed-up (c), StartupFallbackPolicy.isKnownDead) and goes
+        // straight to a spare line. The list says «Нет ответа», as after a failed manual pick. The store and the list want
+        // EPOCH time (the failure TTL is judged against System.currentTimeMillis): `clock` here is the actor's monotonic one.
+        val now = System.currentTimeMillis()
+        deadIds.forEach { id ->
+            session.recordUnreachable(id, now)
+            session.primaryGroupTag?.let { controller.publishUnreachable(session.generation, it, id, now) }
+        }
         timeline(
             "Запуск: ${deadIds.joinToString { server(it) }} не прошли проверку (${code.name}); " +
                 "подключение через ${server(toId)}, ядро не перезапускалось.",
