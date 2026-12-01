@@ -28,6 +28,25 @@ class SubscriptionIdentityTest {
     }
 
     @Test
+    fun `the zapret profile names its app version in its own header and a presented client never does`() {
+        // The User-Agent of the base profile stays without a version (panels know it by that), the key service
+        // tells fixed app versions apart by this header; a presented client must look exactly like the original.
+        val zapret = SubscriptionIdentity.requestHeaders(SubscriptionSource("https://sub.example/profile"), device, APP_VERSION)
+        assertEquals("android/$APP_VERSION", zapret["X-Zapret-App"])
+        assertEquals("Zapret-KVN-Android", zapret["User-Agent"])
+        for (profile in listOf(SubscriptionClientProfile.Happ, SubscriptionClientProfile.Incy, SubscriptionClientProfile.V2RayTun)) {
+            val presented = SubscriptionIdentity.requestHeaders(
+                SubscriptionSource("https://sub.example/profile", clientProfile = profile),
+                device,
+                APP_VERSION,
+            )
+            assertFalse("$profile must not send the Zapret header", presented.keys.any { it.equals("X-Zapret-App", true) })
+        }
+        val unknownVersion = SubscriptionIdentity.requestHeaders(SubscriptionSource("https://sub.example/profile"), device, "")
+        assertFalse(unknownVersion.containsKey("X-Zapret-App"))
+    }
+
+    @Test
     fun `panel compatible hwid follows the happ format`() {
         // Панели принимают идентификатор только по этому образцу, иначе молча
         // игнорируют заголовок и лимит устройств перестаёт работать.

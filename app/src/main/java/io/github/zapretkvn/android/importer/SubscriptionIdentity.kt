@@ -29,6 +29,8 @@ object SubscriptionIdentity {
 
     private const val LEGACY_USER_AGENT = "Zapret-KVN-Android"
 
+    const val APP_VERSION_HEADER = "X-Zapret-App"
+
     private val PRINTABLE_ASCII = 0x20..0x7e
 
     private val PANEL_HWID = Regex("[A-Za-z0-9=-]{10,64}")
@@ -126,7 +128,14 @@ object SubscriptionIdentity {
                 headers["Accept"] = "*/*"
                 headers["X-App-Version"] = appVersionOf(profile, appVersion)
             }
-            SubscriptionClientProfile.Zapret, SubscriptionClientProfile.Custom ->
+            SubscriptionClientProfile.Zapret -> {
+                headers["Accept"] = "application/json, text/plain, */*"
+                // The User-Agent of this profile is kept without a version (panels know it), so the version
+                // travels in its own header: the key service tells the fixed app versions apart by it
+                // (agreed with the key-service session 2026-12-01). Presented profiles never send it.
+                if (appVersion.isNotBlank()) headers[APP_VERSION_HEADER] = "android/${appVersion.trim()}"
+            }
+            SubscriptionClientProfile.Custom ->
                 headers["Accept"] = "application/json, text/plain, */*"
         }
         if (source.sendHwid) {

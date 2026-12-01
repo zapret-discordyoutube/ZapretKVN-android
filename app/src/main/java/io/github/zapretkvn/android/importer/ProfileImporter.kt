@@ -297,29 +297,36 @@ object ImportParser {
     }
 
     private fun extractLinks(text: String): ExtractedLinks {
-        val configSchemeMatches = URI_SCHEME_PATTERN.findAll(text)
-            .filter { it.groupValues[1].lowercase() !in NON_CONFIG_SCHEMES }
-            .toList()
-        val supportedMatches = configSchemeMatches.filter {
-            it.groupValues[1].lowercase() in SUPPORTED_SCHEME_NAMES
+        // ONE Matcher walks the text once and only the start and the name of each scheme are kept. Kotlin's
+        // Regex.findAll hands out a fresh Matcher per hit and on Android each of them copies the whole text
+        // into ICU's native memory, so memory grew as hits x text size: a 1.2 MB list of 1 900 servers needed
+        // about 3.5 GB and the system killed the app (measured 2026-12-01: 1 024 lines peaked at 1.1 GB, 1 550
+        // were killed). The next-scheme lookup was also a scan from the start for every link.
+        val starts = ArrayList<Int>()
+        val schemes = ArrayList<String>()
+        val matcher = URI_SCHEME_PATTERN.toPattern().matcher(text)
+        while (matcher.find()) {
+            val scheme = matcher.group(1)!!.lowercase()
+            if (scheme in NON_CONFIG_SCHEMES) continue
+            starts.add(matcher.start())
+            schemes.add(scheme)
         }
-        val links = supportedMatches.map { match ->
-            val nextSchemeStart = configSchemeMatches
-                .firstOrNull { it.range.first > match.range.first }
-                ?.range
-                ?.first
-                ?: text.length
-            var end = match.range.first
+        val links = ArrayList<String>()
+        for (index in starts.indices) {
+            if (schemes[index] !in SUPPORTED_SCHEME_NAMES) continue
+            val nextSchemeStart = if (index + 1 < starts.size) starts[index + 1] else text.length
+            var end = starts[index]
             while (end < nextSchemeStart && !text[end].isLinkBoundary()) {
                 end += 1
             }
-            text.substring(match.range.first, end)
-                .trimEnd(*TRAILING_LINK_WRAPPERS)
-                .takeIf(String::isNotEmpty)
-                ?: throw ImportException("Обнаружена пустая ссылка.")
+            links.add(
+                text.substring(starts[index], end)
+                    .trimEnd(*TRAILING_LINK_WRAPPERS)
+                    .takeIf(String::isNotEmpty)
+                    ?: throw ImportException("Обнаружена пустая ссылка."),
+            )
         }
-        val unsupportedSchemes = configSchemeMatches
-            .map { it.groupValues[1].lowercase() }
+        val unsupportedSchemes = schemes
             .filterNot(SUPPORTED_SCHEME_NAMES::contains)
             .distinct()
         return ExtractedLinks(links, unsupportedSchemes)

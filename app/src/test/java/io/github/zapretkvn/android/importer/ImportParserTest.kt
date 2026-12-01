@@ -222,6 +222,25 @@ class ImportParserTest {
     }
 
     @Test
+    fun `a three thousand line list keeps every link in order with its own name`() {
+        // Regression of the 2026-12-01 memory blow-up: link extraction used one Matcher per link, and on Android each
+        // copied the whole text, so lists over about 1 500 lines killed the app (the memory itself is measured on the
+        // device, a JVM test cannot see it). This pins the behaviour of the rewrite: the same links, the same order,
+        // names from their own fragments, and a foreign link (tg://) in the middle neither dropped nor glued into a neighbour.
+        val links = (0 until 3000).map { i ->
+            "vless://11111111-1111-4111-8111-111111111111@h$i.example:${1000 + i}?security=tls#Server-$i"
+        }
+        val body = links.take(1500).plus("tg://resolve?domain=notice").plus(links.drop(1500)).joinToString("\n")
+
+        for (input in listOf(body, Base64.getEncoder().withoutPadding().encodeToString(body.toByteArray()))) {
+            val candidate = ImportParser.parse(input, ProfileSource.Clipboard) as ImportCandidate.Managed
+            assertEquals(3000, candidate.servers.size)
+            assertEquals((0 until 3000).map { "Server-$it" }, candidate.servers.map { it.displayName })
+            assertEquals((0 until 3000).map { 1000 + it }, candidate.servers.map { (it.outbound["server_port"] as JsonPrimitive).content.toInt() })
+        }
+    }
+
+    @Test
     fun `json subscription is canonicalized as candidates while sing box json stays raw`() {
         val candidate = ImportParser.parse(
             """
