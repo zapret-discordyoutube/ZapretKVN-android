@@ -63,7 +63,7 @@ LIBBOX_TAGS="with_gvisor,with_quic,with_wireguard,with_masque,with_mtproxy,with_
         -libname=box \
         -trimpath \
         -buildvcs=false \
-        -ldflags "-X github.com/sagernet/sing-box/constant.Version=${CORE_TAG#v} -X runtime.godebugDefault=multipathtcp=0,tlssha1=1 -checklinkname=0 -buildid=" \
+        -ldflags "-X github.com/sagernet/sing-box/constant.Version=${CORE_TAG#v} -X runtime.godebugDefault=multipathtcp=0,tlssha1=1,madvdontneed=1 -checklinkname=0 -buildid=" \
         -tags "$LIBBOX_TAGS" \
         ./experimental/libbox
 )
