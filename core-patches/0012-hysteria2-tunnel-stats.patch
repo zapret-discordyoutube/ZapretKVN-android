@@ -1,5 +1,5 @@
 diff --git a/daemon/started_service.go b/daemon/started_service.go
-index 79aa46a4..8c5f9860 100644
+index 311102fa..007440ad 100644
 --- a/daemon/started_service.go
 +++ b/daemon/started_service.go
 @@ -8,6 +8,7 @@ import (
@@ -10,7 +10,7 @@ index 79aa46a4..8c5f9860 100644
  	"sync"
  	"time"
  
-@@ -523,6 +524,26 @@ func (s *StartedService) ProxyFlowsJSON(closedAfterMillis int64, limit int) ([]b
+@@ -524,6 +525,26 @@ func (s *StartedService) ProxyFlowsJSON(closedAfterMillis int64, limit int) ([]b
  	return nowService.trafficManager.ProxyFlowsJSON(closedAfterMillis, limit)
  }
  
@@ -38,10 +38,10 @@ index 79aa46a4..8c5f9860 100644
  	var status Status
  	status.Memory = memory.Total()
 diff --git a/experimental/libbox/command_server.go b/experimental/libbox/command_server.go
-index 34f578f8..7c6dcafb 100644
+index cb65aea0..22f993a8 100644
 --- a/experimental/libbox/command_server.go
 +++ b/experimental/libbox/command_server.go
-@@ -261,6 +261,16 @@ func (s *CommandServer) ProxyFlows(closedAfterMillis int64, limit int32) string
+@@ -252,6 +252,16 @@ func (s *CommandServer) ProxyFlows(closedAfterMillis int64, limit int32) string
  	return string(data)
  }
  

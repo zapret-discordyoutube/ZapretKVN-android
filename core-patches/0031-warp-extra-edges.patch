@@ -1,5 +1,5 @@
 diff --git a/option/warp.go b/option/warp.go
-index 61f625b67311eb6923b2f461cf53d4babd5dc86e..1ea8324ad9961f0760e875cc4fb43b57bce4f513 100644
+index 61f625b6..1ea8324a 100644
 --- a/option/warp.go
 +++ b/option/warp.go
 @@ -21,9 +21,21 @@ type WARPEndpointOptions struct {
@@ -25,7 +25,7 @@ index 61f625b67311eb6923b2f461cf53d4babd5dc86e..1ea8324ad9961f0760e875cc4fb43b57
  	JC                     int                      `json:"jc,omitempty"`
  	JMin                   int                      `json:"jmin,omitempty"`
 diff --git a/protocol/warp/endpoint.go b/protocol/warp/endpoint.go
-index 3b4bd4afb4fc0e93875288a824f833bf6faa5cc4..0b0ccba6ebc39396ec946d3d06abaa3b7727a07a 100644
+index 3b4bd4af..0b0ccba6 100644
 --- a/protocol/warp/endpoint.go
 +++ b/protocol/warp/endpoint.go
 @@ -130,6 +130,9 @@ func NewEndpoint(ctx context.Context, router adapter.Router, logger log.ContextL
@@ -40,7 +40,7 @@ index 3b4bd4afb4fc0e93875288a824f833bf6faa5cc4..0b0ccba6ebc39396ec946d3d06abaa3b
  		if options.Address == "" {
 diff --git a/protocol/warp/extra_edges.go b/protocol/warp/extra_edges.go
 new file mode 100644
-index 0000000000000000000000000000000000000000..08a66f316ded54a227ca321a5230bb4700357e14
+index 00000000..08a66f31
 --- /dev/null
 +++ b/protocol/warp/extra_edges.go
 @@ -0,0 +1,90 @@
@@ -136,7 +136,7 @@ index 0000000000000000000000000000000000000000..08a66f316ded54a227ca321a5230bb47
 +}
 diff --git a/protocol/warp/extra_edges_test.go b/protocol/warp/extra_edges_test.go
 new file mode 100644
-index 0000000000000000000000000000000000000000..8c75fefbbcb670de1ca6cdbedc73df7191f02c3e
+index 00000000..8c75fefb
 --- /dev/null
 +++ b/protocol/warp/extra_edges_test.go
 @@ -0,0 +1,79 @@

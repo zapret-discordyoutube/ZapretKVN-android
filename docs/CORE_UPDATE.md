@@ -137,3 +137,28 @@ rebasing and a libbox rebuild. The owner chose to release the next stable on the
 (frozen input digests, `core.properties` against the frozen sing-box/Amnezia/Xray/Hysteria) and writes the same freeze for the new
 tag with a `hold` record (carried-from tag, date, reason). Any change to a core input stops it: that is a core change and needs
 the real preparation. The Windows half of the pair is not touched: the Windows app is the C# app now and keeps its own core locks.
+
+## The port to sing-box-extended v1.14.6-extended-2.7.4 (2026-12-02)
+
+The hold of 0.6.84 was a stop-gap; the core was ported the same day. Record of what the port needed, for the next one:
+
+- **Method.** The 36 patches were applied one commit each on the old base (`d9442d14`), then cherry-picked onto the new tag in order (git needs no
+  shared history for a cherry-pick: the parent of each commit is its merge base). Both are shallow clones. go.mod/go.sum conflicts were taken
+  from upstream and rebuilt once at the end (`go mod edit` of the series' requirements, then `go mod tidy`), which became ONE new patch,
+  `0037-go-mod-for-1-14-6`: the ported patches no longer carry go.mod/go.sum hunks. Patches were regenerated with `git diff --abbrev=8`
+  and checked with `scripts/check-core-patches.sh` (strict, no fuzz).
+- **What upstream had changed under our patches.** (1) `resolveDialer.ListenPacketWithDestination` and the `PacketDialerWithDestination`
+  interface now exist upstream, so the dialer part of 0003/0004 collapsed to upstream's code. (2) Dialing was refactored:
+  `DefaultDialer.DialParallelNetwork` takes the primary family from `addresses[0].Is6()` and the package function with a `preferIPv6`
+  flag is gone, so the family memory of 0020 now reorders the address list (`familymemory.Default.Order`/`OrderPacket`) before the race
+  and records the winner; `dialRemembered` and `RememberSucceeded` stay. (3) `protocol/vless/outbound.go` changed upstream; 0004 deletes
+  it (Xray owns VLESS), so the change was dropped with it. (4) libbox: `PlatformInterface.useProcFS` was removed, connection owner is
+  platform-only now, so `AndroidPlatformAdapter` lost its override (it forced exactly that). Everything else (hysteria2 official client,
+  xraycore, naivecore, WARP patches) applied with textual merges and compiled unchanged.
+- **UDP patch.** `core-patches/sing-udp.json` got the entry for sing `v0.9.7-extended-1.2.2` (commit `a5934bcc`, same `sing-udp-v9.patch`);
+  the file is byte-identical in the Windows repository (sha256 `67f93bcf…`).
+- **Gate.** The real `scripts/build-core.sh` (all Go tests, host sing-box, 3-ABI libbox) passes; `-race` tests of dialer, familymemory,
+  xraycore, naivecore, hysteria2 and kvndesync pass; the Windows test executables of the patched packages pass on win10.
+- **Freeze.** The Windows half of the pair is now `next/tools/cores` (lock, series and scripts moved there on 2026-12-02);
+  `prepare-stable-core.sh` points there and reads the Windows stable from the `v0.9.N` tags of `next/`. Owner rule 2026-12-02: the
+  frozen cores must be the same on both platforms.

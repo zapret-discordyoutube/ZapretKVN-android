@@ -1,5 +1,5 @@
 diff --git a/option/vless.go b/option/vless.go
-index e4a16f2f..0bdefd25 100644
+index 518b1d67..1938339c 100644
 --- a/option/vless.go
 +++ b/option/vless.go
 @@ -27,4 +27,8 @@ type VLESSOutboundOptions struct {

@@ -1,0 +1,300 @@
+diff --git a/protocol/xraycore/export_test.go b/protocol/xraycore/export_test.go
+new file mode 100644
+index 00000000..6783fd63
+--- /dev/null
++++ b/protocol/xraycore/export_test.go
+@@ -0,0 +1,17 @@
++package xraycore
++
++import (
++	"github.com/sagernet/sing-box/adapter"
++	"github.com/xtls/xray-core/core"
++)
++
++// Test hooks for the lazy instance: the tests live in package xraycore_test (they start a whole box, which imports this package).
++
++func InstanceBuilt(o adapter.Outbound) bool {
++	h := o.(*Outbound)
++	h.mu.Lock()
++	defer h.mu.Unlock()
++	return h.instance != nil
++}
++
++func Ensure(o adapter.Outbound) (*core.Instance, error) { return o.(*Outbound).ensure() }
+diff --git a/protocol/xraycore/lazy_instance_test.go b/protocol/xraycore/lazy_instance_test.go
+new file mode 100644
+index 00000000..be2854ca
+--- /dev/null
++++ b/protocol/xraycore/lazy_instance_test.go
+@@ -0,0 +1,97 @@
++package xraycore_test
++
++import (
++	"context"
++	"encoding/json"
++	"errors"
++	"os"
++	"strings"
++	"testing"
++
++	box "github.com/sagernet/sing-box"
++	"github.com/sagernet/sing-box/include"
++	"github.com/sagernet/sing-box/option"
++	"github.com/sagernet/sing-box/protocol/xraycore"
++	sjson "github.com/sagernet/sing/common/json"
++)
++
++// realLinks reads the real share links of the test person (KVN_TEST_VLESS_LINKS, one per line, never printed).
++func realLinks(t *testing.T) []string {
++	t.Helper()
++	path := os.Getenv("KVN_TEST_VLESS_LINKS")
++	if path == "" {
++		t.Skip("no real links on this machine (KVN_TEST_VLESS_LINKS)")
++	}
++	data, err := os.ReadFile(path)
++	if err != nil {
++		t.Fatal(err)
++	}
++	var links []string
++	for _, line := range strings.Split(string(data), "\n") {
++		if strings.HasPrefix(strings.TrimSpace(line), "vless://") {
++			links = append(links, strings.TrimSpace(line))
++		}
++	}
++	if len(links) == 0 {
++		t.Skip("no vless links in KVN_TEST_VLESS_LINKS")
++	}
++	return links
++}
++
++func startTwo(t *testing.T, links []string) *box.Box {
++	t.Helper()
++	ctx := include.Context(context.Background())
++	text, _ := json.Marshal(map[string]any{
++		"log": map[string]any{"disabled": true},
++		"outbounds": []any{
++			map[string]any{"type": "vless", "tag": "one", "uri": links[0]},
++			map[string]any{"type": "vless", "tag": "two", "uri": links[len(links)-1]},
++			map[string]any{"type": "direct", "tag": "direct"},
++		},
++		"route": map[string]any{"final": "one"},
++	})
++	var options option.Options
++	if err := sjson.UnmarshalContext(ctx, text, &options); err != nil {
++		t.Fatal(err)
++	}
++	instance, err := box.New(box.Options{Options: options, Context: ctx})
++	if err != nil {
++		t.Fatal(err)
++	}
++	if err = instance.Start(); err != nil {
++		t.Fatal(err)
++	}
++	return instance
++}
++
++// A session creates an outbound for every server of the subscription but dials a handful: the Xray instance is built at the
++// first dial, once, and a closed outbound never builds one.
++func TestXrayInstanceIsBuiltOnFirstUseOnly(t *testing.T) {
++	instance := startTwo(t, realLinks(t))
++	defer instance.Close()
++	one, _ := instance.Outbound().Outbound("one")
++	two, _ := instance.Outbound().Outbound("two")
++	if xraycore.InstanceBuilt(one) || xraycore.InstanceBuilt(two) {
++		t.Fatal("an instance exists before any dial")
++	}
++	first, err := xraycore.Ensure(one)
++	if err != nil {
++		t.Fatal(err)
++	}
++	again, err := xraycore.Ensure(one)
++	if err != nil || again != first {
++		t.Fatalf("the instance must be built once: %v", err)
++	}
++	if !xraycore.InstanceBuilt(one) || xraycore.InstanceBuilt(two) {
++		t.Fatal("only the dialed outbound builds its instance")
++	}
++	if err = two.(interface{ Close() error }).Close(); err != nil {
++		t.Fatal(err)
++	}
++	if _, err = xraycore.Ensure(two); !errors.Is(err, os.ErrClosed) {
++		t.Fatalf("a closed outbound must not build an instance: %v", err)
++	}
++	if xraycore.InstanceBuilt(two) {
++		t.Fatal("closed outbound holds an instance")
++	}
++}
+diff --git a/protocol/xraycore/outbound.go b/protocol/xraycore/outbound.go
+index 0979d863..8de82056 100644
+--- a/protocol/xraycore/outbound.go
++++ b/protocol/xraycore/outbound.go
+@@ -71,14 +71,19 @@ func RegisterOutbound(registry *outbound.Registry) {
+ 
+ type Outbound struct {
+ 	outbound.Adapter
+-	instance  *core.Instance
+-	logger    log.ContextLogger
+-	factory   log.Factory
+-	dialerID  string
+-	ctx       context.Context
+-	cancel    context.CancelFunc
+-	closeOnce sync.Once
+-	closed    atomic.Bool
++	// The Xray instance is built on the first dial, not when the outbound is created: a subscription of two thousand
++	// servers used to start two thousand instances (about 30 MB of live heap on a phone) although a session dials a
++	// handful. Only the validated config text is kept per outbound; mu guards instance.
++	configBytes []byte
++	mu          sync.Mutex
++	instance    *core.Instance
++	logger      log.ContextLogger
++	factory     log.Factory
++	dialerID    string
++	ctx         context.Context
++	cancel      context.CancelFunc
++	closeOnce   sync.Once
++	closed      atomic.Bool
+ }
+ 
+ func NewOutbound(ctx context.Context, _ adapter.Router, logger log.ContextLogger, tag string, options option.VLESSOutboundOptions) (adapter.Outbound, error) {
+@@ -114,6 +119,28 @@ func newXrayOutbound(ctx context.Context, logger log.ContextLogger, tag, protoco
+ 	if err != nil {
+ 		return nil, err
+ 	}
++	// The same decode and build the instance will run on first use: a profile Xray rejects still fails here, at the start of
++	// the session, with the same error as before. The built config is dropped at once, only the text is kept.
++	if _, err = decodeConfig(configBytes); err != nil {
++		return nil, err
++	}
++	factory := service.FromContext[log.Factory](ctx)
++	if factory != nil {
++		logFactories.Lock()
++		logFactories.refs[factory]++
++		logFactories.Unlock()
++	}
++	ownedContext, cancel := context.WithCancel(ctx)
++	protectedDialers.Store(id, ownedDialer{dialer: protected, ctx: ownedContext, desync: desync, report: desyncReporter(logger)})
++	return &Outbound{
++		Adapter:     outbound.NewAdapterWithDialerOptions(protocolType, tag, network.Build(), dialerOptions),
++		configBytes: configBytes, logger: logger, factory: factory, dialerID: id, ctx: ownedContext, cancel: cancel,
++	}, nil
++}
++
++// decodeConfig turns the Xray JSON of one outbound into the core config, without Xray's own log app: its process-global
++// console logger must not replace the app observer.
++func decodeConfig(configBytes []byte) (*core.Config, error) {
+ 	document, err := serial.DecodeJSONConfig(bytes.NewReader(configBytes))
+ 	if err != nil {
+ 		return nil, err
+@@ -122,7 +149,6 @@ func newXrayOutbound(ctx context.Context, logger log.ContextLogger, tag, protoco
+ 	if err != nil {
+ 		return nil, err
+ 	}
+-	// Xray's process-global console logger must not replace the app observer.
+ 	apps := config.App[:0]
+ 	for _, app := range config.App {
+ 		if app.Type != "xray.app.log.Config" {
+@@ -130,25 +156,34 @@ func newXrayOutbound(ctx context.Context, logger log.ContextLogger, tag, protoco
+ 		}
+ 	}
+ 	config.App = apps
+-	factory := service.FromContext[log.Factory](ctx)
+-	if factory != nil {
+-		logFactories.Lock()
+-		logFactories.refs[factory]++
+-		logFactories.Unlock()
++	return config, nil
++}
++
++// ensure returns the Xray instance of this outbound, building and starting it on the first call. Concurrent first dials
++// wait for the one build; a failed build is reported to the caller and tried again by the next dial.
++func (h *Outbound) ensure() (*core.Instance, error) {
++	h.mu.Lock()
++	defer h.mu.Unlock()
++	if h.closed.Load() {
++		return nil, os.ErrClosed
+ 	}
+-	ownedContext, cancel := context.WithCancel(ctx)
+-	protectedDialers.Store(id, ownedDialer{dialer: protected, ctx: ownedContext, desync: desync, report: desyncReporter(logger)})
+-	instance, err := core.NewWithContext(ownedContext, config)
++	if h.instance != nil {
++		return h.instance, nil
++	}
++	config, err := decodeConfig(h.configBytes)
+ 	if err != nil {
+-		cancel()
+-		protectedDialers.Delete(id)
+-		releaseLogger(factory)
+ 		return nil, err
+ 	}
+-	return &Outbound{
+-		Adapter:  outbound.NewAdapterWithDialerOptions(protocolType, tag, network.Build(), dialerOptions),
+-		instance: instance, logger: logger, factory: factory, dialerID: id, ctx: ownedContext, cancel: cancel,
+-	}, nil
++	instance, err := core.NewWithContext(h.ctx, config)
++	if err != nil {
++		return nil, err
++	}
++	if err = instance.Start(); err != nil {
++		_ = instance.Close()
++		return nil, err
++	}
++	h.instance = instance
++	return instance, nil
+ }
+ 
+ func (h *Outbound) Start(stage adapter.StartStage, scope *adapter.Scope) error {
+@@ -160,7 +195,8 @@ func (h *Outbound) Start(stage adapter.StartStage, scope *adapter.Scope) error {
+ 		if h.closed.Load() {
+ 			return os.ErrClosed
+ 		}
+-		return h.instance.Start()
++		// The instance starts on the first dial (see ensure).
++		return nil
+ 	}
+ 	return nil
+ }
+@@ -173,8 +209,13 @@ func (h *Outbound) DialContext(ctx context.Context, network string, destination
+ 	if err != nil {
+ 		return nil, err
+ 	}
++	instance, err := h.ensure()
++	if err != nil {
++		h.logger.ErrorContext(ctx, err)
++		return nil, err
++	}
+ 	linkCtx, release := h.linkContext(ctx)
+-	conn, err := core.Dial(linkCtx, h.instance, dest)
++	conn, err := core.Dial(linkCtx, instance, dest)
+ 	if err != nil {
+ 		release()
+ 		h.logger.ErrorContext(ctx, err)
+@@ -188,8 +229,13 @@ func (h *Outbound) ListenPacket(ctx context.Context, _ M.Socksaddr) (net.PacketC
+ 	if h.closed.Load() {
+ 		return nil, os.ErrClosed
+ 	}
++	instance, err := h.ensure()
++	if err != nil {
++		h.logger.ErrorContext(ctx, err)
++		return nil, err
++	}
+ 	linkCtx, release := h.linkContext(ctx)
+-	conn, err := core.DialUDP(linkCtx, h.instance)
++	conn, err := core.DialUDP(linkCtx, instance)
+ 	if err != nil {
+ 		release()
+ 		h.logger.ErrorContext(ctx, err)
+@@ -220,7 +266,13 @@ func (h *Outbound) Close() error {
+ 		h.closed.Store(true)
+ 		h.cancel()
+ 		protectedDialers.Delete(h.dialerID)
+-		err = h.instance.Close()
++		h.mu.Lock()
++		instance := h.instance
++		h.instance = nil
++		h.mu.Unlock()
++		if instance != nil {
++			err = instance.Close()
++		}
+ 		releaseLogger(h.factory)
+ 	})
+ 	return err

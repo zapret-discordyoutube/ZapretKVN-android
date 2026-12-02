@@ -1,8 +1,8 @@
 diff --git a/protocol/wireguard/endpoint.go b/protocol/wireguard/endpoint.go
-index cae06d91..83169aa9 100644
+index 4e79db7a..d7ea9d69 100644
 --- a/protocol/wireguard/endpoint.go
 +++ b/protocol/wireguard/endpoint.go
-@@ -142,6 +142,8 @@ func NewEndpoint(ctx context.Context, router adapter.Router, logger log.ContextL
+@@ -143,6 +143,8 @@ func NewEndpoint(ctx context.Context, router adapter.Router, logger log.ContextL
  		Address:    options.Address,
  		PrivateKey: options.PrivateKey,
  		ListenPort: options.ListenPort,
@@ -95,26 +95,26 @@ index 3289289a..de39083f 100644
  			return err
  		}
 diff --git a/transport/wireguard/endpoint.go b/transport/wireguard/endpoint.go
-index 4b2a7aba..f0e3e9ae 100644
+index 716df9d3..0cb1253b 100644
 --- a/transport/wireguard/endpoint.go
 +++ b/transport/wireguard/endpoint.go
-@@ -13,6 +13,7 @@ import (
- 	"strings"
+@@ -14,6 +14,7 @@ import (
+ 	"sync"
  
  	"github.com/sagernet/sing-box/common/dialer"
 +	"github.com/sagernet/sing-box/common/familymemory"
  	"github.com/sagernet/sing-tun"
  	"github.com/sagernet/sing/common"
  	E "github.com/sagernet/sing/common/exceptions"
-@@ -39,6 +40,7 @@ type Endpoint struct {
+@@ -40,6 +41,7 @@ type Endpoint struct {
  	allowedIPs     *device.AllowedIPs
  	egressPool     *tun.UDPEgressPool
  	androidEngine  bool
 +	race           *familyRace
  	pause          pause.Manager
  	pauseCallback  *list.Element[pause.Callback]
- }
-@@ -172,6 +174,9 @@ func (e *Endpoint) Start(postStart bool) error {
+ 	stateAccess    sync.Mutex
+@@ -170,6 +172,9 @@ func (e *Endpoint) Start(postStart bool) error {
  			return err
  		}
  		androidBind := NewAndroidClientBind(e.options.Context, e.options.Logger, e.options.Dialer, e.peers)
@@ -124,7 +124,7 @@ index 4b2a7aba..f0e3e9ae 100644
  		wgDevice = NewAndroidWireGuardEngine(e.tunDevice, androidBind, logger)
  		e.options.Logger.Info("wireguard engine: android split data-plane")
  	} else {
-@@ -334,11 +339,50 @@ func (e *Endpoint) resolveAndroidPeers() error {
+@@ -332,11 +337,50 @@ func (e *Endpoint) resolveAndroidPeers() error {
  		if len(addresses) == 0 {
  			return E.New("resolve endpoint domain for peer[", peerIndex, "]: ", peer.destination, ": no addresses")
  		}

@@ -1,6 +1,6 @@
 diff --git a/cmd/sing-box/cmd_tools_browser_fetch.go b/cmd/sing-box/cmd_tools_browser_fetch.go
 new file mode 100644
-index 0000000..081720f
+index 00000000..081720f6
 --- /dev/null
 +++ b/cmd/sing-box/cmd_tools_browser_fetch.go
 @@ -0,0 +1,72 @@
@@ -78,7 +78,7 @@ index 0000000..081720f
 +}
 diff --git a/common/browserfetch/browserfetch.go b/common/browserfetch/browserfetch.go
 new file mode 100644
-index 0000000..2561a72
+index 00000000..2561a728
 --- /dev/null
 +++ b/common/browserfetch/browserfetch.go
 @@ -0,0 +1,170 @@
@@ -254,7 +254,7 @@ index 0000000..2561a72
 +}
 diff --git a/common/browserfetch/browserfetch_stub.go b/common/browserfetch/browserfetch_stub.go
 new file mode 100644
-index 0000000..26e5d80
+index 00000000..26e5d807
 --- /dev/null
 +++ b/common/browserfetch/browserfetch_stub.go
 @@ -0,0 +1,15 @@
@@ -275,7 +275,7 @@ index 0000000..26e5d80
 +func UserAgent() string { return "" }
 diff --git a/common/browserfetch/engine_other.go b/common/browserfetch/engine_other.go
 new file mode 100644
-index 0000000..0d27b77
+index 00000000..0d27b777
 --- /dev/null
 +++ b/common/browserfetch/engine_other.go
 @@ -0,0 +1,8 @@
@@ -289,7 +289,7 @@ index 0000000..0d27b77
 +func configurePlatform(cronet.Engine, cronet.EngineParams) error { return nil }
 diff --git a/common/browserfetch/engine_unix.go b/common/browserfetch/engine_unix.go
 new file mode 100644
-index 0000000..3adc9e9
+index 00000000..3adc9e91
 --- /dev/null
 +++ b/common/browserfetch/engine_unix.go
 @@ -0,0 +1,260 @@
@@ -555,7 +555,7 @@ index 0000000..3adc9e9
 +}
 diff --git a/common/browserfetch/socket_control_unix.go b/common/browserfetch/socket_control_unix.go
 new file mode 100644
-index 0000000..9278b13
+index 00000000..9278b136
 --- /dev/null
 +++ b/common/browserfetch/socket_control_unix.go
 @@ -0,0 +1,62 @@
@@ -623,7 +623,7 @@ index 0000000..9278b13
 +}
 diff --git a/common/browserfetch/types.go b/common/browserfetch/types.go
 new file mode 100644
-index 0000000..2b3f95b
+index 00000000..2b3f95b6
 --- /dev/null
 +++ b/common/browserfetch/types.go
 @@ -0,0 +1,94 @@
@@ -723,7 +723,7 @@ index 0000000..2b3f95b
 +}
 diff --git a/common/browserfetch/zapret_browserfetch_test.go b/common/browserfetch/zapret_browserfetch_test.go
 new file mode 100644
-index 0000000..cff4155
+index 00000000..cff41550
 --- /dev/null
 +++ b/common/browserfetch/zapret_browserfetch_test.go
 @@ -0,0 +1,155 @@
@@ -884,7 +884,7 @@ index 0000000..cff4155
 +}
 diff --git a/common/browserfetch/zapret_socket_control_test.go b/common/browserfetch/zapret_socket_control_test.go
 new file mode 100644
-index 0000000..dd8c073
+index 00000000..dd8c0735
 --- /dev/null
 +++ b/common/browserfetch/zapret_socket_control_test.go
 @@ -0,0 +1,127 @@
@@ -1017,7 +1017,7 @@ index 0000000..dd8c073
 +}
 diff --git a/experimental/libbox/browser_fetch.go b/experimental/libbox/browser_fetch.go
 new file mode 100644
-index 0000000..5e106d6
+index 00000000..5e106d6e
 --- /dev/null
 +++ b/experimental/libbox/browser_fetch.go
 @@ -0,0 +1,19 @@

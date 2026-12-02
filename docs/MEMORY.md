@@ -22,10 +22,10 @@ tester's size (1726 VLESS + 39 Hysteria2 + the 2 real Naive servers), service sl
   `GODEBUG=madvdontneed=1` in the process environment does not reach the loaded Go runtime, the link-time default does.
 - Floor, not reducible here: about 80 MB of anonymous dirty relocation data of the Go c-shared library and 86 MB of libbox.so code.
 
-## Prepared fix (not released: it changes core inputs)
+## The fix (released with the core port, core patches 0038 and 0039)
 
-Two core patches on top of the frozen core v1.14.3-extended-2.7.3: a lazy Xray instance (built on the first dial, under a mutex, once;
-a profile Xray rejects still fails at core start; 0.1-0.3 ms at the first dial) and `madvdontneed=1` in the libbox linker default
-`runtime.godebugDefault`. Same-emulator pairs (1765 servers): PSS 443 MB to about 305 MB, RSS 553 to 414 MB; 37 minutes flat
-(309-318 MB). A slot pinned to another VLESS server was carried by its lazily built instance. The patches need a real core freeze, which
-waits for the core port (owner decision 2026-12-02: release on the frozen core, port later). Files: `/root/.agent-todo/zapret-kvn/ram-patches/`.
+Two core patches: a lazy Xray instance (built on the first dial, under a mutex, once; a profile Xray rejects still fails at core start; 0.1-0.3 ms
+at the first dial) and `madvdontneed=1` in the libbox linker default `runtime.godebugDefault`. Same-emulator pairs (1765 servers, core 1.14.3):
+PSS 443 MB to about 305 MB, RSS 553 to 414 MB, flat for 37 minutes. On the ported core 1.14.6 with both patches the app measured PSS 298 MB and
+RSS 392 MB (0.6.84: 383 and 477 MB). Go tests of the lazy instance run on the real links of the test person (`KVN_TEST_VLESS_LINKS`, skip
+without it); a slot pinned to another VLESS server was carried by its lazily built instance.

@@ -1,50 +1,8 @@
-diff --git a/go.mod b/go.mod
-index 54b8335..b89be75 100644
---- a/go.mod
-+++ b/go.mod
-@@ -105,6 +105,7 @@ require (
- 	filippo.io/hpke v0.4.0 // indirect
- 	github.com/OneOfOne/xxhash v1.2.8 // indirect
- 	github.com/RyuaNerin/go-krypto v1.3.0 // indirect
-+	github.com/amnezia-vpn/amneziawg-go/v3 v3.1.20260814 // indirect
- 	github.com/axiomhq/hyperloglog v0.0.0-20240319100328-84253e514e02 // indirect
- 	github.com/bahlo/generic-list-go v0.2.0 // indirect
- 	github.com/cespare/xxhash/v2 v2.3.0 // indirect
-@@ -117,6 +118,7 @@ require (
- 	github.com/go4org/hashtriemap v0.0.0-20251130024219-545ba229f689 // indirect
- 	github.com/klauspost/reedsolomon v1.12.0 // indirect
- 	github.com/lib/pq v1.10.9 // indirect
-+	github.com/metacubex/wireguard-go v0.0.0-20250820062549-a6cecdd7f57f // indirect
- 	github.com/ncruces/go-strftime v1.0.0 // indirect
- 	github.com/opencontainers/image-spec v1.1.1 // indirect
- 	github.com/panjf2000/ants/v2 v2.12.0 // indirect
-diff --git a/go.sum b/go.sum
-index 3cd88bc..2759f02 100644
---- a/go.sum
-+++ b/go.sum
-@@ -32,6 +32,8 @@ github.com/alexbrainman/sspi v0.0.0-20231016080023-1a75b4708caa h1:LHTHcTQiSGT7V
- github.com/alexbrainman/sspi v0.0.0-20231016080023-1a75b4708caa/go.mod h1:cEWa1LVoE5KvSD9ONXsZrj0z6KqySlCCNKHlLzbqAt4=
- github.com/ameshkov/dnsstamps v1.0.3 h1:Srzik+J9mivH1alRACTbys2xOxs0lRH9qnTA7Y1OYVo=
- github.com/ameshkov/dnsstamps v1.0.3/go.mod h1:Ii3eUu73dx4Vw5O4wjzmT5+lkCwovjzaEZZ4gKyIH5A=
-+github.com/amnezia-vpn/amneziawg-go/v3 v3.1.20260814 h1:l2AhBD+sFycU8Im81n/bZORMxW7fWtlZJEuJ4Hh0+z0=
-+github.com/amnezia-vpn/amneziawg-go/v3 v3.1.20260814/go.mod h1:YoPc6qcOZqD7TXZ1xpedD8Sx3aSKsxN05ZqEFmXDNHk=
- github.com/anchore/go-lzo v0.1.0 h1:NgAacnzqPeGH49Ky19QKLBZEuFRqtTG9cdaucc3Vncs=
- github.com/anchore/go-lzo v0.1.0/go.mod h1:3kLx0bve2oN1iDwgM1U5zGku1Tfbdb0No5qp1eL1fIk=
- github.com/andybalholm/brotli v1.1.1 h1:PR2pgnyFznKEugtsUo0xLdDop5SKXd5Qf5ysW+7XdTA=
-@@ -300,6 +302,8 @@ github.com/mdlayher/socket v0.6.0 h1:ScZPaAGyO1icQnbFrhPM8mnXyMu9qukC1K4ZoM2IQKU
- github.com/mdlayher/socket v0.6.0/go.mod h1:q7vozUAnxSqnjHc12Fik5yUKIzfZ8ITCfMkhOtE9z18=
- github.com/metacubex/utls v1.8.7 h1:Cp+yWkNTFkSihETgGWq34hlVFds5HpYWVOR1xovUVTs=
- github.com/metacubex/utls v1.8.7/go.mod h1:kncGGVhFaoGn5M3pFe3SXhZCzsbCJayNOH4UEqTKTko=
-+github.com/metacubex/wireguard-go v0.0.0-20250820062549-a6cecdd7f57f h1:FGBPRb1zUabhPhDrlKEjQ9lgIwQ6cHL4x8M9lrERhbk=
-+github.com/metacubex/wireguard-go v0.0.0-20250820062549-a6cecdd7f57f/go.mod h1:oPGcV994OGJedmmxrcK9+ni7jUEMGhR+uVQAdaduIP4=
- github.com/mholt/acmez/v3 v3.1.6 h1:eGVQNObP0pBN4sxqrXeg7MYqTOWyoiYpQqITVWlrevk=
- github.com/mholt/acmez/v3 v3.1.6/go.mod h1:5nTPosTGosLxF3+LU4ygbgMRFDhbAVpqMI4+a4aHLBY=
- github.com/miekg/dns v1.1.72 h1:vhmr+TF2A3tuoGNkLDFK9zi36F2LS+hKTRW0Uf8kbzI=
 diff --git a/protocol/wireguard/endpoint.go b/protocol/wireguard/endpoint.go
-index bcfa042..cae06d9 100644
+index 9bdef944..4e79db7a 100644
 --- a/protocol/wireguard/endpoint.go
 +++ b/protocol/wireguard/endpoint.go
-@@ -208,6 +208,9 @@ func (w *Endpoint) updateBind(ctx context.Context) {
+@@ -213,6 +213,9 @@ func (w *Endpoint) updateBind(ctx context.Context) {
  }
  
  func (w *Endpoint) PreMatchFlow(network string, destination netip.Addr) adapter.PreMatchAction {
@@ -54,7 +12,7 @@ index bcfa042..cae06d9 100644
  	return adapter.PreMatchFlow
  }
  
-@@ -367,5 +370,5 @@ func (w *Endpoint) PreferredAddress(metadata *adapter.InboundContext, address ne
+@@ -372,5 +375,5 @@ func (w *Endpoint) PreferredAddress(metadata *adapter.InboundContext, address ne
  	if !w.started.Load() {
  		return false
  	}
@@ -63,7 +21,7 @@ index bcfa042..cae06d9 100644
  }
 diff --git a/transport/wireguard/android_client_bind.go b/transport/wireguard/android_client_bind.go
 new file mode 100644
-index 0000000..5c151c8
+index 00000000..5c151c82
 --- /dev/null
 +++ b/transport/wireguard/android_client_bind.go
 @@ -0,0 +1,231 @@
@@ -300,7 +258,7 @@ index 0000000..5c151c8
 +func (e androidEndpoint) SrcIP() netip.Addr { return netip.Addr{} }
 diff --git a/transport/wireguard/android_client_bind_test.go b/transport/wireguard/android_client_bind_test.go
 new file mode 100644
-index 0000000..5a83558
+index 00000000..5a835582
 --- /dev/null
 +++ b/transport/wireguard/android_client_bind_test.go
 @@ -0,0 +1,130 @@
@@ -436,7 +394,7 @@ index 0000000..5a83558
 +func (a testAddress) String() string  { return string(a) }
 diff --git a/transport/wireguard/android_engine.go b/transport/wireguard/android_engine.go
 new file mode 100644
-index 0000000..027a215
+index 00000000..027a215c
 --- /dev/null
 +++ b/transport/wireguard/android_engine.go
 @@ -0,0 +1,123 @@
@@ -564,7 +522,7 @@ index 0000000..027a215
 +	return err
 +}
 diff --git a/transport/wireguard/endpoint.go b/transport/wireguard/endpoint.go
-index 6bbaba9..af7f4cf 100644
+index 33055f33..6c62d9db 100644
 --- a/transport/wireguard/endpoint.go
 +++ b/transport/wireguard/endpoint.go
 @@ -8,6 +8,7 @@ import (
@@ -574,8 +532,8 @@ index 6bbaba9..af7f4cf 100644
 +	"runtime"
  	"strconv"
  	"strings"
- 
-@@ -33,9 +34,10 @@ type Endpoint struct {
+ 	"sync"
+@@ -34,9 +35,10 @@ type Endpoint struct {
  	allowedAddress []netip.Prefix
  	tunDevice      Device
  	returnDevice   *returnDeviceWrapper
@@ -586,8 +544,8 @@ index 6bbaba9..af7f4cf 100644
 +	androidEngine  bool
  	pause          pause.Manager
  	pauseCallback  *list.Element[pause.Callback]
- }
-@@ -123,6 +125,7 @@ func NewEndpoint(options EndpointOptions) (*Endpoint, error) {
+ 	stateAccess    sync.Mutex
+@@ -125,6 +127,7 @@ func NewEndpoint(options EndpointOptions) (*Endpoint, error) {
  		allowedAddress: allowedAddresses,
  		tunDevice:      tunDevice,
  		returnDevice:   &returnDeviceWrapper{Device: tunDevice},
@@ -595,7 +553,7 @@ index 6bbaba9..af7f4cf 100644
  	}, nil
  }
  
-@@ -161,11 +164,23 @@ func (e *Endpoint) Start(postStart bool) error {
+@@ -159,11 +162,23 @@ func (e *Endpoint) Start(postStart bool) error {
  			e.options.Logger.Error(fmt.Sprintf(strings.ToLower(format), args...))
  		},
  	}
@@ -622,7 +580,7 @@ index 6bbaba9..af7f4cf 100644
  			continue
  		}
  		var publicKey device.NoisePublicKey
-@@ -177,7 +192,7 @@ func (e *Endpoint) Start(postStart bool) error {
+@@ -175,7 +190,7 @@ func (e *Endpoint) Start(postStart bool) error {
  		domainPeers[publicKey] = &e.peers[peerIndex]
  	}
  	if len(domainPeers) > 0 {
@@ -631,7 +589,7 @@ index 6bbaba9..af7f4cf 100644
  			peer, found := domainPeers[publicKey]
  			if !found {
  				return nil, nil
-@@ -289,15 +304,47 @@ func (e *Endpoint) Start(postStart bool) error {
+@@ -287,15 +302,47 @@ func (e *Endpoint) Start(postStart bool) error {
  		wgDevice.Close()
  		return E.Cause(err, "setup wireguard: \n", ipcConf.String())
  	}
@@ -696,7 +654,7 @@ index 6bbaba9..af7f4cf 100644
  	if e.device == nil {
  		return nil
 diff --git a/transport/wireguard/port.go b/transport/wireguard/port.go
-index f410bad..89707db 100644
+index f410bad5..89707dbf 100644
 --- a/transport/wireguard/port.go
 +++ b/transport/wireguard/port.go
 @@ -19,8 +19,8 @@ func (e *Endpoint) PortMTU() uint32 {

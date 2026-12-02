@@ -10,8 +10,8 @@
 | Последний аудит | 25 июля 2026 года |
 | Минимальная ОС | Android 8.0, API 26 |
 | Устройства MVP | Только телефоны |
-| Ядро (прокладка) | `sing-box-extended` tag `v1.14.3-extended-2.7.3` (актуальный пин: `core.properties`) |
-| Точный commit | `d9442d14b19ddd02605bf3ee893a171947038e19` |
+| Ядро (прокладка) | `sing-box-extended` tag `v1.14.6-extended-2.7.4` (актуальный пин: `core.properties`) |
+| Точный commit | `ec8956ae07d2c0103b19d56b02f0c798e802a68b` |
 | Родные ядра в `libbox` | Hysteria2: официальный клиент `apernet/hysteria` `app/v2.13.0` (патч 0003, вместо `sing-quic/hysteria*`); VLESS, VMess и Trojan: Xray-core `v26.11.9` (модуль `v1.260327.1-0.20261109052709-676eaf66f8f0`) (патч 0004, `protocol/xraycore`; VMess и Trojan добавлены патчем 0018 по решению владельца 2026-11-16: у sing-box нет XHTTP для них, а Xray исполняет любой свой протокол поверх любого транспорта); WireGuard/AWG: Amnezia (патчи 0001 и 0005). Все слинкованы в общий `libbox.so`, без sidecar-процессов и второго TUN; сокеты защищает пакетный dialer sing-box |
 | Текущий workspace | Android app + изолированные `app-updater`/`network-bootstrap`/import libraries, один VPN service, pinned libbox и packaged `.srs` |
 

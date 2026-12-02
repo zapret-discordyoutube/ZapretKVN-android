@@ -1,25 +1,18 @@
-diff --git a/option/vmess.go b/option/vmess.go
-index f4dd282..9974928 100644
---- a/option/vmess.go
-+++ b/option/vmess.go
-@@ -15,6 +15,8 @@ type VMessUser struct {
- }
- 
- type VMessOutboundOptions struct {
-+	// URI is the original share link: the Xray core owns VMess and reads the profile from it (xraycore).
-+	URI string `json:"uri,omitempty"`
- 	DialerOptions
- 	ServerOptions
- 	UUID                string      `json:"uuid"`
-@@ -27,4 +29,6 @@ type VMessOutboundOptions struct {
- 	PacketEncoding string                    `json:"packet_encoding,omitempty" enum:"packetaddr,xudp"`
- 	Multiplex      *OutboundMultiplexOptions `json:"multiplex,omitempty"`
- 	Transport      *V2RayTransportOptions    `json:"transport,omitempty"`
-+	// XrayMasking: see VLESSOutboundOptions.
-+	XrayMasking map[string]any `json:"xray_masking,omitempty"`
- }
+diff --git a/include/registry.go b/include/registry.go
+index 2ecd7712..26e8ad70 100644
+--- a/include/registry.go
++++ b/include/registry.go
+@@ -121,8 +121,6 @@ func OutboundRegistry() *outbound.Registry {
+ 	http.RegisterOutbound(registry)
+ 	shadowsocks.RegisterOutbound(registry)
+ 	snell.RegisterOutbound(registry)
+-	vmess.RegisterOutbound(registry)
+-	trojan.RegisterOutbound(registry)
+ 	registerNaiveOutbound(registry)
+ 	tor.RegisterOutbound(registry)
+ 	ssh.RegisterOutbound(registry)
 diff --git a/option/trojan.go b/option/trojan.go
-index 7d36c8d..820e06e 100644
+index 5d230b22..f1c3d67d 100644
 --- a/option/trojan.go
 +++ b/option/trojan.go
 @@ -16,6 +16,8 @@ type TrojanUser struct {
@@ -38,21 +31,28 @@ index 7d36c8d..820e06e 100644
 +	// XrayMasking: see VLESSOutboundOptions.
 +	XrayMasking map[string]any `json:"xray_masking,omitempty"`
  }
-diff --git a/include/registry.go b/include/registry.go
-index 2ecd771..26e8ad7 100644
---- a/include/registry.go
-+++ b/include/registry.go
-@@ -121,8 +121,6 @@ func OutboundRegistry() *outbound.Registry {
- 	http.RegisterOutbound(registry)
- 	shadowsocks.RegisterOutbound(registry)
- 	snell.RegisterOutbound(registry)
--	vmess.RegisterOutbound(registry)
--	trojan.RegisterOutbound(registry)
- 	registerNaiveOutbound(registry)
- 	tor.RegisterOutbound(registry)
- 	ssh.RegisterOutbound(registry)
+diff --git a/option/vmess.go b/option/vmess.go
+index fbb6645b..52419f59 100644
+--- a/option/vmess.go
++++ b/option/vmess.go
+@@ -15,6 +15,8 @@ type VMessUser struct {
+ }
+ 
+ type VMessOutboundOptions struct {
++	// URI is the original share link: the Xray core owns VMess and reads the profile from it (xraycore).
++	URI string `json:"uri,omitempty"`
+ 	DialerOptions
+ 	ServerOptions
+ 	UUID                string      `json:"uuid"`
+@@ -27,4 +29,6 @@ type VMessOutboundOptions struct {
+ 	PacketEncoding string                    `json:"packet_encoding,omitempty" enum:"packetaddr,xudp"`
+ 	Multiplex      *OutboundMultiplexOptions `json:"multiplex,omitempty"`
+ 	Transport      *V2RayTransportOptions    `json:"transport,omitempty"`
++	// XrayMasking: see VLESSOutboundOptions.
++	XrayMasking map[string]any `json:"xray_masking,omitempty"`
+ }
 diff --git a/protocol/xraycore/config.go b/protocol/xraycore/config.go
-index 9e49917..5e32aec 100644
+index 9e49917a..5e32aecc 100644
 --- a/protocol/xraycore/config.go
 +++ b/protocol/xraycore/config.go
 @@ -17,18 +17,32 @@ import (
@@ -280,7 +280,7 @@ index 9e49917..5e32aec 100644
 +	return stream, nil
  }
 diff --git a/protocol/xraycore/outbound.go b/protocol/xraycore/outbound.go
-index c19d492..0979d86 100644
+index c19d492e..0979d863 100644
 --- a/protocol/xraycore/outbound.go
 +++ b/protocol/xraycore/outbound.go
 @@ -1,4 +1,4 @@
@@ -372,7 +372,7 @@ index c19d492..0979d86 100644
  	}
 diff --git a/protocol/xraycore/protocols.go b/protocol/xraycore/protocols.go
 new file mode 100644
-index 0000000..5e1b1ce
+index 00000000..5e1b1cea
 --- /dev/null
 +++ b/protocol/xraycore/protocols.go
 @@ -0,0 +1,196 @@
@@ -574,7 +574,7 @@ index 0000000..5e1b1ce
 +}
 diff --git a/protocol/xraycore/protocols_test.go b/protocol/xraycore/protocols_test.go
 new file mode 100644
-index 0000000..f1c57a2
+index 00000000..f1c57a21
 --- /dev/null
 +++ b/protocol/xraycore/protocols_test.go
 @@ -0,0 +1,216 @@

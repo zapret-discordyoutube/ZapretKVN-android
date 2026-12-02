@@ -1,5 +1,5 @@
 diff --git a/protocol/warp/edge_memory.go b/protocol/warp/edge_memory.go
-index 5e7e4610b19ec00ce3fca6ecaf550c4ddd010260..445ab86c7bb6bd66f98f663d9b386141a9a2a6da 100644
+index 5e7e4610..445ab86c 100644
 --- a/protocol/warp/edge_memory.go
 +++ b/protocol/warp/edge_memory.go
 @@ -42,8 +42,15 @@ func loadEdgeMemory(path string) (candidate, bool) {
@@ -21,7 +21,7 @@ index 5e7e4610b19ec00ce3fca6ecaf550c4ddd010260..445ab86c7bb6bd66f98f663d9b386141
  			return remembered, true
  		}
 diff --git a/protocol/warp/recovery.go b/protocol/warp/recovery.go
-index d092cdc4964c8bddcdd9880724627107245baebb..9934f7f22a9e908cf43babb4907b44c6436ec191 100644
+index d092cdc4..9934f7f2 100644
 --- a/protocol/warp/recovery.go
 +++ b/protocol/warp/recovery.go
 @@ -5,6 +5,7 @@ import (
@@ -83,7 +83,7 @@ index d092cdc4964c8bddcdd9880724627107245baebb..9934f7f22a9e908cf43babb4907b44c6
  
  // peerCandidates is the short list of places to dial the WARP peer, best first. All are literal IPs when the profile has an
 diff --git a/protocol/warp/recovery_test.go b/protocol/warp/recovery_test.go
-index 90eaa885b6019ac828a2389dbafe7aa8cf01fba8..737da6ff140e534eff8750f1c27e351fc08212e2 100644
+index 90eaa885..737da6ff 100644
 --- a/protocol/warp/recovery_test.go
 +++ b/protocol/warp/recovery_test.go
 @@ -28,12 +28,18 @@ func TestPeerCandidatesStartWithTheAccountsOwnAddressThenOtherWarpEdges(t *testi
@@ -117,7 +117,7 @@ index 90eaa885b6019ac828a2389dbafe7aa8cf01fba8..737da6ff140e534eff8750f1c27e351f
  	}
  }
 diff --git a/protocol/warp/transport.go b/protocol/warp/transport.go
-index b01436d6302309bfee4a770f0e48a690dfcc215e..452b0f1e68a7d43246b435440ec768f806682887 100644
+index b01436d6..452b0f1e 100644
 --- a/protocol/warp/transport.go
 +++ b/protocol/warp/transport.go
 @@ -73,6 +73,16 @@ const (
@@ -187,7 +187,7 @@ index b01436d6302309bfee4a770f0e48a690dfcc215e..452b0f1e68a7d43246b435440ec768f8
  		} else {
  			fresh = append(fresh, index)
 diff --git a/protocol/warp/transport_test.go b/protocol/warp/transport_test.go
-index bd847d197bb2437f100341cb17199f60f87d9adf..f56a272224360da03fe037572106cc57628145b2 100644
+index bd847d19..f56a2722 100644
 --- a/protocol/warp/transport_test.go
 +++ b/protocol/warp/transport_test.go
 @@ -7,6 +7,7 @@ import (

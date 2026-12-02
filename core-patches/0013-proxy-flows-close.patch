@@ -98,10 +98,10 @@ index 6ad06254..a79f5d20 100644
 +	return closed
 +}
 diff --git a/daemon/started_service.go b/daemon/started_service.go
-index 8c5f9860..6aca9d07 100644
+index 007440ad..58de6ab8 100644
 --- a/daemon/started_service.go
 +++ b/daemon/started_service.go
-@@ -544,6 +544,17 @@ func (s *StartedService) TunnelStatsText() (string, error) {
+@@ -545,6 +545,17 @@ func (s *StartedService) TunnelStatsText() (string, error) {
  	return strings.Join(lines, "\n"), nil
  }
  
@@ -120,10 +120,10 @@ index 8c5f9860..6aca9d07 100644
  	var status Status
  	status.Memory = memory.Total()
 diff --git a/experimental/libbox/command_server.go b/experimental/libbox/command_server.go
-index 7c6dcafb..08bc176c 100644
+index 22f993a8..43adddd8 100644
 --- a/experimental/libbox/command_server.go
 +++ b/experimental/libbox/command_server.go
-@@ -271,6 +271,16 @@ func (s *CommandServer) TunnelStats() string {
+@@ -262,6 +262,16 @@ func (s *CommandServer) TunnelStats() string {
  	return text
  }
  

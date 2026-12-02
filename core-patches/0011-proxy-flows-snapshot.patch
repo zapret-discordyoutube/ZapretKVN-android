@@ -190,10 +190,10 @@ index 00000000..428988ff
 +	}
 +}
 diff --git a/daemon/started_service.go b/daemon/started_service.go
-index c3b1fd04..79aa46a4 100644
+index 443f0826..311102fa 100644
 --- a/daemon/started_service.go
 +++ b/daemon/started_service.go
-@@ -511,6 +511,18 @@ func (s *StartedService) ProxyTraffic() (uplinkTotal int64, downlinkTotal int64,
+@@ -512,6 +512,18 @@ func (s *StartedService) ProxyTraffic() (uplinkTotal int64, downlinkTotal int64,
  	return uplinkTotal, downlinkTotal, active, true
  }
  
@@ -213,10 +213,10 @@ index c3b1fd04..79aa46a4 100644
  	var status Status
  	status.Memory = memory.Total()
 diff --git a/experimental/libbox/command_server.go b/experimental/libbox/command_server.go
-index e0b2bd5b..34f578f8 100644
+index 43d5eea5..cb65aea0 100644
 --- a/experimental/libbox/command_server.go
 +++ b/experimental/libbox/command_server.go
-@@ -250,6 +250,17 @@ func (s *CommandServer) ProxyTraffic() *ProxyTraffic {
+@@ -241,6 +241,17 @@ func (s *CommandServer) ProxyTraffic() *ProxyTraffic {
  	return &ProxyTraffic{UplinkTotal: uplink, DownlinkTotal: downlink, Connections: active, Available: available}
  }
  

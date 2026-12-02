@@ -15,7 +15,10 @@ set -euo pipefail
 
 PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 TAG="${1:-}"
-WINDOWS_ROOT="${ZAPRET_WINDOWS_ROOT:-$PROJECT_ROOT/../windows}"
+# The Windows half of the pair lives in the new app since 2026-12-02: core lock, patch series and core scripts are in next/tools/cores
+# (the Python archive windows/ is no longer the source of truth). Windows stable tags are the v0.9.N tags of next/.
+WINDOWS_ROOT="${ZAPRET_WINDOWS_ROOT:-$PROJECT_ROOT/../next/tools/cores}"
+WINDOWS_REPO="${ZAPRET_WINDOWS_REPO:-$PROJECT_ROOT/../next}"
 
 if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
     echo "Usage: $0 vMAJOR.MINOR.PATCH" >&2
@@ -31,15 +34,18 @@ fi
     exit 1
 }
 
-git -C "$WINDOWS_ROOT" fetch --quiet --tags origin
+git -C "$WINDOWS_REPO" fetch --quiet --tags origin
 # Only stable tags pair: the Windows repository also carries dev tags (v0.9.0-devN) that sort above the stable ones.
-WINDOWS_TAG="$(git -C "$WINDOWS_ROOT" tag --list 'v[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -n 1 || true)"
+WINDOWS_TAG="$(git -C "$WINDOWS_REPO" tag --list 'v[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -n 1 || true)"
 [[ "$WINDOWS_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || {
     echo "No stable Windows tag found in $WINDOWS_ROOT" >&2
     exit 1
 }
 
+# The Windows stable that carries this core pair can be one that is not tagged yet: pass its version explicitly.
+WINDOWS_VERSION="${ZAPRET_WINDOWS_VERSION:-${WINDOWS_TAG#v}}"
+
 exec python3 "$WINDOWS_ROOT/scripts/prepare_core_release.py" \
-    --windows-version "${WINDOWS_TAG#v}" \
+    --windows-version "$WINDOWS_VERSION" \
     --android-tag "$TAG" \
     --android-root "$PROJECT_ROOT"

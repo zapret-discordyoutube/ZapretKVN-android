@@ -179,12 +179,9 @@ internal class AndroidPlatformAdapter(
         return descriptor.fd
     }
 
-    // libbox's procfs shortcut returns only a UID and therefore loses Android
-    // package names. Package-based route/DNS rules would silently stop matching
-    // on API 26-28, so keep ownership resolution in the platform adapter where
-    // the UID can be mapped through PackageManager.
-    override fun useProcFS(): Boolean = false
-
+    // Connection ownership is resolved here, where the UID can be mapped to a package name through PackageManager
+    // (package-based route/DNS rules need the name). Core 1.14.6 removed the useProcFS switch of the platform interface:
+    // the platform answer is the only path, which is what this adapter always forced.
     @SuppressLint("NewApi")
     override fun findConnectionOwner(
         ipProtocol: Int,
