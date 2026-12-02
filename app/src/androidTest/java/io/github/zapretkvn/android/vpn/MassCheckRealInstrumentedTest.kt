@@ -22,6 +22,10 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import io.github.zapretkvn.android.profiles.ManagedServer
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.After
@@ -160,6 +164,88 @@ class MassCheckRealInstrumentedTest {
         assertTrue("the repeat changed no value", !repeatChanged)
         assertEquals("the failed row keeps the number of the answer", "${answered.sample.millis} мс", row.value)
         assertTrue("the row says when it answered: ${row.word}", row.word.contains("ответил"))
+    }
+
+    /**
+     * A line that goes silent in the middle of a list: the first real servers answer, then eleven DEAD ones (real servers of the
+     * same subscription pointed at the closed port 9 of the device itself: the real core refuses, no invented outcome) follow.
+     * The round must stop after 8 silent servers in a row, say so, leave the three servers it never reached untouched, and a
+     * repeat press must go straight to those three. One row in `mass-check-silent.json`.
+     */
+    @Test
+    fun aSilentStreakStopsTheRoundAndARepeatContinuesWithTheUntested() = runBlocking {
+        assumeTrue("opt-in: pass -e kvnMassCheck 1", enabled)
+        val real = (ImportParser.parse(
+            fetch(JSONObject(subscription()!!).getString("vless_subscription_url")), ProfileSource.Url,
+        ) as ImportCandidate.Managed).servers.take(3)
+        val servers = real + (1..11).map { deadCopy(real.first(), it) }
+        container.appSelectionStore.replaceAllowlist(setOf(SHELL_PACKAGE))
+        container.profileStore.initialize()
+        container.vpnController.setDiagnosticsVisible(true)
+        previousDnsMode = container.uiSettingsStore.settings.first().dnsMode
+        container.uiSettingsStore.setDnsMode(DnsMode.Secure)
+        container.uiSettingsStore.setWarpEntryHop(false)
+        val tags = ManagedProfileFactory.taggedServers(servers).map { it.tag }
+        val profile = container.profileStore.create(
+            name = "silent streak", rawJson = ManagedProfileFactory.subscription(servers), source = ProfileSource.RawJson,
+        )
+        created += profile.id
+        val controller = container.vpnController
+        controller.start(profile.id)
+        val state = withTimeout(150_000) {
+            controller.state.first { it is VpnConnectionState.Connected || it is VpnConnectionState.Error }
+        }
+        assumeTrue("the profile did not connect: $state", state is VpnConnectionState.Connected)
+        val groupTag = ConfigAnalyzer.MANAGED_SELECTOR_TAG
+        withTimeout(30_000) {
+            controller.selectorGroups.first { groups -> groups.any { it.tag == groupTag && it.items.size == tags.size } }
+        }
+        controller.consumeMessage()
+        controller.measureGroup(groupTag)
+        val stopMessage = withTimeout(MASS_CHECK_TIMEOUT_MILLIS) { controller.message.first { it != null } }
+        withTimeout(60_000) {
+            controller.selectorGroups.first { groups ->
+                groups.firstOrNull { it.tag == groupTag }?.let { group ->
+                    group.probeProgress?.running == false && group.items.none { it.relay is LatencyProbeState.Running }
+                } == true
+            }
+        }
+        val afterStop = controller.selectorGroups.value.first { it.tag == groupTag }.items.map { it.relay }
+        val answered = afterStop.count { it is LatencyProbeState.Success }
+        val silent = afterStop.count { it is LatencyProbeState.Failed }
+        val untouched = afterStop.count { it == LatencyProbeState.NotTested }
+
+        // the repeat goes straight to the servers the stopped round never reached
+        controller.consumeMessage()
+        controller.measureGroup(groupTag)
+        val resumed = withTimeout(60_000) {
+            controller.selectorGroups.first { groups -> groups.firstOrNull { it.tag == groupTag }?.probeProgress?.running == true }
+        }.first { it.tag == groupTag }.probeProgress!!
+        controller.stopMeasuring(groupTag)
+
+        File(context.getExternalFilesDir(null), "mass-check-silent.json").writeText(
+            JSONObject().put("servers", tags.size).put("stop_message", stopMessage)
+                .put("answered", answered).put("silent", silent).put("untouched", untouched)
+                .put("resumed_total", resumed.relayTotal).toString(2),
+        )
+        assertTrue("the round says it stopped: $stopMessage", stopMessage?.startsWith("Проверка остановлена") == true)
+        assertEquals("real servers answered before the silence", 3, answered)
+        assertEquals("exactly the silent streak was probed", 8, silent)
+        assertEquals("the rest was never touched", 3, untouched)
+        assertEquals("the repeat continues with the untested only", 3, resumed.relayTotal)
+    }
+
+    private fun deadCopy(server: ManagedServer, number: Int): ManagedServer {
+        val outbound = server.outbound.toMutableMap()
+        outbound["server"] = JsonPrimitive("127.0.0.1")
+        outbound["server_port"] = JsonPrimitive(9)
+        (outbound["uri"] as? JsonPrimitive)?.contentOrNull?.let { uri ->
+            outbound["uri"] = JsonPrimitive(uri.replace(Regex("@(\\[[^\\]]+\\]|[^:/?#@]+):\\d+"), "@127.0.0.1:9"))
+        }
+        return server.copy(
+            displayName = "dead $number", identityKey = "dead-$number", refreshIdentityKey = "dead-$number",
+            outbound = JsonObject(outbound),
+        )
     }
 
     private fun describe(index: Int, relay: LatencyProbeState): JSONObject = JSONObject().put("index", index).also { o ->

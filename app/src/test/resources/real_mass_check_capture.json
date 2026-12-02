@@ -1,0 +1,69 @@
+{
+  "provenance": "Real mass check of the first 8 servers of the vpnbot test person, Android 0.6.83+ debug build on emulator-5554 (API 36), 2026-12-02 07:08 EST, real core, one server at a time with the 10-20 s pause. Servers are identified by index only.",
+  "servers": 8,
+  "mass_check_ms": 122253,
+  "rows": [
+    {
+      "index": 0,
+      "state": "success",
+      "ms": 151,
+      "at": 1796213339131
+    },
+    {
+      "index": 1,
+      "state": "success",
+      "ms": 218,
+      "at": 1796213359577
+    },
+    {
+      "index": 2,
+      "state": "success",
+      "ms": 132,
+      "at": 1796213381483
+    },
+    {
+      "index": 3,
+      "state": "success",
+      "ms": 5187,
+      "at": 1796213405509
+    },
+    {
+      "index": 4,
+      "state": "success",
+      "ms": 118,
+      "at": 1796213413658
+    },
+    {
+      "index": 5,
+      "state": "success",
+      "ms": 6029,
+      "at": 1796213432089
+    },
+    {
+      "index": 6,
+      "state": "failed",
+      "reason": "Failed",
+      "at": 1796213444606
+    },
+    {
+      "index": 7,
+      "state": "failed",
+      "reason": "Failed",
+      "at": 1796213460474
+    }
+  ],
+  "repeat_message": "Проверять нечего: серверы проверены меньше 10 минут назад.",
+  "repeat_started_round": false,
+  "repeat_changed_a_value": false,
+  "failed_after_answer": {
+    "index": 0,
+    "answered_ms": 151,
+    "answered_at": 1796213339131,
+    "failed_at": 1796213461478,
+    "row_value": "151 мс",
+    "row_word": "не отвечает · ответил 2 мин назад",
+    "row_failed": true,
+    "row_answered_before": true,
+    "row_rank_is_null": true
+  }
+}

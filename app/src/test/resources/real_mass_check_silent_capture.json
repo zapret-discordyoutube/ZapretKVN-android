@@ -1,0 +1,9 @@
+{
+  "provenance": "Real mass check on emulator-5554 (API 36), 2026-12-02: 3 real servers of the vpnbot test person followed by 11 copies pointed at the closed local port 9 (the real core refused them). Counts and the message the app showed; servers by index only.",
+  "servers": 14,
+  "stop_message": "Проверка остановлена: 8 серверов подряд не ответили (до этого ответили 3). Похоже, сервер или провайдер ограничил запросы с вашего адреса, либо пропала сеть. Подождите несколько минут: повторная проверка продолжит с непроверенных. Relay: успешно 3, ошибок 8, не поддерживается 0",
+  "answered": 3,
+  "silent": 8,
+  "untouched": 3,
+  "resumed_total": 3
+}
