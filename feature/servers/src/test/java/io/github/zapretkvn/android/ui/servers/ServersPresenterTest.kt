@@ -88,6 +88,60 @@ class ServersPresenterTest {
     }
 
     @Test
+    fun aFailedCheckKeepsTheLastGoodNumberWithItsAge() {
+        // Field report 2026-12-02: «after a mass check the answer is ~100 ms, a few minutes later it is gone».
+        val answered = LatencySample(104, now - 12 * 60_000L, null)
+        val fresh = latencyDisplay(LatencyProbeState.Failed(LatencyFailure.NoResponse, answered, now - 30_000L), now)
+        assertEquals("104 мс", fresh.value)
+        assertEquals("не отвечает · ответил 12 мин назад", fresh.word)
+        assertEquals(Tone.Bad, fresh.tone)
+        assertTrue(fresh.failed && fresh.answeredBefore && fresh.silentNow)
+        assertNull("a silent server does not climb the ordering by an old number", fresh.rankMillis)
+        assertNull(fresh.band)
+
+        val old = latencyDisplay(LatencyProbeState.Failed(LatencyFailure.NoResponse, answered, now - 8 * 60_000L), now)
+        assertEquals("104 мс", old.value)
+        assertEquals("не отвечал 8 мин назад · ответил 12 мин назад", old.word)
+        assertEquals(Tone.Neutral, old.tone)
+        assertFalse(old.silentNow)
+
+        val never = latencyDisplay(LatencyProbeState.Failed(LatencyFailure.NoResponse, null, now - 8 * 60_000L), now)
+        assertEquals(DASH, never.value)
+        assertEquals("не отвечал 8 мин назад", never.word)
+        assertFalse(never.answeredBefore)
+    }
+
+    @Test
+    fun anAnswerOlderThanFiveMinutesShowsItsAgeBesideTheWord() {
+        assertEquals("быстро", latencyDisplay(success(84, ageMillis = 4 * 60_000L), now).word)
+        val aged = latencyDisplay(success(84, ageMillis = 12 * 60_000L), now)
+        assertEquals("быстро · 12 мин назад", aged.word)
+        assertEquals("the number and the band stay", "84 мс", aged.value)
+        assertEquals(LatencyBand.Fast, aged.band)
+    }
+
+    @Test
+    fun serversThatAnsweredBeforeAndAreSilentTogetherGetAnExplanationInsteadOfABareEmptyList() {
+        fun silentAfterAnswer(tag: String) = item(
+            tag,
+            LatencyProbeState.Failed(LatencyFailure.NoResponse, LatencySample(100, now - 15 * 60_000L, null), now - 20_000L),
+        )
+        val g = live(group(listOf(silentAfterAnswer("a"), silentAfterAnswer("b"), silentAfterAnswer("c"), item("d"))))
+        val hint = g.probeLine!!
+        assertTrue(hint, hint.startsWith("Серверы, отвечавшие раньше, молчат сейчас (3)"))
+        // Fewer than three, or outnumbered by servers that answer now: no claim about the line.
+        val two = live(group(listOf(silentAfterAnswer("a"), silentAfterAnswer("b"), item("c", success(90)))))
+        assertFalse(two.probeLine!!.startsWith("Серверы, отвечавшие раньше"))
+        val outnumbered = live(
+            group(
+                listOf(silentAfterAnswer("a"), silentAfterAnswer("b"), silentAfterAnswer("c")) +
+                    (1..4).map { item("ok$it", success(80)) },
+            ),
+        )
+        assertFalse(outnumbered.probeLine!!.startsWith("Серверы, отвечавшие раньше"))
+    }
+
+    @Test
     fun runningKeepsPreviousNumberAndStaleBecomesOld() {
         val running = latencyDisplay(LatencyProbeState.Running(LatencySample(120, now - 10, null)), now)
         assertTrue(running.running)

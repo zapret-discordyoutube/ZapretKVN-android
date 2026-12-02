@@ -58,13 +58,20 @@ internal class LatencyProbeCoordinator(
             controller.publishMessage(generation, "Основная сеть Android недоступна.")
             return
         }
+        // Повторное нажатие не меряет заново то, что проверено меньше 10 минут назад: оно продолжает с непроверенных.
+        val plan = MassCheckPolicy.plan(group.items, only, networkIdentity, System.currentTimeMillis())
+        if (plan.skipped > 0 && plan.tags.isEmpty()) {
+            controller.publishMessage(generation, "Проверять нечего: серверы проверены меньше 10 минут назад.")
+            return
+        }
+        val subset = if (plan.skipped > 0) plan.tags.toSet() else only
         val requestId = nextRequestId.incrementAndGet()
         if (!controller.beginLatencyProbe(
                 generation = generation,
                 requestId = requestId,
                 groupTag = group.tag,
                 networkIdentity = networkIdentity,
-                only = only,
+                only = subset,
             )
         ) {
             return
@@ -73,7 +80,8 @@ internal class LatencyProbeCoordinator(
             requestId = requestId,
             group = group,
             networkIdentity = networkIdentity,
-            only = only,
+            only = subset,
+            skippedRecent = plan.skipped,
         )
         val job = scope.launch(start = CoroutineStart.LAZY) { run(probe) }
         probe.job = job
@@ -206,6 +214,7 @@ internal class LatencyProbeCoordinator(
         val client = Libbox.newStandaloneCommandClient()
         probe.relayClient = client
         val results = Channel<Map<String, LatencyProbeState>>(Channel.UNLIMITED)
+        val watch = SilentStreakWatch()
 
         coroutineScope {
             val publisher = launch {
@@ -240,6 +249,12 @@ internal class LatencyProbeCoordinator(
                         previousByTag[result.outboundTag],
                     )
                     results.trySend(mapOf(result.outboundTag to state))
+                    // Серия молчащих серверов: остальные не трогаем (они остаются как были, повтор продолжит с них).
+                    val stop = watch.onResult(
+                        answeredNow = state is LatencyProbeState.Success,
+                        remaining = testable.size - seen.size,
+                    )
+                    if (stop) scope.launch { runCatching { client.disconnect() } }
                 }
                 currentCoroutineContext().ensureActive()
             } catch (error: Throwable) {
@@ -250,14 +265,27 @@ internal class LatencyProbeCoordinator(
             }
             // Ядро не вернуло результат (оборвался поток, отмена): сервер не проверен,
             // а не «не отвечает» — пачка ложных «мёртвых» после одного сбоя потока.
+            // The state from before the round (the probe holds the group as it was): an old failure stays a failure with its
+            // age instead of turning into «not checked» when the round is cut short.
             val missing = testable.filter { seen.add(it.tag) }.associate { item ->
-                item.tag to (item.relay.lastSample()?.let(LatencyProbeState::Stale) ?: LatencyProbeState.NotTested)
+                item.tag to when (val before = item.relay) {
+                    is LatencyProbeState.Failed -> before
+                    else -> before.lastSample()?.let(LatencyProbeState::Stale) ?: LatencyProbeState.NotTested
+                }
             }
             if (missing.isNotEmpty()) results.trySend(missing)
             results.close()
             publisher.join()
         }
-        return ProbeSummary("Relay", success, failed, unsupported)
+        return ProbeSummary(
+            label = "Relay",
+            success = success,
+            failed = failed,
+            unsupported = unsupported,
+            skippedRecent = probe.skippedRecent,
+            silentStop = watch.isTripped,
+            answeredBeforeSilence = watch.answered,
+        )
     }
 
     private suspend fun callRelay(
@@ -307,15 +335,31 @@ internal class LatencyProbeCoordinator(
         )
     }
 
-    private fun completionMessage(summary: ProbeSummary): String =
-        "${summary.label}: успешно ${summary.success}, ошибок ${summary.failed}, " +
+    private fun completionMessage(summary: ProbeSummary): String {
+        val base = "${summary.label}: успешно ${summary.success}, ошибок ${summary.failed}, " +
             "не поддерживается ${summary.unsupported}"
+        val skipped = if (summary.skippedRecent > 0) {
+            ", пропущено ${summary.skippedRecent} (проверены меньше 10 минут назад)"
+        } else {
+            ""
+        }
+        if (!summary.silentStop) return base + skipped
+        val lead = if (summary.answeredBeforeSilence > 0) {
+            "Проверка остановлена: ${MassCheckPolicy.SILENT_STREAK_STOPS} серверов подряд не ответили " +
+                "(до этого ответили ${summary.answeredBeforeSilence})."
+        } else {
+            "Проверка остановлена: первые ${MassCheckPolicy.SILENT_STREAK_STOPS} серверов подряд не ответили."
+        }
+        return "$lead Похоже, сервер или провайдер ограничил запросы с вашего адреса, либо пропала сеть. " +
+            "Подождите несколько минут: повторная проверка продолжит с непроверенных. $base$skipped"
+    }
 
     private class ActiveProbe(
         val requestId: Long,
         val group: RuntimeSelectorGroup,
         val networkIdentity: String,
         val only: Set<String>?,
+        val skippedRecent: Int = 0,
     ) {
         @Volatile var relayClient: CommandClient? = null
         @Volatile var job: Job? = null
@@ -327,6 +371,9 @@ internal class LatencyProbeCoordinator(
         val success: Int,
         val failed: Int,
         val unsupported: Int,
+        val skippedRecent: Int = 0,
+        val silentStop: Boolean = false,
+        val answeredBeforeSilence: Int = 0,
     )
 
     private class ProbeNetworkChangedException : Exception()

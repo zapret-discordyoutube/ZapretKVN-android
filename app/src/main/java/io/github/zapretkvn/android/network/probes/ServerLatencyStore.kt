@@ -56,7 +56,12 @@ internal const val FAILOVER_FAILURE_TTL_MILLIS = 10 * 60 * 1_000L
 
 /** Чистые преобразования записей; хранилище только применяет их к своему состоянию. */
 internal object ServerLatencyReducer {
-    const val MAX_ENTRIES_PER_PROFILE = 512
+    /**
+     * Потолок записей профиля (одна запись около 110 байт, файл переписывается целиком). Раньше было 512: массовая
+     * проверка длинной подписки (1000+ ключей) молча теряла замеры самых старых серверов. Сверх потолка первыми
+     * уходят записи, у которых нет ни одного числа (сплошные провалы), затем самые старые по времени замера.
+     */
+    const val MAX_ENTRIES_PER_PROFILE = 4096
 
     fun record(
         entries: ServerLatencyEntries,
@@ -163,12 +168,16 @@ internal object ServerLatencyReducer {
         }
     }
 
+    private fun PersistedProbeResult?.hasAnyNumber(): Boolean =
+        this != null && (millis != null || previousMillis != null)
+
     private fun Map<String, PersistedServerLatency>.bounded(): Map<String, PersistedServerLatency> {
         if (size <= MAX_ENTRIES_PER_PROFILE) return this
         return entries
-            .sortedByDescending { entry ->
-                entry.value.relay?.measuredAtEpochMillis ?: 0L
-            }
+            .sortedWith(
+                compareByDescending<Map.Entry<String, PersistedServerLatency>> { it.value.relay.hasAnyNumber() }
+                    .thenByDescending { it.value.relay?.measuredAtEpochMillis ?: 0L },
+            )
             .take(MAX_ENTRIES_PER_PROFILE)
             .associate { it.key to it.value }
     }

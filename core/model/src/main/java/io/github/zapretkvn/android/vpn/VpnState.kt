@@ -127,19 +127,25 @@ fun LatencyProbeState.lastSample(): LatencySample? = when (this) {
 }
 
 /**
- * Провал замера задержки — вердикт «не отвечает», только пока он свежий
- * ([LATENCY_FRESHNESS_MILLIS]) и не старше [notBeforeEpochMillis] (начала текущего
- * подключения: туннель, подтверждённый при старте, перекрывает старый провал).
- * Иначе остаётся прошлый удачный замер как «давно» или «не проверялся» — без
- * красного «не отвечает» рядом с «Всё работает».
+ * Провал замера задержки не должен ни пропадать, ни выдавать себя за свежий вердикт.
+ * Старше [notBeforeEpochMillis] (начала текущего подключения) он перекрыт: туннель,
+ * подтверждённый при старте, работает, и на карточке остаётся прошлый удачный замер как
+ * «давно» (без красного «не отвечает» рядом с «Всё работает»). Провал без времени
+ * ничего не доказывает. Любой другой провал остаётся провалом, сколько бы он ни лежал:
+ * его возраст показывает [isFresh], а не исчезновение записи в «Не проверено»
+ * (полевой отчёт 2026-12-02: «пинг пропадает через несколько минут»).
  */
 fun LatencyProbeState.currentVerdict(nowEpochMillis: Long, notBeforeEpochMillis: Long? = null): LatencyProbeState {
     if (this !is LatencyProbeState.Failed) return this
     val at = failedAtEpochMillis
-    val current = at != null &&
-        (notBeforeEpochMillis == null || at >= notBeforeEpochMillis) &&
-        nowEpochMillis - at <= LATENCY_FRESHNESS_MILLIS
-    return if (current) this else previous?.let(LatencyProbeState::Stale) ?: LatencyProbeState.NotTested
+    val superseded = at == null || (notBeforeEpochMillis != null && at < notBeforeEpochMillis)
+    return if (superseded) previous?.let(LatencyProbeState::Stale) ?: LatencyProbeState.NotTested else this
+}
+
+/** Провал моложе [LATENCY_FRESHNESS_MILLIS] (или без времени) говорится в настоящем времени: «не отвечает». */
+fun LatencyProbeState.Failed.isFresh(nowEpochMillis: Long): Boolean {
+    val at = failedAtEpochMillis ?: return true
+    return nowEpochMillis - at < LATENCY_FRESHNESS_MILLIS
 }
 
 fun LatencyProbeState.markStale(): LatencyProbeState =

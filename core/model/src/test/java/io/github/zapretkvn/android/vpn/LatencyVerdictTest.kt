@@ -20,9 +20,24 @@ class LatencyVerdictTest {
     }
 
     @Test
-    fun `old failure without previous sample becomes not tested`() {
+    fun `an old failure after the connection stays a failure with its age and never turns into not tested`() {
+        // Field report 2026-12-02: a failure without an earlier number vanished into «Не проверено» after five minutes.
         val failed = LatencyProbeState.Failed(LatencyFailure.Failed, null, now - LATENCY_FRESHNESS_MILLIS - 1)
-        assertEquals(LatencyProbeState.NotTested, failed.currentVerdict(now))
+        assertEquals(failed, failed.currentVerdict(now))
+        assertEquals(failed, failed.currentVerdict(now, notBeforeEpochMillis = now - 2 * LATENCY_FRESHNESS_MILLIS))
+        assertEquals(false, failed.isFresh(now))
+    }
+
+    @Test
+    fun `a failure younger than the freshness window is spoken in the present tense`() {
+        val failed = LatencyProbeState.Failed(LatencyFailure.NoResponse, previous, now - LATENCY_FRESHNESS_MILLIS + 1)
+        assertEquals(true, failed.isFresh(now))
+        assertEquals(true, LatencyProbeState.Failed(LatencyFailure.NoResponse).isFresh(now))
+    }
+
+    @Test
+    fun `failure without time and without a number has nothing to show`() {
+        assertEquals(LatencyProbeState.NotTested, LatencyProbeState.Failed(LatencyFailure.Failed).currentVerdict(now))
     }
 
     @Test

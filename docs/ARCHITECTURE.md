@@ -298,6 +298,30 @@ Relay выполняет `HEAD https://www.gstatic.com/generate_204` через 
 активные соединения не изменяются.
 Интерфейс различает «Не проверено», running, success, timeout/error, unsupported и
 stale; успешное значение устаревает через пять минут или сразу после смены сети.
+
+#### Mass check: values never vanish, repeats are skipped, a silent line stops the round (2026-12-02)
+
+Field report of a tester (Android 0.6.83): "after a mass check of VLESS keys the answer is a stable ~100 ms, after a few
+minutes the answer disappears". The archive had no mass check at all (a check needs a connected VPN, none ever connected;
+3 starts, 9 candidates, every one refused as "server silent"), so the report was settled from the code and a real run
+(`MassCheckRealInstrumentedTest`, `testdata/latency/`). The ~100 ms is honest: the core does a real HTTPS GET through the
+outbound (URLTest, unified delay = the second request on a warm connection), not a handshake-only number. Refuted: the
+mass check hammering a pool (one server at a time, random 10-20 s gap since patch 0002); "xray started" 120 times (24
+outbounds x 5 core starts, one Xray per outbound at every core start, no respawn loop). Confirmed app defects, fixed:
+
+- A failed check replaced the number with a dash and dropped the stored last good value (`latencyDisplay`); Home turned a
+  failure older than five minutes into "Не проверено" (`currentVerdict`); saved pings were cut silently to the newest 512 per
+  profile. Now: the row keeps the last good number with its age ("не отвечает · ответил 12 мин назад", an old failure is spoken
+  in the past tense and neutral), a failure never turns into "not checked" (only a failure older than the current connection is
+  superseded, the tunnel proved itself at start), a number older than five minutes shows its age beside the word, the cap is 4096
+  and entries without any number go first (`ServerLatencyReducer.bounded`). A failed server does not rank by its old number.
+- `MassCheckPolicy`: a repeat press skips servers MEASURED (answered or silent) less than 10 minutes ago on the same network, so
+  it continues with the untested ones; with nothing left it says so and starts no round. A round stops when 8 servers in a row
+  stay silent while others are left (`SilentStreakWatch`); the untouched servers keep their previous state (an old failure stays a
+  failure), and the message says how many answered before the silence and that a repeat continues. Same numbers on Windows.
+- `silenceHint` (server list): at least 3 servers that answered before are silent now and they outnumber the answering ones: the
+  list says that the server or the provider probably limited requests from this address, or the network is gone, instead of a
+  bare empty list.
 Один session-owned coordinator допускает только один отменяемый запуск: Relay идёт
 очередью по 10, вложенная группа открывается отдельно. Периодического
 ping-loop нет. Внешний IP запрашивается только по нажатию «Показать IP» на карточке «Сеть»

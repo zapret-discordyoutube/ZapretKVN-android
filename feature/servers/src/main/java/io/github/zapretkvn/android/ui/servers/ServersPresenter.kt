@@ -10,6 +10,7 @@ import io.github.zapretkvn.android.vpn.LatencyProbeProgress
 import io.github.zapretkvn.android.vpn.LatencyProbeState
 import io.github.zapretkvn.android.vpn.LatencyUnsupportedReason
 import io.github.zapretkvn.android.vpn.RuntimeSelectorGroup
+import io.github.zapretkvn.android.vpn.isFresh
 import io.github.zapretkvn.core.designsystem.Tone
 import io.github.zapretkvn.core.uimodel.LATENCY_OLD_MILLIS
 import io.github.zapretkvn.core.uimodel.LatencyBand
@@ -52,6 +53,10 @@ data class LatencyDisplay(
     val band: LatencyBand?,
     val running: Boolean = false,
     val failed: Boolean = false,
+    /** Сервер отвечал раньше (его прежний замер показан на строке), а последняя проверка не удалась. */
+    val answeredBefore: Boolean = false,
+    /** Последняя проверка не удалась и это случилось недавно: «молчит сейчас», а не «давно не отвечал». */
+    val silentNow: Boolean = false,
 ) {
     val tested: Boolean get() = rankMillis != null || failed
 }
@@ -77,7 +82,8 @@ fun latencyDisplay(state: LatencyProbeState?, nowEpochMillis: Long): LatencyDisp
             val band = LatencyBand.of(state.sample.millis)
             LatencyDisplay(
                 value = formatPing(state.sample.millis.toLong()),
-                word = band.word,
+                // Замер не выдаёт себя за свежий: после пяти минут рядом со словом стоит его возраст.
+                word = if (age >= LATENCY_FRESHNESS_MILLIS) "${band.word} · ${formatAge(age)}" else band.word,
                 tone = band.tone(),
                 icon = band.icon(),
                 rankMillis = state.sample.millis,
@@ -93,19 +99,7 @@ fun latencyDisplay(state: LatencyProbeState?, nowEpochMillis: Long): LatencyDisp
             if (age < LATENCY_FRESHNESS_MILLIS) "другая сеть" else "давно (${formatAge(age)})",
         )
     }
-    is LatencyProbeState.Failed -> LatencyDisplay(
-        value = DASH,
-        word = when (state.reason) {
-            LatencyFailure.NoResponse -> "не отвечает"
-            LatencyFailure.Dns -> "не нашёлся адрес"
-            LatencyFailure.Failed -> "ошибка проверки"
-        },
-        tone = Tone.Bad,
-        icon = LatencyIcon.Failed,
-        rankMillis = null,
-        band = null,
-        failed = true,
-    )
+    is LatencyProbeState.Failed -> failedDisplay(state, nowEpochMillis)
     is LatencyProbeState.Unsupported -> LatencyDisplay(
         value = DASH,
         word = when (state.reason) {
@@ -116,6 +110,38 @@ fun latencyDisplay(state: LatencyProbeState?, nowEpochMillis: Long): LatencyDisp
         icon = LatencyIcon.None,
         rankMillis = null,
         band = null,
+    )
+}
+
+/**
+ * Провал проверки не стирает число: прежний замер остаётся на строке с возрастом («не отвечает · ответил 12 мин
+ * назад»), а старый провал говорится в прошедшем времени. Для порядка списка число не считается (rankMillis пуст):
+ * сервер, который сейчас молчит, не поднимается наверх из-за давнего ответа.
+ */
+private fun failedDisplay(state: LatencyProbeState.Failed, nowEpochMillis: Long): LatencyDisplay {
+    val fresh = state.isFresh(nowEpochMillis)
+    val phrase = when (state.reason) {
+        LatencyFailure.NoResponse -> if (fresh) "не отвечает" else "не отвечал"
+        LatencyFailure.Dns -> "не нашёлся адрес"
+        LatencyFailure.Failed -> "ошибка проверки"
+    }
+    val failedAge = state.failedAtEpochMillis?.takeIf { !fresh }?.let { nowEpochMillis - it }
+    val previous = state.previous
+    val word = buildString {
+        append(phrase)
+        if (failedAge != null) append(' ').append(formatAge(failedAge))
+        if (previous != null) append(" · ответил ").append(formatAge(nowEpochMillis - previous.measuredAtEpochMillis))
+    }
+    return LatencyDisplay(
+        value = previous?.let { formatPing(it.millis.toLong()) } ?: DASH,
+        word = word,
+        tone = if (fresh) Tone.Bad else Tone.Neutral,
+        icon = LatencyIcon.Failed,
+        rankMillis = null,
+        band = null,
+        failed = true,
+        answeredBefore = previous != null,
+        silentNow = fresh,
     )
 }
 
@@ -413,6 +439,7 @@ private fun probeLine(rows: List<ServerRowUi>, progress: LatencyProbeProgress?, 
         return "Проверено $done из $total · ${remainingProbeTime(total - done)}"
     }
     val tested = rows.filter { it.latency.tested }
+    silenceHint(rows)?.let { return it }
     if (tested.isNotEmpty() && tested.all { it.latency.failed }) {
         return "Ни один сервер не ответил. Возможно, проблема в сети, а не в серверах"
     }
@@ -423,6 +450,21 @@ private fun probeLine(rows: List<ServerRowUi>, progress: LatencyProbeProgress?, 
         else -> "Проверено ${tested.size} из ${rows.size}"
     }
 }
+
+/**
+ * Серверы, которые отвечали на проверку, а теперь молчат вместе: это не «много плохих серверов», а ограничение сервера
+ * или провайдера (запросов с одного адреса стало слишком много) либо сбой сети. Строка говорит об этом прямо, вместо
+ * голой пустоты в списке (полевой отчёт 2026-12-02). Нужны хотя бы три таких сервера, и их не меньше, чем отвечающих.
+ */
+internal fun silenceHint(rows: List<ServerRowUi>): String? {
+    val wentSilent = rows.count { it.latency.silentNow && it.latency.answeredBefore }
+    val answering = rows.count { it.latency.band != null }
+    if (wentSilent < WENT_SILENT_MIN || wentSilent < answering) return null
+    return "Серверы, отвечавшие раньше, молчат сейчас ($wentSilent): похоже, сервер или провайдер ограничил запросы " +
+        "с вашего адреса, либо пропала сеть. Подождите несколько минут, повторная проверка продолжит с непроверенных"
+}
+
+private const val WENT_SILENT_MIN = 3
 
 /**
  * Ядро проверяет серверы по одному с паузой 10–20 с (патч 0002): проверка всех

@@ -3,10 +3,12 @@ package io.github.zapretkvn.android.ui.home
 import io.github.zapretkvn.android.apps.AppScopeMode
 import io.github.zapretkvn.android.vpn.LatencyProbeState
 import io.github.zapretkvn.android.vpn.PathStatus
+import io.github.zapretkvn.android.vpn.isFresh
 import io.github.zapretkvn.android.vpn.VpnConnectionState
 import io.github.zapretkvn.core.designsystem.Tone
 import io.github.zapretkvn.core.uimodel.LatencyBand
 import io.github.zapretkvn.core.uimodel.countLabel
+import io.github.zapretkvn.core.uimodel.formatAge
 import io.github.zapretkvn.core.uimodel.formatPing
 
 /** Что сейчас главное на экране: от этого зависят заголовок, кнопка и карточки. */
@@ -222,7 +224,7 @@ fun appsSummary(scopeMode: AppScopeMode, selected: Int, blocked: Int): String =
 /** Задержка числом и словом: «84 мс · быстро». Цвет только усиливает слово. */
 data class LatencyBadgeUi(val text: String, val tone: Tone)
 
-fun latencyBadge(state: LatencyProbeState?): LatencyBadgeUi? = when (state) {
+fun latencyBadge(state: LatencyProbeState?, nowEpochMillis: Long = System.currentTimeMillis()): LatencyBadgeUi? = when (state) {
     null, LatencyProbeState.NotTested, is LatencyProbeState.Unsupported -> null
     is LatencyProbeState.Running -> LatencyBadgeUi("проверяем…", Tone.Neutral)
     is LatencyProbeState.Success -> {
@@ -230,7 +232,18 @@ fun latencyBadge(state: LatencyProbeState?): LatencyBadgeUi? = when (state) {
         LatencyBadgeUi("${formatPing(state.sample.millis.toLong())} · ${band.word}", band.tone())
     }
     is LatencyProbeState.Stale -> LatencyBadgeUi("${formatPing(state.sample.millis.toLong())} · давно", Tone.Neutral)
-    is LatencyProbeState.Failed -> LatencyBadgeUi("не отвечает", Tone.Bad)
+    is LatencyProbeState.Failed -> failedBadge(state, nowEpochMillis)
+}
+
+/**
+ * Провал не пропадает и не остаётся красным навсегда: свежий говорится «не отвечает», старый — «не отвечал 12 мин
+ * назад» нейтрально, с прежним замером, если он был («было 84 мс»).
+ */
+private fun failedBadge(state: LatencyProbeState.Failed, nowEpochMillis: Long): LatencyBadgeUi {
+    val was = state.previous?.let { " · было ${formatPing(it.millis.toLong())}" }.orEmpty()
+    if (state.isFresh(nowEpochMillis)) return LatencyBadgeUi("не отвечает$was", Tone.Bad)
+    val age = formatAge(nowEpochMillis - checkNotNull(state.failedAtEpochMillis))
+    return LatencyBadgeUi("не отвечал $age$was", Tone.Neutral)
 }
 
 fun LatencyBand.tone(): Tone = when (this) {

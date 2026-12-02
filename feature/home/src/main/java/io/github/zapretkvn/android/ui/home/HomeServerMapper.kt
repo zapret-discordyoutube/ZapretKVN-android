@@ -40,7 +40,7 @@ fun onlineServer(
         protocol = protocolLabel(item.type),
         monogram = protocolMonogram(item.type),
         modeLabel = groupModeLabel(group.type),
-        latency = latencyBadge(relay),
+        latency = latencyBadge(relay, nowEpochMillis),
         relay = relay,
         switchable = group.items.size > 1,
     )
