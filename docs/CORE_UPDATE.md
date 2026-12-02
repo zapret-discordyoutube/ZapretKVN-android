@@ -123,3 +123,17 @@ Android builds Xray from source, so its pin is moved by hand: edit `XRAY_CORE_MO
 check which Go version the release needs (`go` line of its `go.mod`; the pair shares one toolchain). The freeze
 (`windows/scripts/prepare_core_release.py`) now compares the Android commit with the commit of the Windows-selected Xray tag and
 stops when Android lags, so the pin cannot fall behind silently again.
+
+## Releasing on the frozen core (hold), owner decision 2026-12-02
+
+`scripts/prepare-stable-core.sh vX` follows upstream and fails closed when the newest sing-box-extended needs a port (a new sing
+version without a verified UDP patch entry, or a core patch that no longer applies). On 2026-12-02 upstream moved to
+`v1.14.6-extended-2.7.4` while the pin was `v1.14.3-extended-2.7.3`: the sing `v0.9.7-extended-1.2.2` passes the UDP patch check,
+but about a dozen patches of the series (0001 go.mod/go.sum, hysteria2 outbound, xraycore, dialer resolve.go, 0036) need hand
+rebasing and a libbox rebuild. The owner chose to release the next stable on the frozen core and to port the core as its own task.
+
+`scripts/prepare-stable-core.sh vX --hold` (`scripts/hold_stable_core.py`, test `scripts/test-hold-stable-core.sh`, run by
+`verify-project.sh`) resolves nothing upstream and changes no pin. It re-verifies the previous freeze against the files on disk
+(frozen input digests, `core.properties` against the frozen sing-box/Amnezia/Xray/Hysteria) and writes the same freeze for the new
+tag with a `hold` record (carried-from tag, date, reason). Any change to a core input stops it: that is a core change and needs
+the real preparation. The Windows half of the pair is not touched: the Windows app is the C# app now and keeps its own core locks.

@@ -11,6 +11,7 @@ set -euo pipefail
 # сборкой и закоммитить до тега.
 #
 #   scripts/prepare-stable-core.sh v0.4.11
+#   scripts/prepare-stable-core.sh v0.6.84 --hold    # carry the frozen core pair over, no upstream lookup
 
 PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 TAG="${1:-}"
@@ -19,6 +20,11 @@ WINDOWS_ROOT="${ZAPRET_WINDOWS_ROOT:-$PROJECT_ROOT/../windows}"
 if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
     echo "Usage: $0 vMAJOR.MINOR.PATCH" >&2
     exit 2
+fi
+# Owner decision 2026-12-02: freeze the new tag on the core pair that is already frozen and verified, without resolving
+# upstream (used while the patch series is not ported to the newest sing-box-extended; see scripts/hold_stable_core.py).
+if [[ "${2:-}" == "--hold" ]]; then
+    exec python3 "$PROJECT_ROOT/scripts/hold_stable_core.py" "$TAG" --root "$PROJECT_ROOT"
 fi
 [[ -f "$WINDOWS_ROOT/scripts/prepare_core_release.py" ]] || {
     echo "Windows repository not found: $WINDOWS_ROOT (set ZAPRET_WINDOWS_ROOT)" >&2

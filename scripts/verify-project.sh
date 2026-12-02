@@ -36,6 +36,8 @@ MANIFEST="$PROJECT_ROOT/app/src/main/AndroidManifest.xml"
 [[ -x "$PROJECT_ROOT/scripts/prepare-release.sh" ]]
 [[ -x "$PROJECT_ROOT/scripts/check-shared-routing-list.sh" ]]
 [[ -x "$PROJECT_ROOT/scripts/test-check-shared-routing-list.sh" ]]
+[[ -x "$PROJECT_ROOT/scripts/hold_stable_core.py" ]]
+[[ -x "$PROJECT_ROOT/scripts/test-hold-stable-core.sh" ]]
 [[ -f "$PROJECT_ROOT/shared/always-proxy-domains.json" ]]
 [[ -x "$PROJECT_ROOT/scripts/generate-baseline-profile.sh" ]]
 [[ -x "$PROJECT_ROOT/scripts/measure-startup-frames.sh" ]]
@@ -67,6 +69,7 @@ verify_core_patchset "$PROJECT_ROOT"
 "$PROJECT_ROOT/scripts/test-forgejo-git.sh"
 "$PROJECT_ROOT/scripts/test-update-hysteria-core.sh"
 "$PROJECT_ROOT/scripts/test-check-shared-routing-list.sh"
+"$PROJECT_ROOT/scripts/test-hold-stable-core.sh"
 [[ -f "$PROJECT_ROOT/scripts/gate8-performance-summary.jq" ]]
 
 RELEASE_WORKFLOW="$PROJECT_ROOT/.forgejo/workflows/release-verify.yml"
