@@ -96,7 +96,11 @@ enum class LatencyUnsupportedReason {
 
 sealed interface LatencyProbeState {
     data object NotTested : LatencyProbeState
-    data class Running(val previous: LatencySample?) : LatencyProbeState
+    /**
+     * [failedBefore] is the failure the row had when the round began: stopping the round must give it back, not turn the row
+     * into «not checked» (a failure that vanishes is a defect, field report 2026-12-02).
+     */
+    data class Running(val previous: LatencySample?, val failedBefore: Failed? = null) : LatencyProbeState
     data class Success(val sample: LatencySample) : LatencyProbeState
     data class Failed(
         val reason: LatencyFailure,
@@ -182,8 +186,8 @@ private fun LatencyProbeState.knownMillis(): Int? = when (this) {
 }
 
 fun LatencyProbeState.restoreAfterCancellation(): LatencyProbeState = when (this) {
-    is LatencyProbeState.Running -> previous
-        ?.let(LatencyProbeState::Success)
+    is LatencyProbeState.Running -> failedBefore
+        ?: previous?.let(LatencyProbeState::Success)
         ?: LatencyProbeState.NotTested
     else -> this
 }

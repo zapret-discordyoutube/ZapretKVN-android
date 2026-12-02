@@ -47,7 +47,7 @@ internal object LatencyProbeReducer {
                         relay = if (nested) {
                             LatencyProbeState.Unsupported(LatencyUnsupportedReason.NestedGroup)
                         } else {
-                            LatencyProbeState.Running(item.relay.lastSample())
+                            LatencyProbeState.Running(item.relay.lastSample(), item.relay as? LatencyProbeState.Failed)
                         },
                     )
                 },

@@ -314,7 +314,7 @@ outbounds x 5 core starts, one Xray per outbound at every core start, no respawn
   profile. Now: the row keeps the last good number with its age ("не отвечает · ответил 12 мин назад", an old failure is spoken
   in the past tense and neutral), a failure never turns into "not checked" (only a failure older than the current connection is
   superseded, the tunnel proved itself at start), a number older than five minutes shows its age beside the word, the cap is 4096
-  and entries without any number go first (`ServerLatencyReducer.bounded`). A failed server does not rank by its old number.
+  and entries without any number go first (`ServerLatencyReducer.bounded`). A failed server does not rank by its old number. Stopping a round (or an interruption by a start) gives back the failure a row had before the round (`Running.failedBefore`) instead of turning it into "not checked".
 - `MassCheckPolicy`: a repeat press skips servers MEASURED (answered or silent) less than 10 minutes ago on the same network, so
   it continues with the untested ones; with nothing left it says so and starts no round. A round stops when 8 servers in a row
   stay silent while others are left (`SilentStreakWatch`); the untouched servers keep their previous state (an old failure stays a

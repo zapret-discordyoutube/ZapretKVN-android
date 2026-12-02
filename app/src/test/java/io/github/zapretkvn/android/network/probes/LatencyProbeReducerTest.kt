@@ -28,6 +28,32 @@ class LatencyProbeReducerTest {
     }
 
     @Test
+    fun stoppingARoundGivesBackTheFailureARowHadInsteadOfNotChecked() {
+        // Field report 2026-12-02: a value must not vanish. A silent server (no earlier number) was re-measured, the user pressed
+        // «Остановить»: the row must say again that it did not answer, with the same time, not «не проверен».
+        val failed = LatencyProbeState.Failed(LatencyFailure.NoResponse, null, 5_000L)
+        val answeredEarlier = LatencyProbeState.Failed(
+            LatencyFailure.NoResponse, LatencySample(104, 1_000L, null), 6_000L,
+        )
+        val items = listOf(
+            RuntimeOutboundItem("silent", "vless", null, failed),
+            RuntimeOutboundItem("was-ok", "vless", null, answeredEarlier),
+            RuntimeOutboundItem("fresh", "vless", null, LatencyProbeState.Success(LatencySample(80, 7_000L, null))),
+            RuntimeOutboundItem("new", "vless", null, LatencyProbeState.NotTested),
+        )
+        val group = RuntimeSelectorGroup("root", "selector", "silent", true, items)
+        val running = LatencyProbeReducer.begin(listOf(group), 31, "root", "wifi-1").groups
+        assertTrue(running.single().items.all { it.relay is LatencyProbeState.Running })
+
+        val cancelled = LatencyProbeReducer.cancel(running, 31, "root", "wifi-1").single().items.map { it.relay }
+
+        assertEquals(failed, cancelled[0])
+        assertEquals(answeredEarlier, cancelled[1])
+        assertEquals(LatencyProbeState.Success(LatencySample(80, 7_000L, null)), cancelled[2])
+        assertEquals(LatencyProbeState.NotTested, cancelled[3])
+    }
+
+    @Test
     fun subsetProbeTouchesOnlyChosenServersAndCountsOnlyThem() {
         val group = RuntimeSelectorGroup(
             tag = "root",
