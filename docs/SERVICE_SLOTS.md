@@ -569,6 +569,35 @@ Read and left as they are: the dead-cluster tracker treats any flow with 64 KB o
 snapshots; the routing editor orders managed rules by action by design; a player paused for more than 30 s with one
 idle tail flow can still look starving (it needs the media state to tell the difference).
 
+## NaiveProxy servers in slots (2026-12-02)
+
+A tester reported that the «Сервисы» tab listed the VLESS and the Hysteria2 subscription but not the NaiveProxy one. Cause: the tab
+and the slot pool share one list of outbound types (`SLOT_SERVER_TYPES` in `core/model`, the "plain server with an address"
+rule) and `naive` was not in it, so a naive server was neither offered nor joined to a pool (the 2026-11-27 naive work had
+left slots "deliberately unsupported" and never revisited it). Adding the type alone would have produced a pickable server that
+could not start, so three more things changed with it:
+
+- **Client path.** The stock client's path (`executable_path`, the `libnaive.so` of the native library directory) is a
+  runtime-only field that the builder wrote only on the active profile's outbounds. A naive server of another profile joins the
+  pool as an extra outbound, so the builder now sets it there too, and a build without `libnaive.so` refuses the profile with
+  the same message as before (an outbound without the path would have failed inside the core at the first dial).
+- **IPv4-only names for the slot.** Naive entries refuse IPv6 destinations and an app does not fall back ([NaiveIpv4Policy]).
+  The main selector handles it with one restart when a naive line becomes the active server. A slot cannot do that cheaply (its
+  server moves on failures, and a restart would not bring the slot back to the same server), so a slot whose pool holds a
+  naive server (`SlotRouteSpec.ipv4Only`, `NaiveIpv4Policy.forcedTags`) gets `strategy ipv4_only` on its DNS rules for its
+  apps and names. The cost is that the names of that slot get no AAAA answers while a naive server is in its pool.
+- **A pin always joins the pool.** Servers of other profiles are capped at 64 (`ForeignServers.MAX_SERVERS`) so a user with
+  many profiles does not make the core start hundreds of outbounds. The tab offers every server of every profile, so a pin on
+  a server past the cap used to show «Закреплён» while the slot ran on another server. The pinned servers now join first.
+
+Proof (real data, owner rule 2026-11-25): `NaiveServiceSlotsTest` runs the real importer, the real tab presenter, the real pool,
+the real planner and the real runtime builder on the vpnbot test person's VLESS and Hysteria2 profiles plus the real
+two-row NaiveProxy test person. On an emulator the real key went through the real service with the Telegram slot pinned to a
+naive row and VLESS as the main server: no `libnaive` child before the first connection (the client starts lazily), the
+router log says `route(zapret-slot-telegram)`, the naive outbound dialed the datacentre address and the connection closed
+cleanly. Not proven: a naive row for the YouTube slot by domain (the domain rules need the TLS sniff, which the shell test user
+does not get), a long run, WARP entry hop together with naive.
+
 ## Code layout (since the refactor of 2026-11-14)
 
 All slot code lives under `app/src/main/java/io/github/zapretkvn/android/slots/`, one file per concept, no behaviour

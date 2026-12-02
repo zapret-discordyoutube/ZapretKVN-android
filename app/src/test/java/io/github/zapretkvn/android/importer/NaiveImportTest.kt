@@ -1,6 +1,7 @@
 package io.github.zapretkvn.android.importer
 
 import io.github.zapretkvn.android.config.ParsedConfig
+import io.github.zapretkvn.android.config.RealSubscription
 import io.github.zapretkvn.android.config.RuntimeConfigBuilder
 import io.github.zapretkvn.android.config.RuntimeConfigOptions
 import io.github.zapretkvn.android.config.RuntimeConfigResult
@@ -25,10 +26,7 @@ class NaiveImportTest {
     private val contract = "naive+https://k-7f3a:Q2xpZW50U2VjcmV0MDEyMzQ1Njc4OQ@q417.ru1.example.com:443" +
         "?insecure-concurrency=2#%F0%9F%87%A9%F0%9F%87%AA%20Germany"
 
-    private val line: String by lazy {
-        val file = File(System.getenv("KVN_TEST_NAIVE_KEY") ?: "/root/.config/kvn-test-naive-key-android")
-        if (file.isFile) file.readText().trim() else contract
-    }
+    private val line: String by lazy { RealSubscription.naiveKeyLines?.firstOrNull() ?: contract }
 
     private fun managed(input: String = line) = ImportParser.parse(input, ProfileSource.Link) as ImportCandidate.Managed
 

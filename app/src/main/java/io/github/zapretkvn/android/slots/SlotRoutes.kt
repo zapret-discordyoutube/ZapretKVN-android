@@ -22,6 +22,11 @@ data class SlotRouteSpec(
     val packages: List<String> = emptyList(),
     val domainSuffixes: List<String> = emptyList(),
     val cidrs: List<String> = emptyList(),
+    /**
+     * The slot's names are answered with IPv4 only: a naive line refuses IPv6 destinations and an app does not fall back
+     * (NaiveIpv4Policy, owner 2026-11-29), so a slot whose pool holds a naive server must not hand its apps AAAA answers.
+     */
+    val ipv4Only: Boolean = false,
 ) {
     val selectorTag: String get() = SlotSelectors.tag(slotId)
 }
@@ -105,8 +110,8 @@ internal object SlotRoutes {
      * can change, and a cached answer from the previous node would bring the mismatch back.
      */
     fun dnsRules(specs: List<SlotRouteSpec>, ipv4Only: Boolean): List<JsonObject> = buildList {
-        specs.filter { it.packages.isNotEmpty() }.forEach { add(dnsRule(it, "package_name", it.packages, ipv4Only)) }
-        specs.filter { it.domainSuffixes.isNotEmpty() }.forEach { add(dnsRule(it, "domain_suffix", it.domainSuffixes, ipv4Only)) }
+        specs.filter { it.packages.isNotEmpty() }.forEach { add(dnsRule(it, "package_name", it.packages, ipv4Only || it.ipv4Only)) }
+        specs.filter { it.domainSuffixes.isNotEmpty() }.forEach { add(dnsRule(it, "domain_suffix", it.domainSuffixes, ipv4Only || it.ipv4Only)) }
     }
 
     private fun dnsRule(spec: SlotRouteSpec, field: String, values: List<String>, ipv4Only: Boolean): JsonObject =

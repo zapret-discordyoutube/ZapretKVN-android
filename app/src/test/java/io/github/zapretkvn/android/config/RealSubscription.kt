@@ -45,6 +45,36 @@ object RealSubscription {
         (ImportParser.parse(text, ProfileSource.Link) as ImportCandidate.WireGuard).json
     }
 
+    private val naivePath: File = File(System.getenv("KVN_TEST_NAIVE_KEY") ?: "/root/.config/kvn-test-naive-key-android")
+
+    /**
+     * The text of the real NaiveProxy test person: the file holds either the subscription URL (since 2026-12-02, two
+     * rows) or one key line; a URL is fetched like the app does. Null when the machine has no such file.
+     */
+    private val naiveBody: String? by lazy {
+        if (!naivePath.isFile) return@lazy null
+        val text = naivePath.readText().trim()
+        if (text.startsWith("https://")) fetch(text) else text
+    }
+
+    /** The key lines of the real naive person, decoded from the base64 list when the service sends one. */
+    val naiveKeyLines: List<String>? by lazy {
+        val body = naiveBody ?: return@lazy null
+        val text = if ("://" in body.take(200)) {
+            body
+        } else {
+            String(java.util.Base64.getMimeDecoder().decode(body.trim()), Charsets.UTF_8)
+        }
+        text.lines().map { it.trim() }.filter { it.startsWith("naive+https://") }
+    }
+
+    /** The profile the app stores for the real naive person's servers (the app's own importer, the app's own factory). */
+    val naiveProfile: String by lazy {
+        Assume.assumeTrue("no real naive test person here (KVN_TEST_NAIVE_KEY)", naivePath.isFile)
+        val managed = ImportParser.parse(naiveBody!!, ProfileSource.Url) as ImportCandidate.Managed
+        ManagedProfileFactory.subscription(managed.servers)
+    }
+
     fun requireIt() = Assume.assumeTrue("no real test subscription here (KVN_TEST_SUBSCRIPTION)", path.isFile)
 
     private fun profileOf(key: String): String {

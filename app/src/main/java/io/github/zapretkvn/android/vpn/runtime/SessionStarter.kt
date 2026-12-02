@@ -24,6 +24,7 @@ import io.github.zapretkvn.android.config.WarpHopFacts
 import io.github.zapretkvn.android.config.WarpHopSuspension
 import io.github.zapretkvn.android.config.ForcedProxyDomains
 import io.github.zapretkvn.android.config.NaiveIpv4Policy
+import io.github.zapretkvn.android.config.string
 import io.github.zapretkvn.android.config.ParsedConfig
 import io.github.zapretkvn.android.config.RuntimeConfigBuilder
 import io.github.zapretkvn.android.config.RuntimeConfigOptions
@@ -60,6 +61,7 @@ import io.github.zapretkvn.android.routing.RoutingConfigEditor
 import io.github.zapretkvn.android.diagnostics.SecretRedactor
 import io.github.zapretkvn.android.slots.ForeignServer
 import io.github.zapretkvn.android.slots.ForeignServers
+import io.github.zapretkvn.android.slots.ServerRef
 import io.github.zapretkvn.android.slots.ProfileServers
 import io.github.zapretkvn.android.slots.SlotCatalog
 import io.github.zapretkvn.android.slots.SlotIds
@@ -296,7 +298,12 @@ internal class SessionStarter(
             videoMarks = container.slotServerMarks.activeVideoOnly(),
         )
 
-    private suspend fun loadForeignServers(activeId: String, activeName: String, active: ParsedConfig): List<ForeignServer> {
+    private suspend fun loadForeignServers(
+        activeId: String,
+        activeName: String,
+        active: ParsedConfig,
+        pinned: Set<ServerRef>,
+    ): List<ForeignServer> {
         val others = container.profileStore.profiles.value.filter { it.id != activeId }.mapNotNull { meta ->
             try {
                 val config = ParsedConfig.parse(container.profileStore.read(meta.id).json)
@@ -308,7 +315,7 @@ internal class SessionStarter(
             }
         }
         val activeRoot = active.root ?: return emptyList()
-        val foreign = ForeignServers.collect(ProfileServers(activeId, activeName, activeRoot), others.map { it.first })
+        val foreign = ForeignServers.collect(ProfileServers(activeId, activeName, activeRoot), others.map { it.first }, pinned)
         val used = foreign.map { it.ref.profileId }.toSet()
         others.filter { it.first.profileId in used }.forEach { (profile, config) ->
             ServerAddressRedactor.registerProfile(profile.profileId, config)
@@ -509,7 +516,7 @@ internal class SessionStarter(
         // серверами; иначе слоты молча не создаются и работает один общий selector, как раньше.
         // Пул слота: серверы активного профиля и серверы остальных профилей (решение владельца 2026-11-14).
         val foreignServers = if (uiSettings.serviceSlots && SlotRoutes.managedServers(effectiveConfig.root) != null) {
-            loadForeignServers(profileId, profile.metadata.name, effectiveConfig)
+            loadForeignServers(profileId, profile.metadata.name, effectiveConfig, uiSettings.slotPins.values.mapNotNullTo(mutableSetOf(), ServerRef::parse))
         } else {
             emptyList()
         }
@@ -531,6 +538,10 @@ internal class SessionStarter(
                     ),
                     // Entries of one machine count as one server (names and the addresses earlier sessions resolved).
                     machines = SlotMachines.of(effectiveConfig.root, foreignServers, ServerAddressMemory::addressesOf),
+                    // A slot whose pool holds a naive line gets IPv4-only names (naive refuses IPv6 destinations).
+                    ipv4OnlyServers = NaiveIpv4Policy.forcedTags(effectiveConfig.root) +
+                        foreignServers.filter { NaiveIpv4Policy.forcedFor(it.outbound.string("type"), it.outbound.string("server")) }
+                            .map { it.runtimeTag },
                 ).copy(
                     foreign = foreignServers,
                     skippedFailed = (health.blocked() - setOfNotNull(managed.selected)).size,

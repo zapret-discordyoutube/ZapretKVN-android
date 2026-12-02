@@ -32,6 +32,12 @@ internal object NaiveIpv4Policy {
         return forcedFor(outbound.string("type"), outbound.string("server"), ipv6Hosts)
     }
 
+    /** Tags of the plain naive outbounds of [root] that force IPv4 answers (for the slots, which look at many servers at once). */
+    fun forcedTags(root: JsonObject?, ipv6Hosts: Set<String> = emptySet()): Set<String> =
+        (root?.get("outbounds") as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
+            .filter { forcedFor(it.string("type"), it.string("server"), ipv6Hosts) }
+            .mapNotNullTo(mutableSetOf()) { it.string("tag") }
+
     /** The decision for one resolved outbound; also used after a server switch, when the new tag is known. */
     fun forcedFor(outboundType: String?, publicHost: String?, ipv6Hosts: Set<String> = emptySet()): Boolean =
         outboundType == NAIVE && publicHost?.trim()?.lowercase() !in ipv6Hosts

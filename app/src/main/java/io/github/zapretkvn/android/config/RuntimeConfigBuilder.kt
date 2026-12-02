@@ -332,10 +332,7 @@ object RuntimeConfigBuilder {
         }
         if (runtimeOutbounds?.any { (it as? JsonObject)?.string("type") == NAIVE_TYPE } == true) {
             val path = options.naiveExecutablePath
-                ?: return invalid(
-                    "В профиле есть сервер NaiveProxy, а встроенного клиента naive в этой сборке приложения нет. " +
-                        "Переустановите приложение.",
-                )
+                ?: return invalid(NAIVE_MISSING_MESSAGE)
             runtimeOutbounds = applyNaiveExecutable(checkNotNull(runtimeOutbounds), path)
         }
         phase("проверки и подготовка серверов")
@@ -354,7 +351,17 @@ object RuntimeConfigBuilder {
             val present = withoutOld.mapNotNull { (it as? JsonObject)?.string("tag") }.toSet()
             val used = slotRoutes.flatMap { it.members }.toSet()
             val extras = options.extraOutbounds.filter { it.string("tag").let { tag -> tag in used && tag !in present } }
-            runtimeOutbounds = JsonArray(withoutOld + extras + slotRoutes.map(SlotRoutes::selector))
+            // A naive server of another profile joins the pool as an extra outbound: it needs the stock client's path as
+            // well (the first pass above only saw the active profile), and a build without libnaive refuses it the same way.
+            val naiveExtras = extras.any { it.string("type") == NAIVE_TYPE }
+            val naivePath = options.naiveExecutablePath
+            if (naiveExtras && naivePath == null) return invalid(NAIVE_MISSING_MESSAGE)
+            val readyExtras = if (naiveExtras && naivePath != null) {
+                applyNaiveExecutable(JsonArray(extras), naivePath).map { it as JsonObject }
+            } else {
+                extras
+            }
+            runtimeOutbounds = JsonArray(withoutOld + readyExtras + slotRoutes.map(SlotRoutes::selector))
         }
         phase("слоты")
         val maskingKey = { tag: String -> options.maskingServerKeys[tag] }
@@ -1351,6 +1358,9 @@ object RuntimeConfigBuilder {
     private fun invalid(message: String) = RuntimeConfigResult.Invalid(message)
 
     private const val NAIVE_TYPE = "naive"
+    private const val NAIVE_MISSING_MESSAGE =
+        "В профиле есть сервер NaiveProxy, а встроенного клиента naive в этой сборке приложения нет. " +
+            "Переустановите приложение."
 
     private val PACKAGE_FIELDS = setOf("include_package", "exclude_package")
     private val ANDROID_PACKAGE = Regex("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+")

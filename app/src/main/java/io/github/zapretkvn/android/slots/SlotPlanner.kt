@@ -34,6 +34,8 @@ internal object SlotPlanner {
         /** Slot id to the servers that delivered that slot's traffic well before (YouTube: video speed history). */
         proven: Map<String, Set<String>> = emptyMap(),
         machines: Map<String, Set<String>> = emptyMap(),
+        /** Server tags that force IPv4-only answers while a slot may use them (naive lines, see [SlotRouteSpec.ipv4Only]). */
+        ipv4OnlyServers: Set<String> = emptySet(),
     ): SlotPlan {
         val servers = serverTags.distinct()
         if (servers.size < 2) return SlotPlan(emptyList(), emptyList())
@@ -54,6 +56,7 @@ internal object SlotPlanner {
                 packages = packages,
                 domainSuffixes = slot.domainSuffixes.sorted(),
                 cidrs = slot.cidrs.sorted(),
+                ipv4Only = members.any { it in ipv4OnlyServers },
             )
         }
         return SlotPlan(specs, assignments, machines = machines)

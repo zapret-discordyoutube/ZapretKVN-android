@@ -23,10 +23,7 @@ import org.junit.Test
 class NaiveIpv4PolicyTest {
     private val contract = "naive+https://k-7f3a:Q2xpZW50U2VjcmV0MDEyMzQ1Njc4OQ@q417.ru1.example.com:443#Germany"
 
-    private val line: String by lazy {
-        val file = File(System.getenv("KVN_TEST_NAIVE_KEY") ?: "/root/.config/kvn-test-naive-key-android")
-        if (file.isFile) file.readText().trim() else contract
-    }
+    private val line: String by lazy { RealSubscription.naiveKeyLines?.firstOrNull() ?: contract }
 
     private val stored: String by lazy {
         val managed = ImportParser.parse(line, ProfileSource.Link) as ImportCandidate.Managed

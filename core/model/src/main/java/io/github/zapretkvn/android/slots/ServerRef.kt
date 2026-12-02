@@ -31,4 +31,4 @@ data class ServerRef(val profileId: String, val tag: String) {
  * Outbound types a slot may use as a server (one protocol outbound with an address). The pool code and the «Сервисы»
  * tab read the same list, so the tab never offers a server the pool would silently drop.
  */
-val SLOT_SERVER_TYPES: Set<String> = setOf("vless", "vmess", "trojan", "shadowsocks", "hysteria2", "tuic")
+val SLOT_SERVER_TYPES: Set<String> = setOf("vless", "vmess", "trojan", "shadowsocks", "hysteria2", "tuic", "naive")

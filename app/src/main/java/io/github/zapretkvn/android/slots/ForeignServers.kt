@@ -42,15 +42,31 @@ internal object ForeignServers {
 
     fun runtimeTag(tag: String, profileId: String): String = "$tag@${profileId.take(8)}"
 
-    fun collect(active: ProfileServers, others: List<ProfileServers>): List<ForeignServer> {
+    fun collect(
+        active: ProfileServers,
+        others: List<ProfileServers>,
+        /**
+         * Servers the user pinned to a service. They always join, even past [MAX_SERVERS]: the Services tab offers every
+         * server of every profile, and a pin that the cap silently dropped would show «Закреплён» while the slot ran on
+         * another server (found 2026-12-02 with a naive profile next to a 1726-server one).
+         */
+        pinned: Set<ServerRef> = emptySet(),
+    ): List<ForeignServer> {
         val seen = serverOutbounds(active.root).mapNotNullTo(mutableSetOf(), ::fingerprint)
         val usedTags = allTags(active.root).toMutableSet()
         val result = mutableListOf<ForeignServer>()
+        var regular = 0
+        var pinnedJoined = 0
+        val pinnedForeign = pinned.count { it.profileId != active.profileId }
         for (profile in others.filter { it.profileId != active.profileId }.sortedBy { it.profileId }) {
             val managed = SlotRoutes.managedServers(profile.root) ?: continue
             val byTag = serverOutbounds(profile.root).associateBy { tagOf(it) }
             for (tag in managed.tags) {
-                if (result.size >= MAX_SERVERS) return result
+                val isPinned = ServerRef(profile.profileId, tag) in pinned
+                if (regular >= MAX_SERVERS && !isPinned) {
+                    if (pinnedForeign <= pinnedJoined) return result
+                    continue
+                }
                 val outbound = byTag[tag] ?: continue
                 if ("detour" in outbound) continue
                 if (PlainTransportPolicy.violates(outbound) || TlsVerificationPolicy.violates(outbound)) continue
@@ -59,6 +75,7 @@ internal object ForeignServers {
                 var runtime = runtimeTag(tag, profile.profileId)
                 while (runtime in usedTags) runtime += "'"
                 usedTags += runtime
+                if (isPinned) pinnedJoined++ else regular++
                 result += ForeignServer(
                     ref = ServerRef(profile.profileId, tag),
                     profileName = profile.profileName,
