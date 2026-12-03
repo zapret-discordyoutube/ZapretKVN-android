@@ -104,11 +104,11 @@ internal fun DnsRoute(deps: AppDependencies, padding: PaddingValues) {
     DnsScreen(
         contentPadding = padding,
         dnsMode = settings.dnsMode,
-        ipv4Only = settings.proxyIpv4Only,
+        appsFamily = settings.appsFamily,
         dnsOverride = settings.dnsOverride,
         cacheClearRequested = cacheClearRequested,
         onDnsModeChange = deps.profiles.settings::setDnsMode,
-        onIpv4OnlyChange = deps.profiles.settings::setProxyIpv4Only,
+        onAppsFamilyChange = deps.profiles.settings::setAppsFamily,
         onOverrideEnabledChange = deps.profiles.settings::setDnsOverrideEnabled,
         onOverrideSave = deps.profiles.settings::setDnsOverride,
         onClearCache = {

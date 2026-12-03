@@ -23,6 +23,11 @@ data class UiSettings(
     val dnsMode: DnsMode = DnsMode.FromJson,
     val proxyIpv4Only: Boolean = true,
     /**
+     * «Адреса для приложений» (owner via main 2026-12-03, V6; the same three values as Windows): "auto" = IPv6 for apps only where the
+     * selected server's row carries it (`zapret-row-caps`), "v4" = IPv4 only, "dual" = IPv4 and IPv6. An explicit choice always wins.
+     */
+    val appsFamily: String = "auto",
+    /**
      * IPv6 к VPN-серверу первым (владелец 2026-11-22): если у сети телефона есть IPv6, соединение с сервером
      * начинается по IPv6, IPv4 подхватывает его быстро. IPv4 сервера часто блокируют по адресу, IPv6 того же сервера
      * проходит. Гонку делают ядра (sing-box, Hysteria), см. docs/ARCHITECTURE.md. Включено по умолчанию.

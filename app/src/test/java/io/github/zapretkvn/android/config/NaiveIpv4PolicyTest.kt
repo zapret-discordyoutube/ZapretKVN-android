@@ -98,13 +98,13 @@ class NaiveIpv4PolicyTest {
                 options = RuntimeConfigOptions(
                     naiveExecutablePath = "/data/app/lib/arm64/libnaive.so",
                     dnsMode = DnsMode.Secure,
-                    naiveIpv6Reject = reject,
+                    ipv6Reject = reject,
                 ),
             )
             val ready = result as? RuntimeConfigResult.Ready ?: error("expected a runtime config, got $result")
             return ((ParsedConfig.parse(ready.json).root!!["route"] as JsonObject)["rules"] as JsonArray).map { it as JsonObject }
         }
-        val rule = RuntimeConfigBuilder.naiveIpv6RejectRule()
+        val rule = RuntimeConfigBuilder.ipv6RejectRule()
         val on = routeRules(true)
         val at = on.indexOf(rule)
         assertTrue("on: the IPv6 refusal is in the runtime config", at >= 0)

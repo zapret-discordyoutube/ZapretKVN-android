@@ -60,6 +60,10 @@ class ProfileSettingsActions internal constructor(
     fun setProxyIpv4Only(enabled: Boolean) =
         apply("Смена IP-стратегии DNS") { settingsStore.setProxyIpv4Only(enabled) }
 
+    /** «Адреса для приложений» (V6): the DNS strategy and the IPv6 refusal change, so the session restarts like the old switch. */
+    fun setAppsFamily(family: String) =
+        apply("Смена адресов для приложений") { settingsStore.setAppsFamily(family) }
+
     /** Без перезапуска: настройка читается при старте сессии и действует со следующего подключения. */
     fun setResetStalledFlows(enabled: Boolean) = apply { settingsStore.setResetStalledFlows(enabled) }
 

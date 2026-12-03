@@ -116,12 +116,18 @@ fun dnsSummary(mode: DnsMode, ipv4Only: Boolean): String = when (mode) {
     else -> "${mode.title()} · ${if (ipv4Only) "только IPv4" else "IPv4 и IPv6"}"
 }
 
-/** Как сказано в DNS-режимах: что делает «только IPv4» и когда он не работает. */
-fun ipv4OnlyHint(mode: DnsMode): String = if (mode == DnsMode.FromJson) {
+/** «Адреса для приложений» (V6, owner via main 2026-12-03): the three choices, the same as Windows. */
+val APPS_FAMILY_CHOICES = listOf("auto" to "Авто (по серверу)", "v4" to "Только IPv4", "dual" to "IPv4 и IPv6")
+
+/** Как сказано в DNS-режимах: что делает выбор адресов для приложений и когда он не работает. */
+fun appsFamilyHint(mode: DnsMode, family: String): String = if (mode == DnsMode.FromJson) {
     "В режиме «Из JSON» не действует: DNS профиля применяется как есть."
 } else {
-    "Включено по умолчанию. Скрывает IPv6-адреса сайтов, когда DNS берётся у сервера или у Android. " +
-        "Выключите, если нужны сайты только с IPv6."
+    when (family) {
+        "v4" -> "Приложения не получают IPv6-адресов сайтов, всё идёт по IPv4."
+        "dual" -> "Приложения могут выбрать IPv6 на любом сервере. На сервере без IPv6 такие соединения не откроются."
+        else -> "IPv6 только через серверы, которые его пропускают. На остальных всё идёт по IPv4, а IPv6 сразу отклоняется."
+    }
 }
 
 fun dnsOverrideHint(mode: DnsMode): String = when (mode) {

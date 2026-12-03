@@ -39,11 +39,11 @@ import io.github.zapretkvn.core.designsystem.ZapretIcons
 fun DnsScreen(
     contentPadding: PaddingValues,
     dnsMode: DnsMode,
-    ipv4Only: Boolean,
+    appsFamily: String,
     dnsOverride: DnsOverride,
     cacheClearRequested: Boolean,
     onDnsModeChange: (DnsMode) -> Unit,
-    onIpv4OnlyChange: (Boolean) -> Unit,
+    onAppsFamilyChange: (String) -> Unit,
     onOverrideEnabledChange: (Boolean) -> Unit,
     onOverrideSave: (String, String) -> Unit,
     onClearCache: () -> Unit,
@@ -84,15 +84,23 @@ fun DnsScreen(
         }
 
         item(key = "ipv4", contentType = "card") {
-            RowsCard {
-                SwitchRow(
-                    title = "Только IPv4 через VPN",
-                    subtitle = ipv4OnlyHint(dnsMode),
-                    checked = ipv4Only,
-                    onCheckedChange = onIpv4OnlyChange,
-                    enabled = dnsMode != DnsMode.FromJson,
-                    switchDescription = "Только IPv4 через VPN",
-                )
+            ZapretCard {
+                CardTitle("Адреса сайтов для приложений", icon = ZapretIcons.Globe)
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.s),
+                    verticalArrangement = Arrangement.spacedBy(Spacing.s),
+                ) {
+                    APPS_FAMILY_CHOICES.forEach { (value, title) ->
+                        FilterChip(
+                            selected = appsFamily == value,
+                            onClick = { onAppsFamilyChange(value) },
+                            label = { Text(title) },
+                            enabled = dnsMode != DnsMode.FromJson,
+                            modifier = Modifier.heightIn(min = 48.dp),
+                        )
+                    }
+                }
+                Text(appsFamilyHint(dnsMode, appsFamily), style = MaterialTheme.typography.bodyMedium)
             }
         }
 

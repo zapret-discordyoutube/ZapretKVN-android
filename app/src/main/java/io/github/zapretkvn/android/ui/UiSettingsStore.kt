@@ -58,6 +58,9 @@ class UiSettingsStore(
                     ?.let { stored -> DnsMode.entries.firstOrNull { it.name == stored } }
                     ?: DnsMode.FromJson,
                 proxyIpv4Only = preferences[PROXY_IPV4_ONLY] ?: true,
+                // Never chosen: a person who had turned the old «Только IPv4» off keeps IPv4 and IPv6, everyone else gets «Авто».
+                appsFamily = preferences[APPS_FAMILY]?.takeIf { it in APPS_FAMILIES }
+                    ?: if (preferences[PROXY_IPV4_ONLY] == false) "dual" else "auto",
                 serverIpv6First = preferences[SERVER_IPV6_FIRST] ?: true,
                 warpEntryHop = preferences[WARP_ENTRY_HOP] ?: false,
                 blockQuic = preferences[BLOCK_QUIC] ?: true,
@@ -172,6 +175,11 @@ class UiSettingsStore(
 
     suspend fun setProxyIpv4Only(enabled: Boolean) {
         dataStore.edit { it[PROXY_IPV4_ONLY] = enabled }
+    }
+
+    suspend fun setAppsFamily(family: String) {
+        if (family !in APPS_FAMILIES) return
+        dataStore.edit { it[APPS_FAMILY] = family }
     }
 
     suspend fun setServerIpv6First(enabled: Boolean) {
@@ -339,6 +347,8 @@ class UiSettingsStore(
         val HIDE_SERVER_ADDRESSES = booleanPreferencesKey("hide_server_addresses")
         val DNS_MODE = stringPreferencesKey("dns_mode")
         val PROXY_IPV4_ONLY = booleanPreferencesKey("proxy_ipv4_only")
+        val APPS_FAMILY = stringPreferencesKey("apps_family")
+        val APPS_FAMILIES = setOf("auto", "v4", "dual")
         val SERVER_IPV6_FIRST = booleanPreferencesKey("server_ipv6_first")
         val WARP_ENTRY_HOP = booleanPreferencesKey("warp_entry_hop")
         val BLOCK_QUIC = booleanPreferencesKey("block_quic")

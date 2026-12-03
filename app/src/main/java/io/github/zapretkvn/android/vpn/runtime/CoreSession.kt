@@ -93,6 +93,8 @@ internal class CoreSession(
     val slotPlan: SlotPlan? = null,
     /** The user's own «Только IPv4» switch at the start of this session. */
     val userIpv4Only: Boolean = false,
+    /** «Адреса для приложений» of this session: a server switch decides with it ([AppsFamilyPolicy]) whether the DNS must be IPv4-only. */
+    val appsFamily: String = "auto",
     /** Whether the DNS of this session already hands apps IPv4 answers only (the switch, or a naive line, see NaiveIpv4Policy). */
     val dnsIpv4Applied: Boolean = false,
 ) : AutoCloseable {

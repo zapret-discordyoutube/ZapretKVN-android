@@ -183,6 +183,7 @@ class AppContainer(
             runCatching { subscriptionSourceStore.markService(url, present) }
         },
         onServerIds = { url, serviceReply, value -> runCatching { clientReporter.serverIds.update(url, serviceReply, value) } },
+        onRowCaps = { url, serviceReply, value -> runCatching { rowCaps.update(url, serviceReply, value) } },
         // Аккаунт WARP из подписки сервиса: заполняется только недостающий, сбой не роняет загрузку подписки, в журнал
         // идёт только итог.
         onWarpAccount = { _, serviceReply, value, edges ->
@@ -284,6 +285,9 @@ class AppContainer(
      * Отчёты о подключениях к серверам сервиса для status.zapret.moe (docs/CLIENT_REPORTS.md):
      * сами, без настройки; напрямую мимо VPN, без ответа — через туннель.
      */
+    /** Which of the service's servers carry IPv6 (`zapret-row-caps`), for «Адреса для приложений» = Авто. */
+    internal val rowCaps = io.github.zapretkvn.android.clientreports.RowCapsStore(File(appContext.noBackupFilesDir, "subscriptions/row-caps.json"))
+
     internal val clientReporter = io.github.zapretkvn.android.clientreports.ClientReporter(
         root = File(appContext.noBackupFilesDir, "client-reports"),
         appVersion = BuildConfig.VERSION_NAME,
@@ -540,6 +544,7 @@ private fun browserSubscriptionReply(url: String, headers: Map<String, String>):
         serverIds = response.header(HttpSubscriptionFetcher.SERVER_IDS_HEADER),
         warpAccount = response.header(HttpSubscriptionFetcher.WARP_ACCOUNT_HEADER),
         warpEdges = response.header(HttpSubscriptionFetcher.WARP_EDGES_HEADER),
+        rowCaps = response.header(io.github.zapretkvn.clientreports.RowCapsHeader.NAME),
     )
 }
 
@@ -636,7 +641,7 @@ private fun reportContext(
             dns = settings.dnsMode.name.lowercase(),
             masking = if (masking) "on" else "off",
             quicBlocked = settings.blockQuic,
-            ipv6 = !settings.proxyIpv4Only,
+            ipv6 = settings.appsFamily != "v4",
         ),
         versions = listOfNotNull(
             short(android.os.Build.VERSION.RELEASE)?.let { "os" to it },

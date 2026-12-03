@@ -60,6 +60,8 @@ class HttpSubscriptionFetcher(
     private val onServiceMarker: (url: String, present: Boolean) -> Unit = { _, _ -> },
     // Ответ подписки получен: заголовок id серверов каталога ([SERVER_IDS_HEADER]) для отчётов о подключениях.
     private val onServerIds: (url: String, serviceReply: Boolean, value: String?) -> Unit = { _, _, _ -> },
+    // `zapret-row-caps`: which of the service's servers carry IPv6 (owner order «IPv6 equal to IPv4», 2026-12-03).
+    private val onRowCaps: (url: String, serviceReply: Boolean, value: String?) -> Unit = { _, _, _ -> },
     // Ответ подписки получен: аккаунт WARP, который сервис отдаёт в заголовке [WARP_ACCOUNT_HEADER] (владелец 2026-11-27).
     private val onWarpAccount: (url: String, serviceReply: Boolean, value: String?, edges: String?) -> Unit = { _, _, _, _ -> },
     // Подписка не получена после попытки по сети: HTTP-статус ответа (null — ответа не было), ошибка и путь
@@ -189,6 +191,7 @@ class HttpSubscriptionFetcher(
             val serviceReply = isServiceReply(reply.headerNames)
             onServiceMarker(source.url, serviceReply)
             onServerIds(source.url, serviceReply, reply.serverIds)
+            onRowCaps(source.url, serviceReply, reply.rowCaps)
             onWarpAccount(source.url, serviceReply, reply.warpAccount, reply.warpEdges)
             return body.toString(Charsets.UTF_8)
         }
@@ -207,6 +210,8 @@ class HttpSubscriptionFetcher(
         val warpAccount: String? = null,
         /** Значение заголовка [WARP_EDGES_HEADER] (другие края WARP от сервиса) или null. */
         val warpEdges: String? = null,
+        /** Значение заголовка `zapret-row-caps` (какие серверы сервиса пропускают IPv6) или null. */
+        val rowCaps: String? = null,
     )
 
     /**

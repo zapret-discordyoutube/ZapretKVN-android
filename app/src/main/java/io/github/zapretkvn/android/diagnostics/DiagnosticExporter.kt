@@ -218,6 +218,7 @@ class DiagnosticExporter(
                 buildJsonObject {
                     put("mode", settings.dnsMode.name)
                     put("proxy_ipv4_only", settings.proxyIpv4Only)
+                    put("apps_family", settings.appsFamily)
                     put("block_quic", settings.blockQuic)
                     put("reset_stalled_flows", settings.resetStalledFlows)
                     put("youtube_switch", settings.youtubeSwitch)

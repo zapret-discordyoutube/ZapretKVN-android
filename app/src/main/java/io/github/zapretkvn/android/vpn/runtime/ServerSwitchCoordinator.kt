@@ -2,7 +2,7 @@ package io.github.zapretkvn.android.vpn.runtime
 
 import io.github.zapretkvn.android.AppContainer
 import io.github.zapretkvn.android.config.ParsedConfig
-import io.github.zapretkvn.android.config.NaiveIpv4Policy
+import io.github.zapretkvn.android.config.AppsFamilyPolicy
 import io.github.zapretkvn.android.diagnostics.RuntimeErrors
 import io.github.zapretkvn.android.diagnostics.RuntimeLog
 import io.github.zapretkvn.android.diagnostics.VpnFailureStates
@@ -500,9 +500,10 @@ internal class ServerSwitchCoordinator(
      * so the policy of [NaiveIpv4Policy] needs one restart; the other way round nothing is restarted (IPv4-only is harmless).
      */
     private fun ensureIpv4Policy(session: CoreSession, toTag: String) {
-        val needed = session.userIpv4Only || NaiveIpv4Policy.forced(session.profileConfig.root, toTag)
+        val rowHasIpv6 = AppsFamilyPolicy.rowHasIpv6(session.profileConfig.root, toTag, container.clientReporter.serverIds::lookup, container.rowCaps::hasIpv6)
+        val needed = AppsFamilyPolicy.ipv4For(session.appsFamily, rowHasIpv6)
         if (!needed || session.dnsIpv4Applied) return
-        timeline("Активен naive-сервер ${server(toTag)}: приложениям отдаются только адреса IPv4, перезапуск VPN.")
+        timeline("Сервер ${server(toTag)} без IPv6: приложениям отдаются только адреса IPv4, перезапуск VPN.")
         ops.restart(
             profileId = session.profileId,
             reason = RestartTriggers.NAIVE_IPV4_REASON,

@@ -67,12 +67,12 @@ data class RuntimeConfigOptions(
      */
     val blockQuic: Boolean = false,
     /**
-     * Naive line selected ([NaiveIpv4Policy]): public IPv6 flows are refused in the core at once. The naive exits refuse IPv6
-     * CONNECT; AAAA answers are already filtered, but a browser can still dial an IPv6 address from an HTTPS-record hint or
-     * its cache (Windows field archive 2026-12-02: 135 refused tunnels to one Cloudflare IPv6, "everything hangs"). The
-     * refusal makes it fall back to IPv4 immediately. Private and link-local IPv6 stay allowed.
+     * Apps are told IPv4 only ([AppsFamilyPolicy]: a row without IPv6, or the person's choice): public IPv6 flows are refused in the
+     * core at once. AAAA answers are already filtered, but a browser can still dial an IPv6 address from an HTTPS-record hint or its
+     * cache (Windows field archive 2026-12-02: 135 refused tunnels to one Cloudflare IPv6 through a naive exit, "everything hangs").
+     * The refusal makes it fall back to IPv4 immediately. Private and link-local IPv6 stay allowed.
      */
-    val naiveIpv6Reject: Boolean = false,
+    val ipv6Reject: Boolean = false,
     /** IPv6 к серверу первым ([ServerIpv6First]): уже с учётом IPv6 у основной сети. */
     val serverIpv6First: Boolean = false,
     val dnsOverride: DnsOverride = DnsOverride(),
@@ -443,7 +443,7 @@ object RuntimeConfigBuilder {
             androidDnsProxiedViaNode = options.androidDnsProxiedViaNode,
             privateDnsRoute = options.privateDnsRoute,
             blockQuic = options.blockQuic,
-            naiveIpv6Reject = options.naiveIpv6Reject,
+            ipv6Reject = options.ipv6Reject,
             slotRoutes = slotRoutes,
         )
         if (dnsOverlay is RuntimeConfigResult.Invalid) return dnsOverlay
@@ -529,7 +529,7 @@ object RuntimeConfigBuilder {
         androidDnsProxiedViaNode: Boolean,
         privateDnsRoute: PrivateDnsRoute?,
         blockQuic: Boolean,
-        naiveIpv6Reject: Boolean = false,
+        ipv6Reject: Boolean = false,
         slotRoutes: List<SlotRouteSpec> = emptyList(),
     ): RuntimeConfigResult {
         // «DNS Android» с выбранным proxy отправляет проксируемые имена к DNS узла;
@@ -686,7 +686,7 @@ object RuntimeConfigBuilder {
             blockedPackages.isNotEmpty() ||
             privateDnsRoute != null ||
             blockQuic ||
-            naiveIpv6Reject
+            ipv6Reject
         ) {
             val route = (root["route"] as? JsonObject)?.toMutableMap()
                 ?: return invalid("В конфигурации отсутствует route.")
@@ -716,7 +716,7 @@ object RuntimeConfigBuilder {
                 // Отказ для QUIC обязан стоять выше правила по именам: то правило не ограничено сетью и иначе
                 // увело бы UDP 443 к YouTube в туннель (поле 0.5.46: UDP-потоки к googlevideo жили 30-45 с, плеер ждал).
                 if (blockQuic) add(quicRejectRule())
-                if (naiveIpv6Reject) add(naiveIpv6RejectRule())
+                if (ipv6Reject) add(ipv6RejectRule())
                 // Слоты (приложения, затем имена, затем адреса) стоят выше общего правила имён и выше пользовательских:
                 // выбранное приложение уходит на сервер своего слота. Само общее правило остаётся запасным.
                 addAll(SlotRoutes.rules(slotRoutes))
@@ -1061,8 +1061,8 @@ object RuntimeConfigBuilder {
         put("action", "reject")
     }
 
-    /** Public IPv6 refused at once (see [RuntimeConfigOptions.naiveIpv6Reject]); the same rule as Windows 0.9.12 `NaiveIpv6.Rule`. */
-    internal fun naiveIpv6RejectRule(): JsonObject = buildJsonObject {
+    /** Public IPv6 refused at once (see [RuntimeConfigOptions.ipv6Reject]); the same rule as Windows 0.9.12 `NaiveIpv6.Rule`. */
+    internal fun ipv6RejectRule(): JsonObject = buildJsonObject {
         put("type", "logical")
         put("mode", "and")
         put(

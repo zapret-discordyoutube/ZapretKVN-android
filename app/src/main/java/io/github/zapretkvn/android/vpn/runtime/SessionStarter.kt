@@ -23,6 +23,7 @@ import io.github.zapretkvn.android.config.WarpEdges
 import io.github.zapretkvn.android.config.WarpHopFacts
 import io.github.zapretkvn.android.config.WarpHopSuspension
 import io.github.zapretkvn.android.config.ForcedProxyDomains
+import io.github.zapretkvn.android.config.AppsFamilyPolicy
 import io.github.zapretkvn.android.config.NaiveIpv4Policy
 import io.github.zapretkvn.android.config.string
 import io.github.zapretkvn.android.config.ParsedConfig
@@ -498,12 +499,18 @@ internal class SessionStarter(
         // A new attempt starts without the old «У сервера есть IPv6» hint; the facts below let a failed start say why IPv4 may be the problem.
         controller.publishIpv6Offer(null)
         dialFacts = DialFacts(uiSettings.serverIpv6First, uplinkIpv6, underlying.network)
-        // Naive line selected: apps get IPv4 answers only (owner 2026-11-29, see NaiveIpv4Policy); the user's own switch still wins.
-        val naiveIpv4 = NaiveIpv4Policy.forced(effectiveConfig.root, BootstrapConfig.selectedProxyTag(effectiveConfig))
-        val dnsIpv4Only = uiSettings.proxyIpv4Only || naiveIpv4
+        // «Адреса для приложений» (owner via main 2026-12-03, V6): IPv6 for apps only where the selected server's row carries it
+        // (`zapret-row-caps`), or as the person chose. A row without IPv6 (every naive exit today) gets IPv4 answers and a fast refusal of IPv6.
+        val rowHasIpv6 = AppsFamilyPolicy.rowHasIpv6(
+            effectiveConfig.root,
+            BootstrapConfig.selectedProxyTag(effectiveConfig),
+            container.clientReporter.serverIds::lookup,
+            container.rowCaps::hasIpv6,
+        )
+        val dnsIpv4Only = AppsFamilyPolicy.ipv4For(uiSettings.appsFamily, rowHasIpv6)
         RuntimeLog.app(
             4,
-            "настройки сессии: dns=${dnsMode.name} ipv4Only=${uiSettings.proxyIpv4Only} naiveIpv4=$naiveIpv4 " +
+            "настройки сессии: dns=${dnsMode.name} appsFamily=${uiSettings.appsFamily} rowIpv6=$rowHasIpv6 ipv4Only=$dnsIpv4Only " +
                 "blockQuic=${uiSettings.blockQuic} " +
                 "resetStalledFlows=${uiSettings.resetStalledFlows} serverIpv6First=$serverIpv6First " +
                 "(настройка=${uiSettings.serverIpv6First}, IPv6 у сети=$uplinkIpv6) warpEntryHop=${uiSettings.warpEntryHop}",
@@ -630,7 +637,7 @@ internal class SessionStarter(
                 options = RuntimeConfigOptions(
                     dnsMode = dnsMode,
                     proxyIpv4Only = dnsIpv4Only,
-                    naiveIpv6Reject = naiveIpv4,
+                    ipv6Reject = dnsIpv4Only,
                     blockQuic = uiSettings.blockQuic,
                     serverIpv6First = serverIpv6First,
                     entryHop = EntryHopOptions(
@@ -742,7 +749,8 @@ internal class SessionStarter(
             serviceProbePaths = container.serviceProbePaths,
             latencyStore = container.serverLatencyStore,
             slotPlan = slotPlan?.takeIf { it.specs.isNotEmpty() },
-            userIpv4Only = uiSettings.proxyIpv4Only,
+            userIpv4Only = uiSettings.appsFamily == "v4",
+            appsFamily = uiSettings.appsFamily,
             dnsIpv4Applied = dnsIpv4Only,
         )
         if (!sessions.registerPending(session, token)) {
