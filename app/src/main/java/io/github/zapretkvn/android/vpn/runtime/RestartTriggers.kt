@@ -25,6 +25,7 @@ internal object RestartTriggers {
         // Настройки, требующие нового запуска ядра.
         "Смена режима DNS" to "dns_mode_change",
         "Смена IP-стратегии DNS" to "dns_strategy_change",
+        "Смена адресов для приложений" to "dns_strategy_change",
         "Смена блокировки QUIC" to "quic_block_change",
         "Смена «IPv6 к серверу первым»" to "server_ipv6_first_change",
         NAIVE_IPV4_REASON to "naive_ipv4_policy",
