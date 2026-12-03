@@ -101,12 +101,15 @@ internal class ClientReporter(
     private fun prevFor(line: String, attemptedAt: Long, failedId: String? = null): String = prevLink.follow(line, attemptedAt, failedId)
 
     /** The v4 facts of a record (empty while vpnbot does not admit them). */
-    private fun lineOf(target: ProbeTarget?, keyFp: String, prev: String, coreErr: String): io.github.zapretkvn.clientreports.LineFacts {
+    private fun lineOf(target: ProbeTarget?, keyFp: String, prev: String, coreErr: String, notice: io.github.zapretkvn.clientreports.Notice? = null): io.github.zapretkvn.clientreports.LineFacts {
         if (!ReportChecks.v4Live) return io.github.zapretkvn.clientreports.LineFacts()
         val used = target?.host?.let { host ->
             host.takeIf(ClientReportContract::isIpLiteral) ?: synchronized(addresses) { addresses[host.lowercase()] }
         }
-        return io.github.zapretkvn.clientreports.LineFacts(keyFp, io.github.zapretkvn.clientreports.IpFamilyOf.address(used), prev, coreErr)
+        return io.github.zapretkvn.clientreports.LineFacts(
+            keyFp, io.github.zapretkvn.clientreports.IpFamilyOf.address(used), prev, coreErr,
+            notice?.code.orEmpty(), notice?.takeIf { it.code != io.github.zapretkvn.clientreports.FailureNotice.NONE }?.stage.orEmpty(),
+        )
     }
 
     init {
@@ -162,6 +165,15 @@ internal class ClientReporter(
     private val failureState = MutableStateFlow<FailureReport?>(null)
     private var failure: PendingFailure? = null
     private val failureLock = Mutex()
+
+    /** The last result of each line tried (owner order 2026-12-03: «your internet / this server / our side» at a glance), newest first. */
+    private val lineResultsState = MutableStateFlow<List<LineResult>>(emptyList())
+    val lineResults: StateFlow<List<LineResult>> = lineResultsState.asStateFlow()
+
+    private fun putLineResult(result: LineResult) {
+        if (result.name.isEmpty()) return
+        lineResultsState.value = (listOf(result) + lineResultsState.value.filter { it.name != result.name }).take(LINE_RESULTS_KEPT)
+    }
 
     /** Последний отказ для экрана ошибки: что нашла проверка пути и что с отчётом. */
     val failureReport: StateFlow<FailureReport?> = failureState.asStateFlow()
@@ -228,6 +240,7 @@ internal class ClientReporter(
                     if (facts.succeeded && ref != null) checkFlow(target)?.let { found["flow"] = it }
                     if (facts.succeeded) found.putAll(warpChecks(warp))
                     if (facts.succeeded) clearFailure()
+                    if (facts.succeeded) putLineResult(LineResult(tag, now(), SIDE_WORKS, "подключено"))
                     if (ref != null) {
                         val prev = if (facts.succeeded) prevFor(lineKey(ref, target, tag), attemptedAtMillis) else ""
                         record(
@@ -329,6 +342,7 @@ internal class ClientReporter(
                 pending.target, pending.keyFp, pending.prevReportId,
                 // the core's error class: its error lines of this session about this line (the no-data check's own flow included)
                 if (ReportChecks.v4Live) CoreErrClass.of(runCatching { coreErrors(pending.generation, pending.tag) }.getOrDefault(emptyList())) else "",
+                if (ReportChecks.v4Live) noticeOf(pending) else null,
             ),
         )
     }
@@ -422,8 +436,15 @@ internal class ClientReporter(
             diagnosisText = verdict?.text ?: if (pending.record != null && !pending.checking) WAITING_TEXT else null,
             detail = verdict?.detail,
             status = pending.status,
-        )
+            line = pending.tag,
+            notice = noticeOf(pending, verdict?.text),
+        ).also { report ->
+            report.notice?.let { n -> putLineResult(LineResult(pending.tag, now(), sideOf(n.code), n.text.removePrefix("«${pending.tag}»: "))) }
+        }
     }
+
+    private fun noticeOf(pending: PendingFailure, verdictText: String? = pending.record?.let { record -> synchronized(verdicts) { verdicts[record.reportId] }?.text }) =
+        io.github.zapretkvn.clientreports.FailureNotice.of(pending.tag, pending.facts, pending.checks, verdictText)
 
     /** Удача снимает отказ с экрана: на ошибку больше нечего показывать. */
     private suspend fun clearFailure() {
@@ -813,6 +834,18 @@ internal class ClientReporter(
          */
         const val PATH_CHECK_PER_SERVER_MILLIS = 24L * 60 * 60 * 1000
         /** An attempt on another line this soon after a failure names it (`prev_report_id`, reports v4): the next line is the control line of the failed one. Same as Windows `ClientReporter.PrevLinkMs`. */
+        const val LINE_RESULTS_KEPT = 6
+        const val SIDE_WORKS = "работает"
+
+        /** Where the cause is, in one word for the list: the person's own network, the app, the key, the service's verdict, or the server. Same words as Windows. */
+        fun sideOf(code: String): String = when (code) {
+            io.github.zapretkvn.clientreports.FailureNotice.NO_INTERNET -> "у вас"
+            io.github.zapretkvn.clientreports.FailureNotice.CORE_FAILED -> "приложение"
+            io.github.zapretkvn.clientreports.FailureNotice.KEY_REFUSED -> "ключ"
+            io.github.zapretkvn.clientreports.FailureNotice.VERDICT -> "разбор сервиса"
+            else -> "сервер"
+        }
+
         const val PREV_LINK_MILLIS = io.github.zapretkvn.clientreports.PrevLink.WINDOW_MILLIS
         const val PATH_CHECK_PER_INSTALL_MILLIS = 10L * 60 * 1000
 
@@ -827,6 +860,9 @@ internal class ClientReporter(
 /** Состояние отчёта о последнем отказе для экрана; [NotOurs] — отправлять нечего (нет адреса сервера). */
 enum class SendStatus { Available, Sending, Sent, Queued, NotOurs }
 
+/** One line's last result: its name, when, the side in one word ([ClientReporter.sideOf]) and the cause in plain words. */
+data class LineResult(val name: String, val atMillis: Long, val side: String, val text: String)
+
 data class FailureReport(
     val generation: Long,
     /** Идёт проверка пути. */
@@ -836,6 +872,10 @@ data class FailureReport(
     /** Код этого вердикта vpnbot. */
     val detail: String?,
     val status: SendStatus,
+    /** The line's name (its tag in the profile). */
+    val line: String = "",
+    /** What the person is told ([io.github.zapretkvn.clientreports.FailureNotice]): the local causes at once, otherwise the neutral line until vpnbot's verdict replaces it. */
+    val notice: io.github.zapretkvn.clientreports.Notice? = null,
 )
 
 private class PendingFailure(

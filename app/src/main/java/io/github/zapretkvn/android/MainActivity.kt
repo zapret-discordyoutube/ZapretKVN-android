@@ -128,6 +128,7 @@ class MainActivity : ComponentActivity() {
             masking = container.maskingActions,
             maskingTuner = container.maskingTuner,
             failureReport = container.clientReporter.failureReport,
+            lineResults = container.clientReporter.lineResults,
             sendFailureReport = container.clientReporter::forceReport,
         )
         observeUpdates()

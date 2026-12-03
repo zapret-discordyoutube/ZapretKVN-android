@@ -94,6 +94,8 @@ class AppDependencies(
     val maskingTuner: MaskingTuner,
     /** Проверка пути и отчёт о последнем отказе; кнопка «Отправить отчёт». */
     val failureReport: StateFlow<io.github.zapretkvn.android.clientreports.FailureReport?>,
+    /** The last result of each line tried, newest first (owner order 2026-12-03). */
+    val lineResults: StateFlow<List<io.github.zapretkvn.android.clientreports.LineResult>> = kotlinx.coroutines.flow.MutableStateFlow(emptyList()),
     val sendFailureReport: () -> Unit,
 )
 

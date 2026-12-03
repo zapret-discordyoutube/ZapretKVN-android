@@ -73,6 +73,12 @@ data class RuntimeConfigOptions(
      * The refusal makes it fall back to IPv4 immediately. Private and link-local IPv6 stay allowed.
      */
     val ipv6Reject: Boolean = false,
+    /**
+     * Hosts of the app's subscriptions (owner 2026-12-03: subscriptions load THROUGH THE VPN first, «it's better this way, safer»).
+     * This app's own requests to them are pinned to the VPN before the «Russia directly» rules ([ownFetchRule]); other apps and the
+     * app's direct fallback (bound to the physical network) are not touched.
+     */
+    val ownFetchHosts: List<String> = emptyList(),
     /** IPv6 к серверу первым ([ServerIpv6First]): уже с учётом IPv6 у основной сети. */
     val serverIpv6First: Boolean = false,
     val dnsOverride: DnsOverride = DnsOverride(),
@@ -444,6 +450,7 @@ object RuntimeConfigBuilder {
             privateDnsRoute = options.privateDnsRoute,
             blockQuic = options.blockQuic,
             ipv6Reject = options.ipv6Reject,
+            ownFetchHosts = options.ownFetchHosts,
             slotRoutes = slotRoutes,
         )
         if (dnsOverlay is RuntimeConfigResult.Invalid) return dnsOverlay
@@ -530,6 +537,7 @@ object RuntimeConfigBuilder {
         privateDnsRoute: PrivateDnsRoute?,
         blockQuic: Boolean,
         ipv6Reject: Boolean = false,
+        ownFetchHosts: List<String> = emptyList(),
         slotRoutes: List<SlotRouteSpec> = emptyList(),
     ): RuntimeConfigResult {
         // «DNS Android» с выбранным proxy отправляет проксируемые имена к DNS узла;
@@ -712,6 +720,7 @@ object RuntimeConfigBuilder {
                 selectedProxyTag?.let { proxyTag ->
                     healthCheckPackageName?.let { add(healthProbeSniffRule(it)) }
                     add(healthProbeRule(proxyTag, healthCheckPackageName))
+                    healthCheckPackageName?.let { own -> ownFetchRule(proxyTag, own, ownFetchHosts)?.let(::add) }
                 }
                 // Отказ для QUIC обязан стоять выше правила по именам: то правило не ограничено сетью и иначе
                 // увело бы UDP 443 к YouTube в туннель (поле 0.5.46: UDP-потоки к googlevideo жили 30-45 с, плеер ждал).
@@ -1133,6 +1142,21 @@ object RuntimeConfigBuilder {
         put("action", "sniff")
         put("sniffer", JsonArray(listOf(JsonPrimitive("tls"))))
         put("timeout", "2s")
+    }
+
+    /** This app's requests to its subscription hosts go to the VPN ([RuntimeConfigOptions.ownFetchHosts]); null without hosts. Same as Windows `OwnFetchRoute`. */
+    internal fun ownFetchRule(proxyTag: String, packageName: String, hosts: List<String>): JsonObject? {
+        val names = hosts.map { it.trim().lowercase().removePrefix("[").removeSuffix("]") }.filter(String::isNotEmpty).distinct().sorted()
+        if (names.isEmpty()) return null
+        val ips = names.filter { ':' in it || it.all { c -> c.isDigit() || c == '.' } }
+        val domains = names - ips.toSet()
+        return buildJsonObject {
+            put("package_name", JsonArray(listOf(JsonPrimitive(packageName))))
+            if (domains.isNotEmpty()) put("domain", JsonArray(domains.map(::JsonPrimitive)))
+            if (ips.isNotEmpty()) put("ip_cidr", JsonArray(ips.map { JsonPrimitive(if (':' in it) "$it/128" else "$it/32") }))
+            put("action", "route")
+            put("outbound", proxyTag)
+        }
     }
 
     private fun healthProbeRule(proxyTag: String, packageName: String?): JsonObject = buildJsonObject {

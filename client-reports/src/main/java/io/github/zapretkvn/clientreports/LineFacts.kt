@@ -14,12 +14,18 @@ data class LineFacts(
     val ipFamily: String = "",
     val prevReportId: String = "",
     val coreErr: String = "",
+    /** What the person was shown for this attempt ([FailureNotice] codes; second owner order 2026-12-03, same vpnbot release). */
+    val notice: String = "",
+    /** The stage that notice names (the contract's step words); only with a notice other than `none`. */
+    val noticeStage: String = "",
 ) {
-    val isEmpty: Boolean get() = keyFp.isEmpty() && ipFamily.isEmpty() && prevReportId.isEmpty() && coreErr.isEmpty()
+    val isEmpty: Boolean get() = keyFp.isEmpty() && ipFamily.isEmpty() && prevReportId.isEmpty() && coreErr.isEmpty() && notice.isEmpty() && noticeStage.isEmpty()
     val isValid: Boolean
         get() = (keyFp.isEmpty() || FP.matches(keyFp)) && (ipFamily.isEmpty() || ipFamily in ReportChecks.IP_FAMILIES) &&
             (prevReportId.isEmpty() || ClientReportContract.isReportId(prevReportId)) &&
-            (coreErr.isEmpty() || coreErr in ReportChecks.CORE_ERRS)
+            (coreErr.isEmpty() || coreErr in ReportChecks.CORE_ERRS) &&
+            (notice.isEmpty() || notice in FailureNotice.CODES) &&
+            (noticeStage.isEmpty() || (noticeStage in ClientReportContract.STEPS && notice.isNotEmpty() && notice != FailureNotice.NONE))
 
     private companion object {
         val FP = Regex("[0-9a-f]{12}")

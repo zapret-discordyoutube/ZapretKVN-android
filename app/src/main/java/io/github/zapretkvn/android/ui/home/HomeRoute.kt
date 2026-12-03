@@ -37,6 +37,7 @@ fun HomeRoute(deps: AppDependencies, nav: AppNavigation, padding: PaddingValues)
     val sessionServices = deps.vpn.serviceAvailability.collectAsStateWithLifecycle()
     val directServices = deps.directServices.collectAsStateWithLifecycle()
     val failureReport by deps.failureReport.collectAsStateWithLifecycle()
+    val lineResults by deps.lineResults.collectAsStateWithLifecycle()
     val ipv6Offer by deps.vpn.ipv6Offer.collectAsStateWithLifecycle()
 
     val activeProfile = state.profiles.firstOrNull { it.id == state.settings.activeProfileId }
@@ -100,6 +101,9 @@ fun HomeRoute(deps: AppDependencies, nav: AppNavigation, padding: PaddingValues)
         slots = slotCards(slotStates, server, hide),
         slowServerSwitch = state.settings.slowServerSwitch,
         failureReport = failureReport?.toUi(),
+        recentLines = lineResults.map { r ->
+            LineResultUi(r.name, java.text.SimpleDateFormat("HH:mm", java.util.Locale.ROOT).format(java.util.Date(r.atMillis)), r.side, r.text)
+        },
         warpOffer = !state.settings.warpEntryHop,
         // The button disappears once the user turned the setting on (the reconnect clears the hint too).
         ipv6Offer = ipv6Offer
@@ -159,6 +163,7 @@ fun HomeRoute(deps: AppDependencies, nav: AppNavigation, padding: PaddingValues)
 internal fun FailureReport.toUi(): FailureReportUi = FailureReportUi(
     checking = checking,
     diagnosis = diagnosisText,
+    notice = notice?.text,
     button = when (status) {
         SendStatus.Available -> ReportButtonState.Available
         SendStatus.Sending -> ReportButtonState.Sending

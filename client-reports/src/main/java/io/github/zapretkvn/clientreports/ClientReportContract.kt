@@ -27,6 +27,8 @@ object ClientReportContract {
      * written before (with failed_step/detail) still goes as [LEGACY_SCHEMA], which vpnbot keeps admitting.
      */
     const val SCHEMA = 3
+    /** Schema 4 (vpnbot 2026-12-03) carries the reports v4 fields; a live schema never changes, so every report goes as 4 once they are live. */
+    const val SCHEMA_V4 = 4
     const val LEGACY_SCHEMA = 2
     const val MAX_BATCH = 50
     const val MAX_ELAPSED_MS = 600_000L
@@ -288,7 +290,7 @@ data class AttemptRecord(
     /** Reports v4 facts ([LineFacts]); sent only while [ReportChecks.v4Live]. */
     val line: LineFacts = LineFacts(),
 ) {
-    val schema: Int get() = if (carrier.isNotEmpty()) ClientReportContract.SCHEMA else ClientReportContract.LEGACY_SCHEMA
+    val schema: Int get() = if (carrier.isNotEmpty()) (if (ReportChecks.v4Live) ClientReportContract.SCHEMA_V4 else ClientReportContract.SCHEMA) else ClientReportContract.LEGACY_SCHEMA
 }
 
 object ClientReportJson {
@@ -415,6 +417,8 @@ object ClientReportJson {
         if (line.ipFamily.isNotEmpty()) put("ip_family", line.ipFamily)
         if (line.prevReportId.isNotEmpty()) put("prev_report_id", line.prevReportId)
         if (line.coreErr.isNotEmpty()) put("core_err", line.coreErr)
+        if (line.notice.isNotEmpty()) put("notice", line.notice)
+        if (line.noticeStage.isNotEmpty()) put("notice_stage", line.noticeStage)
     }
 
     fun queueLine(record: AttemptRecord): String = buildJsonObject {
@@ -441,6 +445,7 @@ object ClientReportJson {
             if (!record.line.isEmpty) {
                 put("l", buildJsonObject {
                     put("kf", record.line.keyFp); put("if", record.line.ipFamily); put("pr", record.line.prevReportId); put("ce", record.line.coreErr)
+                    put("no", record.line.notice); put("ns", record.line.noticeStage)
                 })
             }
         }
@@ -477,7 +482,7 @@ object ClientReportJson {
             complete = (json["z"] as? JsonPrimitive)?.takeIf { !it.isString }?.content?.toBooleanStrictOrNull(),
             line = (json["l"] as? JsonObject)?.let { l ->
                 fun field(key: String) = (l[key] as? JsonPrimitive)?.takeIf { it.isString }?.content.orEmpty()
-                LineFacts(field("kf"), field("if"), field("pr"), field("ce"))
+                LineFacts(field("kf"), field("if"), field("pr"), field("ce"), field("no"), field("ns"))
             } ?: LineFacts(),
         ).let { record ->
             // A line written while the v4 fields were live, read where they are off: the fields go, the report stays.

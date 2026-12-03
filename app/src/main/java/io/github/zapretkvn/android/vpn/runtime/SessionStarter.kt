@@ -638,6 +638,12 @@ internal class SessionStarter(
                     dnsMode = dnsMode,
                     proxyIpv4Only = dnsIpv4Only,
                     ipv6Reject = dnsIpv4Only,
+                    // subscriptions load through the VPN first: this app's requests to their hosts are pinned to it (owner 2026-12-03)
+                    ownFetchHosts = runCatching {
+                        container.subscriptionSourceStore.ids().mapNotNull { id ->
+                            container.subscriptionSourceStore.get(id)?.url?.let { u -> runCatching { java.net.URI(u).host }.getOrNull() }
+                        }
+                    }.getOrDefault(emptyList()),
                     blockQuic = uiSettings.blockQuic,
                     serverIpv6First = serverIpv6First,
                     entryHop = EntryHopOptions(

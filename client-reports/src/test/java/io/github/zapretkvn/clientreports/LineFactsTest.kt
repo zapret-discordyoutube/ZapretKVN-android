@@ -71,6 +71,24 @@ class LineFactsTest {
     }
 
     @Test
+    fun theNoticeGoesIntoSchema4ReportsWithItsStage() {
+        ReportChecks.v4Live = true
+        val record = failed(LineFacts(notice = FailureNotice.SERVER_SILENT, noticeStage = "handshake"))
+        assertTrue(ClientReportContract.isValid(record))
+        assertEquals(4, record.schema)
+        val sent = ((Json.parseToJsonElement(ClientReportJson.batch(installId, app, listOf(record), "direct")) as JsonObject)["reports"] as JsonArray).single() as JsonObject
+        assertEquals("4", sent["schema"]!!.jsonPrimitive.content)
+        assertEquals("server_silent", sent["notice"]!!.jsonPrimitive.content)
+        assertEquals("handshake", sent["notice_stage"]!!.jsonPrimitive.content)
+        assertFalse(ClientReportContract.isValid(failed(LineFacts(notice = "blocked"))))
+        assertFalse(ClientReportContract.isValid(failed(LineFacts(notice = FailureNotice.NONE, noticeStage = "connect"))))
+        assertFalse(ClientReportContract.isValid(failed(LineFacts(noticeStage = "connect"))))
+        assertEquals(LineFacts(notice = FailureNotice.SERVER_SILENT, noticeStage = "handshake"), ClientReportJson.parseQueueLine(ClientReportJson.queueLine(record))!!.line)
+        ReportChecks.v4Live = false
+        assertEquals(3, failed(LineFacts()).schema)
+    }
+
+    @Test
     fun theNextLineAfterAFailureNamesItWithinTwoMinutes() {
         val link = PrevLink()
         assertEquals("", link.follow("a|", 1_000, failedId = "f1"))

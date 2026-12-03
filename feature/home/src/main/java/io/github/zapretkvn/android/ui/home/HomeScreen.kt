@@ -148,7 +148,12 @@ data class FailureReportUi(
     /** Что нашла проверка; null — не проверяли. */
     val diagnosis: String?,
     val button: ReportButtonState,
+    /** The cause in plain words (owner order 2026-12-03): the local causes at once, otherwise «сервер не ответил, проверяем» until vpnbot's verdict replaces it. */
+    val notice: String? = null,
 )
+
+/** One line's last result for «Последние попытки». */
+data class LineResultUi(val name: String, val time: String, val side: String, val text: String)
 
 data class HomeUi(
     val vpnState: VpnConnectionState,
@@ -172,6 +177,7 @@ data class HomeUi(
     val slowServerSwitch: Boolean = true,
     /** Проверка пути и отчёт о последнем отказе; null — показывать нечего. */
     val failureReport: FailureReportUi? = null,
+    val recentLines: List<LineResultUi> = emptyList(),
     /** Вход через WARP выключен: карточка ошибки предлагает его включить (владелец 2026-11-26). */
     val warpOffer: Boolean = false,
     /** Подсказка «IPv4 не ответил, у сервера есть IPv6»; null — нечего показать. */
@@ -427,6 +433,9 @@ private fun Hero(ui: HomeUi, callbacks: HomeCallbacks) {
             )
             else -> Unit
         }
+        // Owner order 2026-12-03: the cause is shown while the app reconnects or switches too, not only after it stopped.
+        if (ui.vpnState !is VpnConnectionState.Error) ui.failureReport?.let { FailureReportBlock(it, callbacks.onSendReport) }
+        if (ui.recentLines.any { it.side != "работает" }) RecentLinesBlock(ui.recentLines)
 
         when (ui.secondary) {
             HomeAction.None -> Unit
@@ -1233,6 +1242,20 @@ private fun VpnErrorDetails(
     }
 }
 
+/** «Последние попытки»: each line's last result, the side in one word and the cause (owner order 2026-12-03: «your internet / this server / our side» at a glance). */
+@Composable
+private fun RecentLinesBlock(lines: List<LineResultUi>) {
+    Column(modifier = Modifier.fillMaxWidth().testTag("home-recent-lines"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text("Последние попытки", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        lines.forEach { line ->
+            Column {
+                Text("${line.time}  ${line.name} · ${line.side}", style = MaterialTheme.typography.bodyMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
+                Text(line.text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+}
+
 /**
  * Разбор отказа и отчёт: строка вердикта vpnbot и кнопка «Отправить отчёт», пока отчёт не ушёл.
  */
@@ -1241,6 +1264,11 @@ private fun FailureReportBlock(report: FailureReportUi, onSendReport: () -> Unit
     val note = MaterialTheme.typography.bodySmall
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     when {
+        report.notice != null -> Text(
+            report.notice,
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.testTag("vpn-error-diagnosis"),
+        )
         report.checking -> Text("Проверяем, где закрыт путь до сервера…", style = note, color = muted)
         // Текст вердикта vpnbot как есть (своих текстов вердиктов у приложения нет) или строка ожидания.
         report.diagnosis != null -> Text(

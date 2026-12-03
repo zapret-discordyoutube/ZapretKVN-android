@@ -109,7 +109,25 @@ class HttpSubscriptionFetcher(
             return fetchVia(source, Path.Tunnel, track)
         }
         val direct = directAvailable()
-        log("subscription $tag: загрузка начата, прямой путь=${if (direct) "есть" else "нет"}")
+        val vpnUp = runCatching(vpnActive).getOrDefault(false)
+        log("subscription $tag: загрузка начата, VPN=${if (vpnUp) "есть" else "нет"}, прямой путь=${if (direct) "есть" else "нет"}")
+        // Through the VPN first when it is up, then direct (owner 2026-12-03: «make the subscription loading go THROUGH THE PROXY VPN FIRST
+        // and then directly», «it's better this way, safer»: the provider never sees the request). The tunnel's own rule pins the
+        // subscription hosts of this app to the VPN (RuntimeConfigBuilder.ownFetchRule), so a Russian host does not leave «directly» inside it.
+        if (vpnUp) {
+            try {
+                return fetchVia(source, Path.Tunnel, track).also { log("subscription $tag: ответ получен через VPN за ${elapsed()} с") }
+            } catch (transport: IOException) {
+                log(
+                    "subscription $tag: ответа нет через VPN за ${elapsed()} с: " +
+                        "${FetchMasking.redactHost(transport.message.orEmpty(), host)} [${transport.javaClass.simpleName}]",
+                )
+            } catch (noTunnel: ImportException) {
+                // The VPN network went away between the check and the request: the same as no answer through it.
+                if (noTunnel.message != CLEARTEXT_NEEDS_TUNNEL) throw noTunnel
+                log("subscription $tag: сеть VPN недоступна, иду напрямую")
+            }
+        }
         if (direct) {
             try {
                 return fetchVia(source, Path.Direct, track).also { log("subscription $tag: ответ получен напрямую за ${elapsed()} с") }

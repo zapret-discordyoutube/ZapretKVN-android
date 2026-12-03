@@ -108,6 +108,33 @@ class ReportsV4Test {
     }
 
     @Test
+    fun theNoticeNamesOnlyTheSafeCausesItselfOnTheRecordedCorpus() {
+        val seen = mutableSetOf<String>()
+        corpus.forEach { (message, _) ->
+            val code = RuntimeErrors.classify(message).orEmpty()
+            val n = io.github.zapretkvn.clientreports.FailureNotice.of("GB 4uka V5", io.github.zapretkvn.clientreports.AttemptFacts(coreCode = code), emptyMap(), null)
+            seen += n.code
+            assertTrue(n.text.startsWith("«GB 4uka V5»: "))
+            when {
+                ReportChecks.coreCodeOf(code).startsWith("LOCAL_") -> assertEquals(io.github.zapretkvn.clientreports.FailureNotice.CORE_FAILED, n.code)
+                code == "TARGET_AUTH_REJECTED" -> assertEquals(io.github.zapretkvn.clientreports.FailureNotice.KEY_REFUSED, n.code)
+                else -> {
+                    assertEquals(io.github.zapretkvn.clientreports.FailureNotice.SERVER_SILENT, n.code)
+                    assertTrue("Проверяем на сервере" in n.text)
+                }
+            }
+            if (code.startsWith("TARGET_TLS")) assertEquals("handshake", n.stage)
+        }
+        assertTrue(io.github.zapretkvn.clientreports.FailureNotice.KEY_REFUSED in seen && io.github.zapretkvn.clientreports.FailureNotice.SERVER_SILENT in seen)
+        val lost = io.github.zapretkvn.clientreports.FailureNotice.of("x", io.github.zapretkvn.clientreports.AttemptFacts(networkLost = true), emptyMap(), null)
+        assertEquals(io.github.zapretkvn.clientreports.FailureNotice.NO_INTERNET, lost.code)
+        val verdict = io.github.zapretkvn.clientreports.FailureNotice.of("x", io.github.zapretkvn.clientreports.AttemptFacts(coreCode = "TARGET_TLS_REJECTED"), emptyMap(), "Сервер недоступен из вашей сети.")
+        assertEquals(io.github.zapretkvn.clientreports.FailureNotice.VERDICT, verdict.code)
+        assertEquals("handshake", verdict.stage)
+        assertEquals("у вас", ClientReporter.sideOf(io.github.zapretkvn.clientreports.FailureNotice.NO_INTERNET))
+    }
+
+    @Test
     fun theSecondNetworkIsTheOtherProvider() {
         assertEquals("cp.cloudflare.com" to "/generate_204", NoDataProbe.otherProvider("www.google.com"))
         assertEquals("cp.cloudflare.com" to "/generate_204", NoDataProbe.otherProvider("connectivitycheck.gstatic.com"))
