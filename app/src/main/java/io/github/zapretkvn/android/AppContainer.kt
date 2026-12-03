@@ -288,6 +288,12 @@ class AppContainer(
     /** Which of the service's servers carry IPv6 (`zapret-row-caps`), for «Адреса для приложений» = Авто. */
     internal val rowCaps = io.github.zapretkvn.android.clientreports.RowCapsStore(File(appContext.noBackupFilesDir, "subscriptions/row-caps.json"))
 
+    init {
+        // Reports v4 fields in schema 4: vpnbot's ingest admits them since 6f6fa000fbce (2026-12-03 23:31Z). The library default stays
+        // off so the JVM contract tests keep their schema 3 shape; the app turns them on once, before the reporter exists.
+        io.github.zapretkvn.clientreports.ReportChecks.v4Live = true
+    }
+
     internal val clientReporter = io.github.zapretkvn.android.clientreports.ClientReporter(
         root = File(appContext.noBackupFilesDir, "client-reports"),
         appVersion = BuildConfig.VERSION_NAME,

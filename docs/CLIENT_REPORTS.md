@@ -232,13 +232,13 @@ stay empty (the core logs handshake retries at WARN, there is no counter), so no
 `ReportChecks.warpLive` is false: vpnbot refuses a whole report with an unknown probe, so nothing of this is written or sent
 until its «live» message; then the default turns true in code and a release carries it. Tests: `WarpReportFactsTest`.
 
-## Reports v4: stage, side and line (prepared 2026-12-03, off until vpnbot admits it)
+## Reports v4: stage, side and line (live since 2026-12-03, vpnbot 6f6fa000fbce, schema 4)
 
 Owner order 2026-12-03 (via the vpnbot coordinator): reports must show at what stage a line fails and whether it is
 the server's side or the user's. The fields were agreed with the vpnbot reports chat; the app still sends raw facts
-only and vpnbot alone decides the stage and the side ([Where the decision lives](#where-the-decision-lives)). All of it
-stays out until `ReportChecks.v4Live` is turned on in the release that follows vpnbot's accepting release, because a
-report with an unknown probe or field is refused whole. Same names and rules as Windows `ReportsV4`.
+only and vpnbot alone decides the stage and the side ([Where the decision lives](#where-the-decision-lives)). They go in schema 4 reports; `ReportChecks.v4Live` is turned on by the app at start (Android 0.6.90, Windows 0.9.15)
+once vpnbot's ingest admitted all eight fields (6f6fa000fbce, 2026-12-03 23:31Z); the library default stays off for the JVM
+contract tests. Same names and rules as Windows `ReportsV4`.
 
 - `key_fp`: the first 12 hex of SHA-256(`zapret-key-fp-v1:` + credential) of the line's key (VLESS/VMess `uuid`,
   Trojan/Shadowsocks/Hysteria2 `password`, NaiveProxy `user:pass`), for a server of the service only
