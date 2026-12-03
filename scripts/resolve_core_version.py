@@ -12,7 +12,7 @@ private temporary checkout; a failed check leaves core.properties untouched.
 A new stable tag that breaks the patchset fails closed: the core patches must
 be ported (rebase core-patches onto the new tag) before a stable release.
 
-The coordinated release step (windows/scripts/prepare_core_release.py) imports
+The coordinated release step (next/tools/cores/scripts/prepare_core_release.py) imports
 validate_candidate() and pin_changes() so both platforms follow one upstream
 selection; this CLI is the standalone form of the same check.
 """

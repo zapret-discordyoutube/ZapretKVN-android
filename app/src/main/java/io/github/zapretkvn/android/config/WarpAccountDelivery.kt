@@ -13,7 +13,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
 /**
- * Аккаунт WARP, который сервис отдаёт в заголовке подписки (владелец 2026-11-27, `windows/docs/WARP_ACCOUNT_DELIVERY.md`).
+ * Аккаунт WARP, который сервис отдаёт в заголовке подписки (владелец 2026-11-27, `docs/WARP_ACCOUNT_DELIVERY.md` of the Python app (tag v0.8.146)).
  *
  * Провайдер, который блокирует API регистрации Cloudflare (и заодно наши серверы), оставляет приложение без аккаунта:
  * регистрироваться не через что. Сервис регистрирует аккаунты сам и присылает их в заголовке `zapret-warp-account`: base64 от

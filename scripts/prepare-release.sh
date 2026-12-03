@@ -23,7 +23,9 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
-WINDOWS_ROOT="${ZAPRET_WINDOWS_ROOT:-$PROJECT_ROOT/../windows}"
+# The Windows half of the pair is the new app's repository (core lock, patch series and freeze in next/tools/cores since
+# 2026-12-02; the Python archive windows/ was deleted on 2026-12-03).
+WINDOWS_ROOT="${ZAPRET_WINDOWS_REPO:-$PROJECT_ROOT/../next}"
 
 TAG="${1:-}"
 MODE=prepare
@@ -116,8 +118,8 @@ WINDOWS_VERSION="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]
 if ! repo_clean "$WINDOWS_ROOT"; then
     # Every file prepare_core_release.py may write: an Amnezia move also changes the runtime module
     # (2026-11-16, Amnezia v3.1.20261116: go.mod/go.sum were left uncommitted and publish refused).
-    git -C "$WINDOWS_ROOT" add core-release-freeze.json scripts/core-lock.windows-x64.json \
-        runtime/amnezia/go.mod runtime/amnezia/go.sum
+    git -C "$WINDOWS_ROOT" add tools/cores/core-release-freeze.json tools/cores/scripts/core-lock.windows-x64.json \
+        tools/cores/runtime/amnezia/go.mod tools/cores/runtime/amnezia/go.sum
     git -C "$WINDOWS_ROOT" commit -q -m "Core freeze of the pair: Windows $WINDOWS_VERSION + Android $TAG"
     git -C "$WINDOWS_ROOT" push -q origin main
     echo "Windows freeze committed and pushed"

@@ -74,7 +74,7 @@ server). Junk and I1-I5 are sent by the initiator only, so they work with a plai
 - Windows runs the same document: disorder/split by the same engine in its sing-box front
   (`windows/core-patches/kvn-desync.patch`, route option `kvn_desync`), the decoy by sing-box
   `tls_spoof` over WinDivert (wrong TCP sequence instead of a low TTL, so `fakeTtl` is unused
-  there), OOB not offered. Details: `windows/docs/MASKING.md`.
+  there), OOB not offered. Details: `docs/MASKING.md` of the Python app (tag v0.8.146).
 
 ## Verified core facts (pinned versions)
 

@@ -121,7 +121,7 @@ Android builds Xray from source, so its pin is moved by hand: edit `XRAY_CORE_MO
 (Xray stopped publishing Go-module tags after `v1.260327.0`, so use the commit's pseudo-version from
 `go list -m -json github.com/xtls/xray-core@<commit>`), add a NEW core patch for any source or `go.mod` change (see `0014`), and
 check which Go version the release needs (`go` line of its `go.mod`; the pair shares one toolchain). The freeze
-(`windows/scripts/prepare_core_release.py`) now compares the Android commit with the commit of the Windows-selected Xray tag and
+(`next/tools/cores/scripts/prepare_core_release.py`) now compares the Android commit with the commit of the Windows-selected Xray tag and
 stops when Android lags, so the pin cannot fall behind silently again.
 
 ## Releasing on the frozen core (hold), owner decision 2026-12-02

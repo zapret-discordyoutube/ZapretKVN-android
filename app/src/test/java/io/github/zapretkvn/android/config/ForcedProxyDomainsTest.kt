@@ -57,7 +57,7 @@ class ForcedProxyDomainsTest {
 
     @Test
     fun `the Kotlin list is the shared list that Windows ships too`() {
-        // android/shared/always-proxy-domains.json is the canonical file; windows/data/routing keeps a byte-identical copy
+        // android/shared/always-proxy-domains.json is the canonical file; next/shared keeps a byte-identical copy
         // (scripts/check-shared-routing-list.sh compares them at release time).
         val file = listOf(File("../shared/always-proxy-domains.json"), File("shared/always-proxy-domains.json"))
             .firstOrNull(File::isFile)

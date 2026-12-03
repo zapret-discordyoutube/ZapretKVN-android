@@ -4,8 +4,8 @@ set -euo pipefail
 # The list of domains that always go through the VPN (googlevideo.com and friends) is ONE canonical file kept
 # byte-identical in both repositories:
 #   android/shared/always-proxy-domains.json
-#   windows/data/routing/always-proxy-domains.json
-# Each repository's tests check that its own consumers (the Kotlin list, the Windows templates) match its copy;
+#   next/shared/always-proxy-domains.json   (the Windows app; the Python archive windows/ is gone since 2026-12-03)
+# Each repository's tests check that its own consumers (the Kotlin list; next's AlwaysProxyListTests on the shipped template) match its copy;
 # this script checks that the two copies match each other. Run by scripts/prepare-release.sh before a release.
 #
 # Usage: scripts/check-shared-routing-list.sh [ANDROID_FILE WINDOWS_FILE]   (defaults to the two repository paths)
@@ -13,11 +13,11 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
-WINDOWS_ROOT="${ZAPRET_WINDOWS_ROOT:-$PROJECT_ROOT/../windows}"
+WINDOWS_ROOT="${ZAPRET_WINDOWS_REPO:-$PROJECT_ROOT/../next}"
 
 if [[ $# -eq 0 ]]; then
     ANDROID_FILE="$PROJECT_ROOT/shared/always-proxy-domains.json"
-    WINDOWS_FILE="$WINDOWS_ROOT/data/routing/always-proxy-domains.json"
+    WINDOWS_FILE="$WINDOWS_ROOT/shared/always-proxy-domains.json"
 elif [[ $# -eq 2 ]]; then
     ANDROID_FILE="$1"
     WINDOWS_FILE="$2"

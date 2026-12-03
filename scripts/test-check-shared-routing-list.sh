@@ -28,5 +28,5 @@ rc=0; "$CHECK" one-argument-only >/dev/null 2>&1 || rc=$?
 [[ "$rc" == 2 ]] || fail "wrong argument count must exit 2, got $rc"
 echo "ok: usage error exits 2"
 
-"$CHECK" >/dev/null 2>&1 || [[ ! -d "$SCRIPT_DIR/../../windows" ]] || fail "the two real repository copies must be identical"
+"$CHECK" >/dev/null 2>&1 || [[ ! -d "$SCRIPT_DIR/../../next" ]] || fail "the two real repository copies must be identical"
 echo "test-check-shared-routing-list: all passed"

@@ -294,7 +294,7 @@ class HttpSubscriptionFetcher(
         /** Id серверов каталога сервиса для отчётов о подключениях (`client-reports`, решение владельца 19.11.2026). */
         const val SERVER_IDS_HEADER = io.github.zapretkvn.clientreports.ServerIdHeader.NAME
 
-        /** Аккаунт WARP, который сервис отдаёт подписке (`windows/docs/WARP_ACCOUNT_DELIVERY.md`). */
+        /** Аккаунт WARP, который сервис отдаёт подписке (`docs/WARP_ACCOUNT_DELIVERY.md` of the Python app (tag v0.8.146)). */
         const val WARP_ACCOUNT_HEADER = io.github.zapretkvn.android.config.WarpAccountDelivery.HEADER
 
         /** Другие адреса, порты и имена WARP от сервиса (`WarpEdges`). */

@@ -224,7 +224,7 @@ at once (the report is normally already written; it never writes a second one). 
 ## The WARP entry hop (prepared 2026-11-25, off until vpnbot admits it)
 
 Owner: «make more logs and put them in the database» for «Вход через Cloudflare WARP»; same shape as Windows
-(`windows/docs/CLIENT_REPORTS.md`). `settings.warp_entry` (bool), two probes after `health`: `warp_register` (the app's own
+(`docs/CLIENT_REPORTS.md` of the Python app (tag v0.8.146)). `settings.warp_entry` (bool), two probes after `health`: `warp_register` (the app's own
 account registration, `{r, ms}`; absent when the account file already existed) and `warp_tunnel`, and the details integer
 `warp_retries`. The facts come from `WarpHopFacts.current()` (`config/WarpHopFacts.kt`, written by `SessionStarter`),
 read by `ClientReporter` when the attempt ends. On Android only the registration is measured: `tunnel` and `retries`

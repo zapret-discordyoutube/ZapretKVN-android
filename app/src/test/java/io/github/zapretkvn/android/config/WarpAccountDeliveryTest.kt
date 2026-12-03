@@ -16,7 +16,7 @@ import org.junit.Before
 import org.junit.Test
 
 /**
- * The WARP account delivered in the subscription header (owner 2026-11-27, `windows/docs/WARP_ACCOUNT_DELIVERY.md`).
+ * The WARP account delivered in the subscription header (owner 2026-11-27, `docs/WARP_ACCOUNT_DELIVERY.md` of the Python app (tag v0.8.146)).
  *
  * The payload is a REAL one (`app/src/test/resources/real_warp_delivery_payload.json`; not in `testdata/`: its fixture set is fixed by verify-fixtures.sh): the service's provisioning script registered two
  * devices at the real Cloudflare API, the app code wrote the files from it and the real core accepted both (WireGuard
