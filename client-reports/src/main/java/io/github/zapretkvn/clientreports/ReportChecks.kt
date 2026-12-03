@@ -44,9 +44,25 @@ object ReportChecks {
     @Volatile
     var warpLive = false
 
+    /**
+     * Reports v4 (owner order 2026-12-03 via the vpnbot coordinator: «show at what level the problem is, and whether it is
+     * the server's side or the user's»; agreed with the vpnbot reports chat the same evening): the probes [TUNNEL_C] (a
+     * second network through the tunnel) and [TUNNEL_DNS] (one query through the core's own resolver), and the record fields
+     * of [LineFacts]. Off until vpnbot's ingest admits all six in one release: a report with an unknown probe or field is
+     * refused whole. Same names and flag as Windows `ReportChecks.V4Live`; a test flips it and restores it.
+     */
+    @Volatile
+    var v4Live = false
+    const val TUNNEL_C = "tunnel_c"
+    const val TUNNEL_DNS = "tunnel_dns"
+    /** `core_err`: the agreed closed set; vpnbot refuses any other value. */
+    val CORE_ERRS = setOf("eof", "reset", "timeout", "refused", "tls", "dns", "auth", "closed", "other")
+    val IP_FAMILIES = setOf("v4", "v6")
+
     /** Every probe the contract admits, in its order. */
     val PROBES: List<String>
-        get() = BASE_PROBES + listOfNotNull(HEALTH.takeIf { HEALTH_LIVE }) + (if (warpLive) WARP_PROBES else emptyList())
+        get() = BASE_PROBES + listOfNotNull(HEALTH.takeIf { HEALTH_LIVE }) + (if (warpLive) WARP_PROBES else emptyList()) +
+            (if (v4Live) listOf(TUNNEL_C, TUNNEL_DNS) else emptyList())
 
     private val BASE_PROBES = listOf(
         "control_front", "control_neutral", "dns_system", "dns_doh", "tcp_preflight", "tcp_target", "tcp_443",
@@ -55,8 +71,8 @@ object ReportChecks {
     )
 
     /** Probes that move data: only they may carry bytes. */
-    val FLOW_PROBES = setOf("tunnel_a", "tunnel_b", "direct_a", "direct_b", "flow")
-    val DNS_PROBES = setOf("dns_system", "dns_doh")
+    val FLOW_PROBES = setOf("tunnel_a", "tunnel_b", TUNNEL_C, "direct_a", "direct_b", "flow")
+    val DNS_PROBES = setOf("dns_system", "dns_doh", TUNNEL_DNS)
 
     const val ANSWERED = "answered"
     const val TIMEOUT = "timeout"

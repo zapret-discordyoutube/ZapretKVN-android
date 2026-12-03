@@ -1,0 +1,83 @@
+package io.github.zapretkvn.clientreports
+
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * Reports v4 (owner order 2026-12-03 via the vpnbot coordinator; fields agreed with the vpnbot reports chat): key_fp,
+ * ip_family, prev_report_id, core_err and the probes tunnel_c, tunnel_dns. Same shape as Windows `ReportsV4Tests`; off
+ * until vpnbot's ingest admits them.
+ */
+class LineFactsTest {
+    private val now = 1_800_000_000_000L
+    private val app = AppIdentity("zapret-kvn", "0.6.89", "android")
+    private val installId = "0123456789abcdef0123456789abcdef"
+
+    @After
+    fun restoreTheGate() {
+        ReportChecks.v4Live = false
+    }
+
+    private fun failed(line: LineFacts, reportId: String = ClientReportContract.newReportId()) = AttemptRecord(
+        "srv-1", "vless", ReportOutcome.Failed, "", "", 4_000, now - 5_000, "net.tok-1",
+        reportId = reportId, carrier = "tcp", coreCode = "TARGET_NETWORK_TIMEOUT", line = line,
+    )
+
+    @Test
+    fun theFingerprintIsTheAgreedFormula() {
+        // The vector vpnbot and the Windows app check too.
+        assertEquals("2b490e866ec4", KeyFingerprint.of("test"))
+        assertEquals("", KeyFingerprint.of(""))
+    }
+
+    @Test
+    fun theFieldsGoOutOnlyWhileVpnbotAdmitsThem() {
+        val line = LineFacts("2b490e866ec4", "v6", ClientReportContract.newReportId(), "eof")
+        assertFalse(ClientReportContract.isValid(failed(line)))
+        ReportChecks.v4Live = true
+        val record = failed(line)
+        assertTrue(ClientReportContract.isValid(record))
+        val sent = ((Json.parseToJsonElement(ClientReportJson.batch(installId, app, listOf(record), "direct")) as JsonObject)["reports"] as JsonArray).single() as JsonObject
+        assertEquals("2b490e866ec4", sent["key_fp"]!!.jsonPrimitive.content)
+        assertEquals("v6", sent["ip_family"]!!.jsonPrimitive.content)
+        assertEquals(line.prevReportId, sent["prev_report_id"]!!.jsonPrimitive.content)
+        assertEquals("eof", sent["core_err"]!!.jsonPrimitive.content)
+        assertFalse(ClientReportContract.isValid(failed(line.copy(coreErr = "broken"))))
+        assertFalse(ClientReportContract.isValid(failed(line.copy(ipFamily = "4"))))
+        assertFalse(ClientReportContract.isValid(failed(line.copy(keyFp = "XYZ"))))
+        val self = ClientReportContract.newReportId()
+        assertFalse(ClientReportContract.isValid(failed(line.copy(prevReportId = self), self)))
+        // A queue line written while live survives where the fields are off: the fields go, the report stays.
+        val queued = ClientReportJson.queueLine(record)
+        assertEquals(line, ClientReportJson.parseQueueLine(queued)!!.line)
+        ReportChecks.v4Live = false
+        val back = ClientReportJson.parseQueueLine(queued)
+        assertNotNull(back)
+        assertTrue(back!!.line.isEmpty)
+        assertFalse(ReportChecks.TUNNEL_C in ReportChecks.PROBES)
+        ReportChecks.v4Live = true
+        assertTrue(ReportChecks.TUNNEL_C in ReportChecks.PROBES && ReportChecks.TUNNEL_DNS in ReportChecks.PROBES)
+        assertTrue(ReportChecks.isValid(ReportChecks.TUNNEL_C, ReportCheck("answered", 300, 0)))
+        assertTrue(ReportChecks.isValid(ReportChecks.TUNNEL_DNS, ReportCheck("nxdomain", 40)))
+        assertFalse(ReportChecks.isValid(ReportChecks.TUNNEL_DNS, ReportCheck("answered", 40, 5)))
+    }
+
+    @Test
+    fun theNextLineAfterAFailureNamesItWithinTwoMinutes() {
+        val link = PrevLink()
+        assertEquals("", link.follow("a|", 1_000, failedId = "f1"))
+        assertEquals("", link.follow("a|", 5_000))                        // the same line is no control
+        assertEquals("f1", link.follow("b|", 9_000))                      // another line within the window
+        assertEquals("", link.follow("b|", 1_000 + PrevLink.WINDOW_MILLIS + 1))
+        assertEquals("f1", link.follow("c|", 20_000, failedId = "f2"))    // a failure follows the one before and becomes the latest
+        assertEquals("f2", link.follow("a|", 25_000))
+    }
+}

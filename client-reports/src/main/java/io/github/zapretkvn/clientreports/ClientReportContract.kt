@@ -100,6 +100,10 @@ object ClientReportContract {
         if (record.networkToken.isNotEmpty() && !isNetworkToken(record.networkToken)) return false
         if (record.reportId.isNotEmpty() && !REPORT_ID.matches(record.reportId)) return false
         if (record.via.isNotEmpty() && (record.foreign != null || !RELAY_KEY.matches(record.via))) return false
+        // Reports v4: schema 3 only, and only once vpnbot admits the fields; a link to itself is no link.
+        val line = record.line
+        if (!line.isEmpty && (!ReportChecks.v4Live || record.carrier.isEmpty() || !line.isValid ||
+                (line.prevReportId.isNotEmpty() && line.prevReportId == record.reportId))) return false
         if (record.carrier.isNotEmpty()) {
             // Schema 3: no app verdict, only facts.
             return record.carrier in ReportChecks.CARRIERS && record.failedStep.isEmpty() && record.detail.isEmpty() &&
@@ -281,6 +285,8 @@ data class AttemptRecord(
      * the path check runs; true — the same report_id whole, after the check; null — a report final at once.
      */
     val complete: Boolean? = null,
+    /** Reports v4 facts ([LineFacts]); sent only while [ReportChecks.v4Live]. */
+    val line: LineFacts = LineFacts(),
 ) {
     val schema: Int get() = if (carrier.isNotEmpty()) ClientReportContract.SCHEMA else ClientReportContract.LEGACY_SCHEMA
 }
@@ -351,6 +357,7 @@ object ClientReportJson {
                 if (record.coreCode.isNotEmpty()) put("core_code", record.coreCode)
                 if (record.checks.isNotEmpty()) put("checks", checks(record.checks))
                 record.complete?.let { put("complete", it) }
+                lineJson(record.line).forEach { (key, value) -> put(key, value) }
             } else {
                 if (record.outcome == ReportOutcome.Failed) put("failed_step", record.failedStep)
                 if (record.detail.isNotEmpty()) put("detail", record.detail)
@@ -402,6 +409,14 @@ object ClientReportJson {
     fun isoUtc(epochMillis: Long): String = Instant.ofEpochMilli(epochMillis).truncatedTo(ChronoUnit.SECONDS).toString()
 
     /** Строка очереди на диске (свой короткий формат, не тело запроса). */
+    /** The reports v4 fields by their contract names; only known values. */
+    fun lineJson(line: LineFacts): JsonObject = buildJsonObject {
+        if (line.keyFp.isNotEmpty()) put("key_fp", line.keyFp)
+        if (line.ipFamily.isNotEmpty()) put("ip_family", line.ipFamily)
+        if (line.prevReportId.isNotEmpty()) put("prev_report_id", line.prevReportId)
+        if (line.coreErr.isNotEmpty()) put("core_err", line.coreErr)
+    }
+
     fun queueLine(record: AttemptRecord): String = buildJsonObject {
         put("v", QUEUE_VERSION)
         put("s", record.serverId)
@@ -423,6 +438,11 @@ object ClientReportJson {
             if (record.coreCode.isNotEmpty()) put("k", record.coreCode)
             if (record.checks.isNotEmpty()) put("q", buildJsonObject { record.checks.forEach { (probe, check) -> put(probe, ReportChecks.json(check)) } })
             record.complete?.let { put("z", it) }
+            if (!record.line.isEmpty) {
+                put("l", buildJsonObject {
+                    put("kf", record.line.keyFp); put("if", record.line.ipFamily); put("pr", record.line.prevReportId); put("ce", record.line.coreErr)
+                })
+            }
         }
     }.toString()
 
@@ -455,7 +475,14 @@ object ClientReportJson {
                 (value as? JsonObject)?.let(ReportChecks::parse) ?: return null
             }.orEmpty(),
             complete = (json["z"] as? JsonPrimitive)?.takeIf { !it.isString }?.content?.toBooleanStrictOrNull(),
-        ).takeIf(ClientReportContract::isValid)
+            line = (json["l"] as? JsonObject)?.let { l ->
+                fun field(key: String) = (l[key] as? JsonPrimitive)?.takeIf { it.isString }?.content.orEmpty()
+                LineFacts(field("kf"), field("if"), field("pr"), field("ce"))
+            } ?: LineFacts(),
+        ).let { record ->
+            // A line written while the v4 fields were live, read where they are off: the fields go, the report stays.
+            if (!ClientReportContract.isValid(record) && !record.line.isEmpty) record.copy(line = LineFacts()) else record
+        }.takeIf(ClientReportContract::isValid)
     }.getOrNull()
 
     private fun parseDetails(x: JsonObject): AttemptDetails {

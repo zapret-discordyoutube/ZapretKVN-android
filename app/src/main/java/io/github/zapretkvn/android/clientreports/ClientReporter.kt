@@ -88,7 +88,27 @@ internal class ClientReporter(
     private val now: () -> Long = System::currentTimeMillis,
     /** false — прогон тестов ([ClientReportSwitch]): ничего не пишется и не отправляется; экран и проверка пути работают. */
     private val enabled: Boolean = ClientReportSwitch.enabled(),
+    /** Reports v4 `core_err`: the core's error lines of session [generation] about outbound [tag] (the runtime error journal). */
+    private val coreErrors: (generation: Long, tag: String) -> List<String> = { _, _ -> emptyList() },
 ) {
+    /** The last failed attempt: the next attempt on another line within [PREV_LINK_MILLIS] names it (`prev_report_id`). */
+    private val prevLink = io.github.zapretkvn.clientreports.PrevLink(PREV_LINK_MILLIS)
+
+    private fun lineKey(ref: ServerRef?, target: ProbeTarget?, tag: String): String =
+        ref?.let { "${it.serverId}|${it.via}" } ?: "foreign|${target?.host ?: tag}"
+
+    /** The failed attempt this one follows, if it was on another line less than [PREV_LINK_MILLIS] before; a failure becomes the one the next follows. */
+    private fun prevFor(line: String, attemptedAt: Long, failedId: String? = null): String = prevLink.follow(line, attemptedAt, failedId)
+
+    /** The v4 facts of a record (empty while vpnbot does not admit them). */
+    private fun lineOf(target: ProbeTarget?, keyFp: String, prev: String, coreErr: String): io.github.zapretkvn.clientreports.LineFacts {
+        if (!ReportChecks.v4Live) return io.github.zapretkvn.clientreports.LineFacts()
+        val used = target?.host?.let { host ->
+            host.takeIf(ClientReportContract::isIpLiteral) ?: synchronized(addresses) { addresses[host.lowercase()] }
+        }
+        return io.github.zapretkvn.clientreports.LineFacts(keyFp, io.github.zapretkvn.clientreports.IpFamilyOf.address(used), prev, coreErr)
+    }
+
     init {
         if (!enabled) log("client-report: выключены (debug-сборка или ${ClientReportSwitch.PROPERTY}=off), ничего не пишется и не отправляется")
     }
@@ -195,6 +215,8 @@ internal class ClientReporter(
         stillServing: (() -> Boolean)? = null,
         /** Факты входа через WARP на момент конца подключения (читаются здесь, до фонового запуска). */
         warp: WarpHopFacts = WarpHopFacts.current(),
+        /** Reports v4: the fingerprint of the line's key ([io.github.zapretkvn.clientreports.KeyFingerprint]), only for a server of the service. */
+        keyFp: String = "",
     ) {
         if (!facts.succeeded && !facts.cancelled) synchronized(attemptedGenerations) { attemptedGenerations[generation] = true }
         scope.launch {
@@ -207,14 +229,16 @@ internal class ClientReporter(
                     if (facts.succeeded) found.putAll(warpChecks(warp))
                     if (facts.succeeded) clearFailure()
                     if (ref != null) {
+                        val prev = if (facts.succeeded) prevFor(lineKey(ref, target, tag), attemptedAtMillis) else ""
                         record(
                             ref, null, AttemptOutcome.of(facts), elapsedMs, attemptedAtMillis, details(target, null, warp),
                             carrier = carrierOf(target, outboundType), coreCode = "", checks = found,
+                            line = lineOf(target, keyFp, prev, ""),
                         )
                     }
                     return@runCatching
                 }
-                onFailure(PendingFailure(generation, tag, ref, facts, elapsedMs, attemptedAtMillis, target, outboundType, stillServing, preflightOf(generation, tag), warp = warp))
+                onFailure(PendingFailure(generation, tag, ref, facts, elapsedMs, attemptedAtMillis, target, outboundType, stillServing, preflightOf(generation, tag), warp = warp, keyFp = if (ref != null) keyFp else ""))
             }.onFailure { log("client-report: запись не удалась: ${it.javaClass.simpleName}") }
         }
     }
@@ -223,7 +247,7 @@ internal class ClientReporter(
      * Отказ запуска до проверки сервера (адрес, ядро, настройки) или без неё: факты — код ошибки.
      * Если проверка этой попытки уже записала отказ, ничего не делается.
      */
-    fun onStartFailure(generation: Long, tag: String, outboundType: String?, code: String, networkLost: Boolean, target: ProbeTarget?) {
+    fun onStartFailure(generation: Long, tag: String, outboundType: String?, code: String, networkLost: Boolean, target: ProbeTarget?, keyFp: String = "") {
         if (synchronized(attemptedGenerations) { attemptedGenerations.containsKey(generation) }) return
         val startedAt = now()
         scope.launch {
@@ -233,12 +257,14 @@ internal class ClientReporter(
                     networkLost = networkLost,
                     udpTransport = target?.udp == true,
                 )
-                onFailure(PendingFailure(generation, tag, serverIds.lookup(tag, outboundType), facts, 0, startedAt, target, outboundType, null, preflightOf(generation, tag)))
+                val ref = serverIds.lookup(tag, outboundType)
+                onFailure(PendingFailure(generation, tag, ref, facts, 0, startedAt, target, outboundType, null, preflightOf(generation, tag), keyFp = if (ref != null) keyFp else ""))
             }.onFailure { log("client-report: отказ запуска не записан: ${it.javaClass.simpleName}") }
         }
     }
 
     private suspend fun onFailure(pending: PendingFailure) {
+        pending.prevReportId = prevFor(lineKey(pending.ref, pending.target, pending.tag), pending.attemptedAt, pending.reportId)
         failureLock.lock()
         try {
             failure = pending
@@ -298,7 +324,12 @@ internal class ClientReporter(
         return record(
             ref, foreign, ReportOutcome.Failed, pending.elapsedMs, pending.attemptedAt, details(pending.target, pending.probedAddress, pending.warp),
             carrier = carrierOf(pending.target, pending.outboundType), coreCode = AttemptOutcome.coreCode(pending.facts),
-            checks = pending.checks, complete = complete, reportId = reportId, flushNow = flushNow,
+            checks = pending.checks, complete = complete, reportId = reportId.ifEmpty { pending.reportId }, flushNow = flushNow,
+            line = lineOf(
+                pending.target, pending.keyFp, pending.prevReportId,
+                // the core's error class: its error lines of this session about this line (the no-data check's own flow included)
+                if (ReportChecks.v4Live) CoreErrClass.of(runCatching { coreErrors(pending.generation, pending.tag) }.getOrDefault(emptyList())) else "",
+            ),
         )
     }
 
@@ -441,6 +472,7 @@ internal class ClientReporter(
         complete: Boolean? = null,
         reportId: String = "",
         flushNow: Boolean = true,
+        line: io.github.zapretkvn.clientreports.LineFacts = io.github.zapretkvn.clientreports.LineFacts(),
     ): AttemptRecord? {
         if (ref == null && foreign == null || !enabled) return null
         val key = networkKey()
@@ -462,6 +494,7 @@ internal class ClientReporter(
             coreCode = ReportChecks.coreCodeOf(coreCode),
             checks = ReportChecks.ordered(checks),
             complete = complete,
+            line = if (line.isEmpty) io.github.zapretkvn.clientreports.LineFacts() else line,
         )
         queue.add(record)
         val part = when (complete) { false -> ", первая копия"; true -> ", дополнение"; null -> "" }
@@ -779,6 +812,8 @@ internal class ClientReporter(
          * одного. vpnbot складывает отчёты всех установок, поэтому редкая проверка теряет мало.
          */
         const val PATH_CHECK_PER_SERVER_MILLIS = 24L * 60 * 60 * 1000
+        /** An attempt on another line this soon after a failure names it (`prev_report_id`, reports v4): the next line is the control line of the failed one. Same as Windows `ClientReporter.PrevLinkMs`. */
+        const val PREV_LINK_MILLIS = io.github.zapretkvn.clientreports.PrevLink.WINDOW_MILLIS
         const val PATH_CHECK_PER_INSTALL_MILLIS = 10L * 60 * 1000
 
         /** Поток меряется внутри туннеля (на проводе ничего нового), но не на каждом подключении. */
@@ -819,7 +854,12 @@ private class PendingFailure(
     val preflight: ReportCheck? = null,
     /** Факты входа через WARP на конец подключения. */
     val warp: WarpHopFacts? = null,
+    /** Reports v4: the fingerprint of the line's key (only for a server of the service). */
+    val keyFp: String = "",
 ) {
+    /** Made once, so the failure is named by the next line (`prev_report_id`) before its record is written. */
+    val reportId: String = ClientReportContract.newReportId()
+    @Volatile var prevReportId: String = ""
     @Volatile var checking = false
     @Volatile var checked = false
     val checks: MutableMap<String, ReportCheck> = java.util.concurrent.ConcurrentHashMap()

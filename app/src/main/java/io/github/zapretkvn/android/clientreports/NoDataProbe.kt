@@ -39,12 +39,19 @@ internal class NoDataProbe(
             (runCatching { trusted.resolve(network, name) }.getOrNull() as? TrustedDnsOutcome.Addresses)
                 ?.value?.firstOrNull { it is Inet4Address }
         }
-        val plan = mutableListOf<Pair<String, (Progress) -> Unit>>("tunnel_b" to { https(tunnel, null, name, path, it) })
-        if (address != null) plan += "tunnel_a" to { https(tunnel, address, name, path, it) }
+        fun fetch(network: Network, at: InetAddress?, host: String, where: String): (Progress) -> String = { https(network, at, host, where, it); ReportChecks.ANSWERED }
+        val plan = mutableListOf<Pair<String, (Progress) -> String>>("tunnel_b" to fetch(tunnel, null, name, path))
+        if (address != null) plan += "tunnel_a" to fetch(tunnel, address, name, path)
+        if (ReportChecks.v4Live) {
+            // Reports v4: the same check on ANOTHER provider's network, and one query through the core's own resolver.
+            val (other, otherPath) = otherProvider(name)
+            plan += ReportChecks.TUNNEL_C to fetch(tunnel, null, other, otherPath)
+            plan += ReportChecks.TUNNEL_DNS to { _ -> tunnelDns(tunnel) }
+        }
         plan.shuffle(random)
         if (direct != null) {
-            val straight = mutableListOf<Pair<String, (Progress) -> Unit>>("direct_b" to { https(direct, null, name, path, it) })
-            if (address != null) straight += "direct_a" to { https(direct, address, name, path, it) }
+            val straight = mutableListOf<Pair<String, (Progress) -> String>>("direct_b" to fetch(direct, null, name, path))
+            if (address != null) straight += "direct_a" to fetch(direct, address, name, path)
             straight.shuffle(random)
             plan += straight
         }
@@ -54,7 +61,6 @@ internal class NoDataProbe(
             val progress = Progress()
             val result = try {
                 work(progress)
-                ReportChecks.ANSWERED
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: IOException) {
@@ -67,6 +73,22 @@ internal class NoDataProbe(
             found[probe] = ReportCheck(result, ReportChecks.clampMillis(SystemClock.elapsedRealtime() - started))
         }
         found
+    }
+
+    /**
+     * `tunnel_dns`: a fresh name (a random label under a large real domain, so no cache answers) through the VPN
+     * network, whose DNS is the core's own resolver. An address is `answered`; a quick «no such host» is the resolver's
+     * own `nxdomain` (the path works); a failure after [LOOKUP_SILENT_MILLIS] is `timeout`.
+     */
+    private fun tunnelDns(tunnel: Network): String {
+        val started = SystemClock.elapsedRealtime()
+        val label = "kvn" + (1..10).map { "0123456789abcdef"[random.nextInt(16)] }.joinToString("")
+        return try {
+            tunnel.getAllByName("$label.${DNS_PROBE_DOMAINS.random(random)}")
+            ReportChecks.ANSWERED
+        } catch (_: java.net.UnknownHostException) {
+            if (SystemClock.elapsedRealtime() - started >= LOOKUP_SILENT_MILLIS) ReportChecks.TIMEOUT else ReportChecks.NXDOMAIN
+        }
     }
 
     /** How far one probe got: the name lookup, the TCP connect, or the exchange over an open connection. */
@@ -104,6 +126,16 @@ internal class NoDataProbe(
 
     companion object {
         const val TIMEOUT_MILLIS = 8_000
+
+        /** Large real domains for `tunnel_dns` (the same as Windows `ConnectionSession.DnsProbeDomains`). */
+        val DNS_PROBE_DOMAINS = listOf("wikipedia.org", "github.com", "mozilla.org", "python.org", "debian.org", "kernel.org")
+
+        /**
+         * `tunnel_c` (reports v4): the other provider than the one picked for tunnel_a/b, so «the exit has no internet»
+         * is told from «one site is blocked» (agreed with vpnbot 2026-12-03). Same as Windows `NoDataProbe.OtherProvider`.
+         */
+        fun otherProvider(picked: String): Pair<String, String> =
+            if (picked.endsWith("cloudflare.com")) "www.gstatic.com" to "/generate_204" else "cp.cloudflare.com" to "/generate_204"
 
         /** A failed name lookup that took this long got no answer (Android reports a resolver timeout as EAI_NODATA too). */
         const val LOOKUP_SILENT_MILLIS = 5_000L

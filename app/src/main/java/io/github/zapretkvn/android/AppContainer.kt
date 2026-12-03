@@ -317,6 +317,13 @@ class AppContainer(
         ),
         // Schema 2: то, что одинаково для всех попыток сейчас (тип сети, настройки, версии).
         context = { reportContext(appContext, uiSettingsStore.settings.first(), maskingSettingsStore.settings.first().enabled) },
+        // Reports v4 core_err: the core's error lines of that session about that line (or about no line), oldest first.
+        coreErrors = { generation, tag ->
+            vpnController.runtimeErrors.forGeneration(generation)
+                .filter { it.failure.targetId == tag || it.failure.targetId.isEmpty() }
+                .sortedBy { it.lastSeenEpochMillis }
+                .map { it.failure.message }
+        },
     ).also { reporter ->
         // A crash, native crash or ANR of an earlier run goes once as an app error (vpnbot «app_error live» 2026-11-20).
         runCatching {

@@ -694,6 +694,7 @@ internal class VpnRuntime(
                 code = baseFailure.code,
                 networkLost = networkLost,
                 target = stored?.json?.let { json -> runCatching { ProbeTargets.of(ParsedConfig.parse(json), reported.first) }.getOrNull() },
+                keyFp = stored?.json?.let { json -> runCatching { io.github.zapretkvn.android.clientreports.KeyCredential.fingerprint(ParsedConfig.parse(json), reported.first) }.getOrNull() }.orEmpty(),
             )
         } else if (!baseFailure.code.startsWith("NET-")) {
             // No server was chosen, or the code is the app's own: not a server report but an app error (vpnbot «app_error live» 2026-11-20).

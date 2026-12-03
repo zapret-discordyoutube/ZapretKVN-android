@@ -232,6 +232,37 @@ stay empty (the core logs handshake retries at WARN, there is no counter), so no
 `ReportChecks.warpLive` is false: vpnbot refuses a whole report with an unknown probe, so nothing of this is written or sent
 until its «live» message; then the default turns true in code and a release carries it. Tests: `WarpReportFactsTest`.
 
+## Reports v4: stage, side and line (prepared 2026-12-03, off until vpnbot admits it)
+
+Owner order 2026-12-03 (via the vpnbot coordinator): reports must show at what stage a line fails and whether it is
+the server's side or the user's. The fields were agreed with the vpnbot reports chat; the app still sends raw facts
+only and vpnbot alone decides the stage and the side ([Where the decision lives](#where-the-decision-lives)). All of it
+stays out until `ReportChecks.v4Live` is turned on in the release that follows vpnbot's accepting release, because a
+report with an unknown probe or field is refused whole. Same names and rules as Windows `ReportsV4`.
+
+- `key_fp`: the first 12 hex of SHA-256(`zapret-key-fp-v1:` + credential) of the line's key (VLESS/VMess `uuid`,
+  Trojan/Shadowsocks/Hysteria2 `password`, NaiveProxy `user:pass`), for a server of the service only
+  (`KeyCredential`). vpnbot computes the same from its key store and can tell whether this key is on that exit; the
+  key itself never leaves the device.
+- `ip_family`: `v4`/`v6` of the address the start used (the address the reporter was told by `noteAddress`).
+- `prev_report_id`: an attempt on another line less than 2 minutes after a failure names that failure (`PrevLink`).
+  The failover's (or the person's) next line is the control line: no extra control probe, the probe rules of
+  2026-11-19 stand.
+- `core_err`: the core's error class for the failed flow (`eof`, `reset`, `timeout`, `refused`, `tls`, `dns`,
+  `auth`, `closed`, `other`), from the session's runtime error journal about that line, mapped from the shared runtime
+  catalogue; EOF and a reset, one catalogue code, are told apart by the line's words (`CoreErrClass`).
+- `tunnel_c` (no-data case only): the same HTTPS check through the tunnel on the OTHER provider's network than the one
+  picked for `tunnel_a`/`tunnel_b` (Google picked → `cp.cloudflare.com`, Cloudflare picked → `www.gstatic.com`), so
+  «the exit has no internet» is told from «one site is blocked».
+- `tunnel_dns` (no-data case only): a fresh random name under a large real domain through the VPN network, whose DNS
+  is the core's own resolver: an address is `answered`, a quick «no such host» `nxdomain` (the path works), silence
+  for 5 s `timeout`.
+
+Proof: `LineFactsTest` (formula vector shared with Windows and vpnbot, contract shape, the link window),
+`ReportsV4Test` (core_err on the recorded runtime corpus `real_runtime_errors_corpus.json`, the same file Windows
+proves its catalogue on; key_fp on the real test subscription and the NaiveProxy test key). Not proven until vpnbot is
+live: that the ingest accepts the fields.
+
 ## Seeing it act
 
 The runtime log (layer `app`) has a `client-report:` line per queued report and per sent batch
