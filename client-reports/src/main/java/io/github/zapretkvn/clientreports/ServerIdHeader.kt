@@ -91,6 +91,8 @@ object ServerIdHeader {
         // Подписка продукта VLESS несёт и строки Trojan/Shadowsocks/VMess: их продукт тоже vless.
         "vless", "trojan", "shadowsocks", "vmess" -> setOf("vless")
         "hysteria2" -> setOf("hysteria2")
+        // Подписка NaiveProxy (vpnbot /naive/v1/…) несёт в заголовке product "naive": без него отчёты о своих серверах Naive не доходили (2026-12-03).
+        "naive" -> setOf("naive")
         "wireguard", "awg", "amneziawg" -> setOf("wireguard", "awg")
         else -> emptySet()
     }

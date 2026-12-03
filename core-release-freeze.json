@@ -2,9 +2,9 @@
   "schema": 1,
   "releases": {
     "windows": "0.9.5",
-    "android": "v0.6.85"
+    "android": "v0.6.86"
   },
-  "checked_at_utc": "2026-12-02T20:34:37.446344+00:00",
+  "checked_at_utc": "2026-12-03T11:10:23.939006+00:00",
   "amnezia": {
     "id": "amnezia",
     "repository": "amnezia-vpn/amneziawg-go",
@@ -47,5 +47,10 @@
       "core-patches/series.sha256": "8ad2fb67367a9ffcbbad0abbe34a1e5030632dc1457d124e02159b0e39b8bc8d",
       "core-patches/0005-official-amnezia-wg-unified.patch": "ad14bc39fdccb8a2719c6bbc87fcf95218847148755e138bb14b2940d25c8cbb"
     }
+  },
+  "hold": {
+    "carried_from_android": "v0.6.85",
+    "owner_decision": "2026-12-02",
+    "reason": "upstream core moved on and the patch series is not ported yet; the verified core pair is carried over"
   }
 }

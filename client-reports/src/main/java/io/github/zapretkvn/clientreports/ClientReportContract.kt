@@ -33,7 +33,7 @@ object ClientReportContract {
     const val MAX_AGE_MS = 7L * 24 * 60 * 60 * 1000
 
     /** Продукты каталога vpnbot (`protocol_ports/<product>/catalogue.py`). */
-    val PRODUCTS = setOf("awg", "hysteria2", "mtproto", "vless", "wireguard")
+    val PRODUCTS = setOf("awg", "hysteria2", "mtproto", "naive", "vless", "wireguard")
 
     /** Лестница шагов клиента (`vpnbot_contracts.observer_probe.TARGET_STEPS`). */
     val STEPS = listOf("resolve", "connect", "handshake", "auth", "tunnel", "request")

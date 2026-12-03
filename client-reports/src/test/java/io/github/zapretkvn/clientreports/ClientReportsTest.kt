@@ -253,6 +253,7 @@ class ClientReportsTest {
         assertEquals(setOf("vless"), ServerIdHeader.productsForOutboundType("vless"))
         assertEquals(setOf("hysteria2"), ServerIdHeader.productsForOutboundType("hysteria2"))
         assertEquals(setOf("vless"), ServerIdHeader.productsForOutboundType("trojan"))
+        assertEquals(setOf("naive"), ServerIdHeader.productsForOutboundType("naive"))
         assertTrue(ServerIdHeader.productsForOutboundType("selector").isEmpty())
     }
 
