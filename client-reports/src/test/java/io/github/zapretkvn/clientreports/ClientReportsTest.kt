@@ -249,6 +249,25 @@ class ClientReportsTest {
     }
 
     @Test
+    fun aProductTheAppHasNeverSeenGoesIntoTheReportAsTheHeaderNamesIt() {
+        // The app keeps no product list (vpnbot coordinator 2026-12-03): the header's word is carried as given, vpnbot checks it at ingest.
+        val map = ServerIdHeader.parse(
+            compressed("""{"Hipnl Naive": {"server_id": "hipnl", "product": "naive"}, "Hipnl AWG": {"server_id": "hipnl", "product": "awg3"}, "Later": {"server_id": "x1", "product": "newproto"}}"""),
+        )
+        assertEquals(
+            mapOf("Hipnl Naive" to ServerRef("hipnl", "naive"), "Hipnl AWG" to ServerRef("hipnl", "awg3"), "Later" to ServerRef("x1", "newproto")),
+            map,
+        )
+        val record = AttemptRecord("x1", "newproto", ReportOutcome.Failed, "handshake", "udp_no_answer", 4_200, now - 1_000, "")
+        assertTrue(ClientReportContract.isValid(record))
+        val sent = reports(ClientReportJson.batch(installId, app, listOf(record), "direct")).single()
+        assertEquals("newproto", sent["product"]!!.jsonPrimitive.content)
+        assertEquals("x1", sent["server_id"]!!.jsonPrimitive.content)
+        // Only the shape is checked: a word that is not a product word is still dropped.
+        assertFalse(ClientReportContract.isValid(record.copy(product = "New Proto")))
+    }
+
+    @Test
     fun outboundTypeLimitsTheProduct() {
         assertEquals(setOf("vless"), ServerIdHeader.productsForOutboundType("vless"))
         assertEquals(setOf("hysteria2"), ServerIdHeader.productsForOutboundType("hysteria2"))

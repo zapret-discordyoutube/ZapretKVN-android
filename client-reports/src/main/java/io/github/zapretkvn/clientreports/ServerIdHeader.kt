@@ -47,7 +47,7 @@ object ServerIdHeader {
      */
     private fun entryRef(fields: JsonObject): ServerRef? {
         val product = fields.text("product") ?: return null
-        if (product !in ClientReportContract.PRODUCTS) return null
+        if (!ClientReportContract.isProduct(product)) return null   // any product word: vpnbot checks it at ingest
         if ("server_id" in fields) {
             if ("relay_of" in fields || "via" in fields) return null
             val serverId = fields.text("server_id") ?: return null
@@ -84,16 +84,19 @@ object ServerIdHeader {
     const val MAX_INFLATED_BYTES = 512 * 1024
 
     /**
-     * Продукт каталога, который может обслуживать outbound этого типа. Запись заголовка берётся,
-     * только если её продукт совпадает: одно имя в подписках VLESS и Hysteria 2 — разные серверы.
+     * Продукт каталога, который может обслуживать outbound этого типа. Used only to choose between header entries when one
+     * name exists in two subscriptions (VLESS and Hysteria 2 are different servers); a single entry is taken whatever its
+     * product, so a product this map does not know still reports.
      */
     fun productsForOutboundType(type: String?): Set<String> = when (type?.lowercase()) {
         // Подписка продукта VLESS несёт и строки Trojan/Shadowsocks/VMess: их продукт тоже vless.
         "vless", "trojan", "shadowsocks", "vmess" -> setOf("vless")
         "hysteria2" -> setOf("hysteria2")
-        // Подписка NaiveProxy (vpnbot /naive/v1/…) несёт в заголовке product "naive": без него отчёты о своих серверах Naive не доходили (2026-12-03).
         "naive" -> setOf("naive")
         "wireguard", "awg", "amneziawg" -> setOf("wireguard", "awg")
         else -> emptySet()
     }
+
+    /** The products [productsForOutboundType] can name; any other product word is passed through unchecked. */
+    val MAPPED_PRODUCTS = setOf("vless", "hysteria2", "naive", "wireguard", "awg")
 }

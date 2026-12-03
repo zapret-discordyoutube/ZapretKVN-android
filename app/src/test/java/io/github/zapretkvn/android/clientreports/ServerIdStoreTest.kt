@@ -56,6 +56,23 @@ class ServerIdStoreTest {
     }
 
     @Test
+    fun naiveAndProductsTheAppDoesNotKnowAreNamedFromTheHeader() {
+        val store = ServerIdStore(file)
+        store.update(
+            "https://sub.example/naive/v1/token",
+            serviceReply = true,
+            headerValue = header("""{"Velnor Naive": {"server_id": "hipnl", "product": "naive"}, "Velnor AWG": {"server_id": "hipnl", "product": "awg3"}}"""),
+        )
+        val reloaded = ServerIdStore(file)
+        assertEquals(ServerRef("hipnl", "naive"), reloaded.lookup("Velnor Naive", "naive"))
+        // naive is a product the type map knows: it must fit the outbound type.
+        assertNull(reloaded.lookup("Velnor Naive", "vless"))
+        // awg3 is not in the type map: the header's word is taken as given, whatever the outbound type.
+        assertEquals(ServerRef("hipnl", "awg3"), reloaded.lookup("Velnor AWG", "awg"))
+        assertNull(reloaded.lookup("Velnor AWG", "selector"))
+    }
+
+    @Test
     fun replyWithoutHeaderOrFromAnotherProviderForgetsTheMap() {
         val store = ServerIdStore(file)
         val url = "https://sub.example/vless/token"

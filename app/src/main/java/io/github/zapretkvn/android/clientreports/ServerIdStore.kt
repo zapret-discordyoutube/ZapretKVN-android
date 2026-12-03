@@ -40,15 +40,24 @@ internal class ServerIdStore(private val file: File, private val legacy: File? =
 
     /** Сервер каталога для выбранного тега и типа outbound; null — не сервер сервиса или неоднозначно. */
     fun lookup(tag: String, outboundType: String?): ServerRef? {
-        val products = ServerIdHeader.productsForOutboundType(outboundType)
-        if (products.isEmpty()) return null
+        if (outboundType?.lowercase() in NOT_SERVERS) return null
         val maps = load().values
-        val exact = maps.mapNotNull { it[tag] }.filter { it.product in products }.toSet()
-        if (exact.isNotEmpty()) return exact.singleOrNull()
+        val exact = pick(maps.mapNotNull { it[tag] }.toSet(), outboundType)
+        if (exact != null || maps.any { tag in it }) return exact
         // Повтор имени в подписке получил тег «имя · 2» (ManagedProfileFactory.stableTags); заголовок
         // называет такое имя один раз, и все его строки ведут на один сервер (vpnbot, 19.11.2026).
         val base = DUPLICATE_SUFFIX.find(tag)?.let { tag.substring(0, it.range.first) } ?: return null
-        return maps.mapNotNull { it[base] }.filter { it.product in products }.toSet().singleOrNull()
+        return pick(maps.mapNotNull { it[base] }.toSet(), outboundType)
+    }
+
+    /**
+     * The header's entry for this name. An entry of a product the type map knows must fit the outbound type (one name in the
+     * VLESS and the Hysteria 2 subscription is two servers); an entry of a product the app has never seen is taken as the
+     * header names it (the app keeps no product list, vpnbot checks the word at ingest: a new product reports with no release).
+     */
+    private fun pick(found: Set<ServerRef>, outboundType: String?): ServerRef? {
+        val fits = ServerIdHeader.productsForOutboundType(outboundType)
+        return found.filter { it.product !in ServerIdHeader.MAPPED_PRODUCTS || it.product in fits }.singleOrNull()
     }
 
     fun mappedServers(): Int = load().values.sumOf { it.size }
@@ -109,6 +118,8 @@ internal class ServerIdStore(private val file: File, private val legacy: File? =
 
     private companion object {
         val DUPLICATE_SUFFIX = Regex(" · \\d+$")
+        /** Outbounds that are never a server of a subscription line. */
+        val NOT_SERVERS = setOf("selector", "urltest", "direct", "block", "dns")
     }
 
     private fun urlHash(url: String): String =

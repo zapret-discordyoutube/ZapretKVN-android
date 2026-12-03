@@ -32,8 +32,13 @@ object ClientReportContract {
     const val MAX_ELAPSED_MS = 600_000L
     const val MAX_AGE_MS = 7L * 24 * 60 * 60 * 1000
 
-    /** Продукты каталога vpnbot (`protocol_ports/<product>/catalogue.py`). */
-    val PRODUCTS = setOf("awg", "hysteria2", "mtproto", "naive", "vless", "wireguard")
+    /**
+     * A catalogue product word as the zapret-server-ids header names it. The app keeps no list of products (vpnbot coordinator
+     * 2026-12-03, owner rules «one protocol list» and «a new protocol added quickly»): the header's word goes into the report as
+     * given and vpnbot checks it against its catalogue at ingest. A fixed list here dropped every NaiveProxy entry for weeks.
+     */
+    private val PRODUCT = Regex("^[a-z0-9]{1,16}$")
+    fun isProduct(value: String): Boolean = PRODUCT.matches(value)
 
     /** Лестница шагов клиента (`vpnbot_contracts.observer_probe.TARGET_STEPS`). */
     val STEPS = listOf("resolve", "connect", "handshake", "auth", "tunnel", "request")
@@ -86,7 +91,7 @@ object ClientReportContract {
     fun isValid(record: AttemptRecord): Boolean {
         // Ровно одно из двух: сервер каталога или чужой сервер.
         val foreign = record.foreign
-        val ours = isServerId(record.serverId) && record.product in PRODUCTS
+        val ours = isServerId(record.serverId) && isProduct(record.product)
         if (foreign == null && !ours) return false
         if (foreign != null && (record.serverId.isNotEmpty() || record.product.isNotEmpty() || !isValid(foreign))) return false
         if (record.details != record.details.cleaned()) return false
