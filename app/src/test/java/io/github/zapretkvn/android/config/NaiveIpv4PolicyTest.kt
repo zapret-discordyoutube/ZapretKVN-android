@@ -89,4 +89,27 @@ class NaiveIpv4PolicyTest {
         assertTrue("on: a rule says ipv4_only", "ipv4_only" in dnsStrategies(true))
         assertFalse("off: no rule says ipv4_only", "ipv4_only" in dnsStrategies(false))
     }
+
+    @Test
+    fun `a naive line refuses public IPv6 in the core ahead of the user's rules and only when asked`() {
+        fun routeRules(reject: Boolean): List<JsonObject> {
+            val result = RuntimeConfigBuilder.build(
+                ParsedConfig.parse(stored),
+                options = RuntimeConfigOptions(
+                    naiveExecutablePath = "/data/app/lib/arm64/libnaive.so",
+                    dnsMode = DnsMode.Secure,
+                    naiveIpv6Reject = reject,
+                ),
+            )
+            val ready = result as? RuntimeConfigResult.Ready ?: error("expected a runtime config, got $result")
+            return ((ParsedConfig.parse(ready.json).root!!["route"] as JsonObject)["rules"] as JsonArray).map { it as JsonObject }
+        }
+        val rule = RuntimeConfigBuilder.naiveIpv6RejectRule()
+        val on = routeRules(true)
+        val at = on.indexOf(rule)
+        assertTrue("on: the IPv6 refusal is in the runtime config", at >= 0)
+        val userRules = ((root["route"] as? JsonObject)?.get("rules") as? JsonArray)?.map { it as JsonObject }.orEmpty()
+        userRules.firstOrNull()?.let { first -> assertTrue("it stands above the profile's own rules", at < on.indexOf(first)) }
+        assertFalse("off: no refusal", rule in routeRules(false))
+    }
 }

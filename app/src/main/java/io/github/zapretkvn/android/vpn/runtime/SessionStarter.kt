@@ -630,6 +630,7 @@ internal class SessionStarter(
                 options = RuntimeConfigOptions(
                     dnsMode = dnsMode,
                     proxyIpv4Only = dnsIpv4Only,
+                    naiveIpv6Reject = naiveIpv4,
                     blockQuic = uiSettings.blockQuic,
                     serverIpv6First = serverIpv6First,
                     entryHop = EntryHopOptions(

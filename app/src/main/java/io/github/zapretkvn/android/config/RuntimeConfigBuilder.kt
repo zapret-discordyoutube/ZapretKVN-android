@@ -66,6 +66,13 @@ data class RuntimeConfigOptions(
      * ставится после служебных правил и перед пользовательскими, в любом режиме DNS.
      */
     val blockQuic: Boolean = false,
+    /**
+     * Naive line selected ([NaiveIpv4Policy]): public IPv6 flows are refused in the core at once. The naive exits refuse IPv6
+     * CONNECT; AAAA answers are already filtered, but a browser can still dial an IPv6 address from an HTTPS-record hint or
+     * its cache (Windows field archive 2026-12-02: 135 refused tunnels to one Cloudflare IPv6, "everything hangs"). The
+     * refusal makes it fall back to IPv4 immediately. Private and link-local IPv6 stay allowed.
+     */
+    val naiveIpv6Reject: Boolean = false,
     /** IPv6 к серверу первым ([ServerIpv6First]): уже с учётом IPv6 у основной сети. */
     val serverIpv6First: Boolean = false,
     val dnsOverride: DnsOverride = DnsOverride(),
@@ -436,6 +443,7 @@ object RuntimeConfigBuilder {
             androidDnsProxiedViaNode = options.androidDnsProxiedViaNode,
             privateDnsRoute = options.privateDnsRoute,
             blockQuic = options.blockQuic,
+            naiveIpv6Reject = options.naiveIpv6Reject,
             slotRoutes = slotRoutes,
         )
         if (dnsOverlay is RuntimeConfigResult.Invalid) return dnsOverlay
@@ -521,6 +529,7 @@ object RuntimeConfigBuilder {
         androidDnsProxiedViaNode: Boolean,
         privateDnsRoute: PrivateDnsRoute?,
         blockQuic: Boolean,
+        naiveIpv6Reject: Boolean = false,
         slotRoutes: List<SlotRouteSpec> = emptyList(),
     ): RuntimeConfigResult {
         // «DNS Android» с выбранным proxy отправляет проксируемые имена к DNS узла;
@@ -676,7 +685,8 @@ object RuntimeConfigBuilder {
             selectedProxyTag != null ||
             blockedPackages.isNotEmpty() ||
             privateDnsRoute != null ||
-            blockQuic
+            blockQuic ||
+            naiveIpv6Reject
         ) {
             val route = (root["route"] as? JsonObject)?.toMutableMap()
                 ?: return invalid("В конфигурации отсутствует route.")
@@ -706,6 +716,7 @@ object RuntimeConfigBuilder {
                 // Отказ для QUIC обязан стоять выше правила по именам: то правило не ограничено сетью и иначе
                 // увело бы UDP 443 к YouTube в туннель (поле 0.5.46: UDP-потоки к googlevideo жили 30-45 с, плеер ждал).
                 if (blockQuic) add(quicRejectRule())
+                if (naiveIpv6Reject) add(naiveIpv6RejectRule())
                 // Слоты (приложения, затем имена, затем адреса) стоят выше общего правила имён и выше пользовательских:
                 // выбранное приложение уходит на сервер своего слота. Само общее правило остаётся запасным.
                 addAll(SlotRoutes.rules(slotRoutes))
@@ -1047,6 +1058,25 @@ object RuntimeConfigBuilder {
     private fun quicRejectRule(): JsonObject = buildJsonObject {
         put("network", "udp")
         put("port", 443)
+        put("action", "reject")
+    }
+
+    /** Public IPv6 refused at once (see [RuntimeConfigOptions.naiveIpv6Reject]); the same rule as Windows 0.9.12 `NaiveIpv6.Rule`. */
+    internal fun naiveIpv6RejectRule(): JsonObject = buildJsonObject {
+        put("type", "logical")
+        put("mode", "and")
+        put(
+            "rules",
+            JsonArray(
+                listOf(
+                    buildJsonObject { put("ip_version", 6) },
+                    buildJsonObject {
+                        put("ip_is_private", true)
+                        put("invert", true)
+                    },
+                ),
+            ),
+        )
         put("action", "reject")
     }
 
