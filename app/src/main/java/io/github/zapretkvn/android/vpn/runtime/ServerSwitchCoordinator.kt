@@ -134,6 +134,30 @@ internal class ServerSwitchCoordinator(
 
     // ---- Общее ----
 
+    /** Per profile: when its subscription was last fetched because a line failed (at most once per [REFRESH_ON_FAILURE_MILLIS]). */
+    private val refreshedOnFailure = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
+    /**
+     * A failed line's subscription is fetched again in the background (vpnbot coordinator 2026-12-03: apps kept dialling deleted lines). The
+     * switch itself does not wait (fast failover; the actor is never blocked): when the fetch lands, the lines the service removed are put in
+     * [RemovedLines] and are never picked again in this session; the next session starts from the fresh profile. Same rule as Windows 0.9.15.
+     */
+    private fun refreshAfterFailure(session: CoreSession) {
+        val profileId = session.profileId
+        val last = refreshedOnFailure[profileId]
+        if (last != null && clock() - last < REFRESH_ON_FAILURE_MILLIS) return
+        refreshedOnFailure[profileId] = clock()
+        val before = RemovedLines.outboundTags(session.profileJson)
+        scope.launch {
+            val rewritten = runCatching { container.subscriptionAutoRefresher.refreshOne(profileId, REFRESH_ON_FAILURE_MILLIS) }.getOrDefault(false)
+            if (!rewritten) return@launch
+            val after = runCatching { RemovedLines.outboundTags(container.profileStore.read(profileId).json) }.getOrDefault(emptySet())
+            val removed = if (after.isEmpty()) emptySet() else before - after
+            RemovedLines.add(removed)
+            timeline("Подписка обновлена после сбоя сервера: убрано серверов, которых больше нет в подписке: ${removed.size}.")
+        }
+    }
+
     fun currentPlan(session: CoreSession, serverId: String? = null): FailoverPlan? {
         return FailoverPlanner.plan(session.profileConfig, session.runtimeSelections(), session.primaryGroupTag, serverId)
     }
@@ -419,6 +443,7 @@ internal class ServerSwitchCoordinator(
             is PathDecision.Ignore, is PathDecision.Probe -> Unit
             is PathDecision.Terminate -> ops.terminateSession(session, decision.code, decision.message)
             is PathDecision.Switch -> {
+                refreshAfterFailure(session)
                 setPathStatus(session, PathStatus.Switching, "переключение сервера")
                 timeline(
                     "${server(decision.fromId)} не отвечает${detail?.let { " ($it)" }.orEmpty()}: " +
@@ -840,6 +865,9 @@ internal class ServerSwitchCoordinator(
     private fun smartBusy(): Boolean = ops.lifecycleBusy() || supervisor.busy
 
     private companion object {
+        /** A failed line's subscription is fetched again at most this often per profile (the same 10 minutes as Windows). */
+        const val REFRESH_ON_FAILURE_MILLIS = 10L * 60 * 1000
+
         /** Опрос потоков пока видео идёт: так медленный видеопоток узнаётся за секунды, а не за десять. */
         const val VIDEO_FAST_MILLIS = 1_500L
 

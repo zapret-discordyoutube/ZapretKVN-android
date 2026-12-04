@@ -75,7 +75,7 @@ internal object FailoverPlanner {
                 HysteriaCapabilityClassifier.classify(outbound.text("uri").orEmpty()).isFailoverEligible()
             } else {
                 true
-            }
+            } && (tag == current || tag !in RemovedLines.tags)   // a line the service deleted is never a replacement (RemovedLines)
             val maintenance = (listOf("name", "remarks", "group").mapNotNull { key -> outbound.text(key) } + tag)
                 .any { value -> value.lowercase(Locale.ROOT) in MAINTENANCE_MARKERS }
             FailoverTarget(tag, valid = valid, maintenance = maintenance, entry = EntryKey.of(outbound.text("server")))

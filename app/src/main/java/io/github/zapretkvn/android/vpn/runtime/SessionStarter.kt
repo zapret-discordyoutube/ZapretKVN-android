@@ -630,6 +630,7 @@ internal class SessionStarter(
         val maskingKeys = MaskingServerKeys.of(profileId, effectiveConfig.root, foreignServers)
         val keysMillis = SystemClock.elapsedRealtime() - keysStartedAt
         val buildStartedAt = SystemClock.elapsedRealtime()
+        RemovedLines.reset()   // a new session starts from the stored (fresh) profile
         val runtimeReady = when (
             val runtime = RuntimeConfigBuilder.build(
                 effectiveConfig,

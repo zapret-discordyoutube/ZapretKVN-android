@@ -78,6 +78,32 @@ internal class SubscriptionAutoRefresher(
         return SubscriptionAutoRefreshReport(updated, skipped)
     }
 
+    /**
+     * One profile, now, if its list is older than [minAgeMillis] (refresh-on-failure: vpnbot coordinator 2026-12-03, apps kept dialling
+     * lines the service had deleted). The same path as the scheduled pass; true when the profile was rewritten.
+     */
+    suspend fun refreshOne(profileId: String, minAgeMillis: Long): Boolean {
+        if (!running.tryLock()) return false
+        try {
+            val binding = subscriptionSourceStore.binding(profileId) ?: return false
+            if (binding.isSplit) return false
+            val updatedAt = store.profiles.value.firstOrNull { it.id == profileId }?.updatedAtEpochMillis ?: 0L
+            if (now() - updatedAt in 0 until minAgeMillis) return false
+            val preview = service.refreshPreview(profileId, store.profiles.value)
+            val current = store.read(profileId).json
+            store.update(profileId, ManagedProfileEditor.preserveSelectorDefaults(current, preview.preparedJson).json)
+            return true
+        } catch (error: ImportException) {
+            return false
+        } catch (error: ProfileStoreException) {
+            return false
+        } catch (error: IOException) {
+            return false
+        } finally {
+            running.unlock()
+        }
+    }
+
     private companion object {
         const val HOUR_MILLIS = 60L * 60 * 1000
         const val EARLY_MILLIS = 30L * 60 * 1000
