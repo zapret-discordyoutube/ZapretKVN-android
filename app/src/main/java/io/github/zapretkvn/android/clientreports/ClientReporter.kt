@@ -100,14 +100,26 @@ internal class ClientReporter(
     /** The failed attempt this one follows, if it was on another line less than [PREV_LINK_MILLIS] before; a failure becomes the one the next follows. */
     private fun prevFor(line: String, attemptedAt: Long, failedId: String? = null): String = prevLink.follow(line, attemptedAt, failedId)
 
+    /**
+     * Lines the session pins to IPv4 (NaiveIpv4Policy): they can only dial IPv4, so `ip_family` is known even where the app never saw the
+     * address (naive resolves inside its own process; vpnbot 2026-12-04: ip_family was missing on every NaiveProxy row).
+     */
+    private val ipv4OnlyTags = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
+    fun noteIpv4Only(tags: Set<String>) {
+        ipv4OnlyTags.clear()
+        ipv4OnlyTags.addAll(tags)
+    }
+
     /** The v4 facts of a record (empty while vpnbot does not admit them). */
-    private fun lineOf(target: ProbeTarget?, keyFp: String, prev: String, coreErr: String, notice: io.github.zapretkvn.clientreports.Notice? = null): io.github.zapretkvn.clientreports.LineFacts {
+    private fun lineOf(target: ProbeTarget?, keyFp: String, prev: String, coreErr: String, notice: io.github.zapretkvn.clientreports.Notice? = null, tag: String = ""): io.github.zapretkvn.clientreports.LineFacts {
         if (!ReportChecks.v4Live) return io.github.zapretkvn.clientreports.LineFacts()
         val used = target?.host?.let { host ->
             host.takeIf(ClientReportContract::isIpLiteral) ?: synchronized(addresses) { addresses[host.lowercase()] }
         }
+        val family = io.github.zapretkvn.clientreports.IpFamilyOf.address(used).ifEmpty { if (tag.isNotEmpty() && tag in ipv4OnlyTags) "v4" else "" }
         return io.github.zapretkvn.clientreports.LineFacts(
-            keyFp, io.github.zapretkvn.clientreports.IpFamilyOf.address(used), prev, coreErr,
+            keyFp, family, prev, coreErr,
             notice?.code.orEmpty(), notice?.takeIf { it.code != io.github.zapretkvn.clientreports.FailureNotice.NONE }?.stage.orEmpty(),
         )
     }
@@ -246,7 +258,7 @@ internal class ClientReporter(
                         record(
                             ref, null, AttemptOutcome.of(facts), elapsedMs, attemptedAtMillis, details(target, null, warp),
                             carrier = carrierOf(target, outboundType), coreCode = "", checks = found,
-                            line = lineOf(target, keyFp, prev, ""),
+                            line = lineOf(target, keyFp, prev, "", tag = tag),
                         )
                     }
                     return@runCatching
@@ -343,6 +355,7 @@ internal class ClientReporter(
                 // the core's error class: its error lines of this session about this line (the no-data check's own flow included)
                 if (ReportChecks.v4Live) CoreErrClass.of(runCatching { coreErrors(pending.generation, pending.tag) }.getOrDefault(emptyList())) else "",
                 if (ReportChecks.v4Live) noticeOf(pending) else null,
+                tag = pending.tag,
             ),
         )
     }

@@ -631,6 +631,8 @@ internal class SessionStarter(
         val keysMillis = SystemClock.elapsedRealtime() - keysStartedAt
         val buildStartedAt = SystemClock.elapsedRealtime()
         RemovedLines.reset()   // a new session starts from the stored (fresh) profile
+        // lines pinned to IPv4 report ip_family v4 even where the app never sees the address (naive resolves in its own process)
+        runCatching { container.clientReporter.noteIpv4Only(NaiveIpv4Policy.forcedTags(effectiveConfig.root)) }
         val runtimeReady = when (
             val runtime = RuntimeConfigBuilder.build(
                 effectiveConfig,
