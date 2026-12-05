@@ -16,6 +16,19 @@ class RuntimeErrorsTest {
         assertEquals("record_only", failure.action)
     }
 
+    /**
+     * A wrong password on our loopback SOCKS relay inbound is a local fact, never «the server refused the key» (vpnbot 2026-12-05: VLESS relay rows carried core_code auth;
+     * a VLESS server never tells a client its key is wrong). Real lines of Xray 26.11.9 (676eaf6, the shipped core) on win10, curl with a wrong password to its password inbound.
+     */
+    @Test
+    fun xrayRefusingALocalClientOnTheRelayInboundIsALocalCode() {
+        listOf(
+            "2026/12/05 08:23:23.625644 from tcp:127.0.0.1:50612 rejected  proxy/socks: invalid username or password",
+            "2026/12/05 08:23:23.625644 [Info] [1605061256] app/proxyman/inbound: connection ends > proxy/socks: failed to read request > proxy/socks: invalid username or password",
+        ).forEach { assertEquals("LOCAL_RELAY_AUTH_REJECTED", RuntimeErrors.capture("xray", "runtime", it).code) }
+        assertEquals("TARGET_AUTH_REJECTED", RuntimeErrors.capture("hysteria", "runtime", "[hysteria][attempt=1 stage=remote_handshake] ERROR authentication failed").code)
+    }
+
     @Test
     fun localSocketResetIsEvidenceButCannotStopHysteria() {
         val message = "WARN SOCKS5 TCP error: read tcp4 127.0.0.1:11809->127.0.0.1:28327: wsarecv: An existing connection was forcibly closed by the remote host."
