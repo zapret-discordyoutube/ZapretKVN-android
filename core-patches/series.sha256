@@ -37,3 +37,4 @@ be3ef45e4fa39ad28898a6f93d49dea7dbabb6f55b306a29b3d84da4f4c9e87c  core-patches/0
 5c90295f94462a4c994f4811f1e17690e0b5f4c659e0f19400850c8de4252815  core-patches/0037-go-mod-for-1-14-6.patch
 a15327dd12ddd23964225f52ad9d685060ad5b9bf58108a476c1b2e0dcca6d10  core-patches/0038-xraycore-lazy-instance.patch
 af28b4ccc1fa2b0b08352dff8f54035efe4a88c4615f4f5e6f37bbdcfb5c5898  core-patches/0039-libbox-madvdontneed.patch
+1b489e17251de03e2e302b40642942ea5d2e6aa316d1f5b5846b592319df11d0  core-patches/0040-naive-server-answered.patch

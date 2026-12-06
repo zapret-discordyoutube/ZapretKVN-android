@@ -321,6 +321,12 @@ internal class CoreSession(
         return totals.downlinkTotal > 0
     }
 
+    /**
+     * Прислал ли сервер naive-линии этого запуска хоть байт (патч ядра 0040: forwarder naive-outbound получил его ответ TLS).
+     * Это и есть «линия жива, только медленная» для [io.github.zapretkvn.android.network.probes.StartRescue]; без ядра — false.
+     */
+    fun naiveServerAnswered(): Boolean = runCatching { server?.naiveServerAnswered() }.getOrNull() == true
+
     /** Трафик слотов кроме `default` (docs/SERVICE_SLOTS.md); null — слотов нет. */
     private val slotTraffic: SlotTraffic? = slotPlan?.let { SlotTraffic(ServiceSlotRouter(SlotCatalog.builtIn())) }
 

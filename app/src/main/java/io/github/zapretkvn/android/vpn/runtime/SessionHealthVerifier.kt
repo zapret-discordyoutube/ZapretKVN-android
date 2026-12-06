@@ -64,12 +64,35 @@ internal class SessionHealthVerifier(private val container: AppContainer) {
     ): HealthCheckResult {
         val controller = container.vpnController
         val token = session.generation
+        // A naive line whose server already took the stream keeps the whole start window (StartRescue); other lines keep the fast failover cap.
+        val rescueByAcceptance = io.github.zapretkvn.android.network.probes.StartRescue.appliesTo(selected(session, config)?.second)
+        if (rescueByAcceptance && reportStages) {
+            // How the naive server's answer stood when the check ended: the evidence for StartRescue in every naive attempt, whichever way it went.
+            return try { verifyOnPipeline(session, config, dnsServer, reportStages, firstAnswerCapMillis, controller, token) } finally {
+                controller.startConnectionDiagnosticStage(token, NAIVE_ANSWER_END_STAGE, "Ответ сервера naive к концу проверки")
+                controller.finishConnectionDiagnosticStage(token, NAIVE_ANSWER_END_STAGE, DiagnosticStageStatus.Success, "answered=${session.naiveServerAnswered()}")
+            }
+        }
+        return verifyOnPipeline(session, config, dnsServer, reportStages, firstAnswerCapMillis, controller, token)
+    }
+
+    private suspend fun verifyOnPipeline(
+        session: CoreSession,
+        config: ParsedConfig,
+        dnsServer: String,
+        reportStages: Boolean,
+        firstAnswerCapMillis: Long,
+        controller: io.github.zapretkvn.android.vpn.VpnController,
+        token: Long,
+    ): HealthCheckResult {
+        val rescueByAcceptance = io.github.zapretkvn.android.network.probes.StartRescue.appliesTo(selected(session, config)?.second)
         return container.vpnHealthPipeline.verify(
             mode = session.runtimeDnsMode,
             internalDnsServer = dnsServer,
             proxyIpFamily = BootstrapConfig.selectedProxyIpFamily(config),
             strictPrivateDns = session.networkPolicyKey.strictPrivateDns,
             transportWarm = session::proxyTrafficSeen,
+            serverAccepted = if (rescueByAcceptance) acceptedSignal(session, token, reportStages) else ({ false }),
             firstAnswerCapMillis = firstAnswerCapMillis,
             onNetworkLease = { identity -> controller.recordConnectionVpnNetwork(token, identity.toString()) },
             onNetworkLost = { controller.recordConnectionVpnNetwork(token, lost = true) },
@@ -93,6 +116,30 @@ internal class SessionHealthVerifier(private val container: AppContainer) {
                 }
             },
         )
+    }
+
+    /**
+     * The StartRescue signal of a naive line, and the evidence that it acted: the first time a decision finds the server has taken a
+     * stream, the attempt gets a `server_accepted` stage with the moment it was seen (diagnostics and the reports read the stages).
+     */
+    private fun acceptedSignal(session: CoreSession, token: Long, reportStages: Boolean): () -> Boolean {
+        val startedElapsed = android.os.SystemClock.elapsedRealtime()
+        val noted = java.util.concurrent.atomic.AtomicBoolean(false)
+        return {
+            val yes = session.naiveServerAnswered()
+            // The first time a decision asks, the answer goes into the attempt either way: «answered» explains a rescue, «silent» a fast failover.
+            if (reportStages && noted.compareAndSet(false, true)) {
+                val controller = container.vpnController
+                controller.startConnectionDiagnosticStage(token, SERVER_ACCEPTED_STAGE, "Ответ сервера naive")
+                controller.finishConnectionDiagnosticStage(
+                    generation = token,
+                    key = SERVER_ACCEPTED_STAGE,
+                    status = if (yes) DiagnosticStageStatus.Success else DiagnosticStageStatus.Failed,
+                    detail = "asked_at=${android.os.SystemClock.elapsedRealtime() - startedElapsed}ms " + if (yes) "answered rescue=start_window" else "silent fast_failover",
+                )
+            }
+            yes
+        }
     }
 
     /** Выбранный в проверке сервер: тег и тип outbound; null — профиль не говорит, какой сервер пробовался. */
@@ -155,5 +202,7 @@ internal class SessionHealthVerifier(private val container: AppContainer) {
 
     private companion object {
         const val TRAFFIC_PROBE_CODE = "VPN-200"
+        const val SERVER_ACCEPTED_STAGE = "server_accepted"
+        const val NAIVE_ANSWER_END_STAGE = "naive_answer_end"
     }
 }

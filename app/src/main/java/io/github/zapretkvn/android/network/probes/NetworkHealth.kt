@@ -425,12 +425,17 @@ class VpnHealthPipeline internal constructor(
          * fallback candidate keeps the whole cold budget (measured: a cold healthy line needed more than 5 s).
          */
         firstAnswerCapMillis: Long = NO_FIRST_ANSWER_CAP,
+        /**
+         * The selected line's server has taken a stream ([StartRescue]): a slow first exchange is not a silent line, so the
+         * fast failover cap and the «server silent» verdict do not apply, and the HTTPS rescue still runs after a DNS failure.
+         */
+        serverAccepted: () -> Boolean = { false },
     ): HealthCheckResult {
         val lease = lane?.acquireOrNull(ProbeLane.Owner.Connect, ProbeLane.CONNECT_WAIT_MILLIS)
         try {
             return verifyOnLane(
                 mode, internalDnsServer, proxyIpFamily, strictPrivateDns, transportWarm,
-                onNetworkLease, onNetworkLost, onStageStarted, onStageFinished, firstAnswerCapMillis,
+                onNetworkLease, onNetworkLost, onStageStarted, onStageFinished, firstAnswerCapMillis, serverAccepted,
             )
         } finally {
             lease?.release()
@@ -448,6 +453,7 @@ class VpnHealthPipeline internal constructor(
         onStageStarted: (VpnHealthStage) -> Unit,
         onStageFinished: (VpnHealthStage, VpnHealthStageOutcome, String?) -> Unit,
         firstAnswerCapMillis: Long,
+        serverAccepted: () -> Boolean,
     ): HealthCheckResult {
         onStageStarted(VpnHealthStage.AwaitVpnNetwork)
         if (VpnTestHooks.consumeHealthFailureOverride()) {
@@ -503,6 +509,7 @@ class VpnHealthPipeline internal constructor(
                             onStageStarted = onStageStarted,
                             onStageFinished = onStageFinished,
                             firstAnswerCapMillis = firstAnswerCapMillis,
+                            serverAccepted = serverAccepted,
                         )
                     }
                 }
@@ -524,6 +531,7 @@ class VpnHealthPipeline internal constructor(
         onStageStarted: (VpnHealthStage) -> Unit,
         onStageFinished: (VpnHealthStage, VpnHealthStageOutcome, String?) -> Unit,
         firstAnswerCapMillis: Long,
+        serverAccepted: () -> Boolean,
     ): HealthCheckResult {
         if (VpnTestHooks.consumeDnsProbeFailure()) {
                 val failedStage = if (mode == DnsMode.Automatic || mode == DnsMode.Secure) {
@@ -560,6 +568,7 @@ class VpnHealthPipeline internal constructor(
                     transportWarm,
                     deadlineElapsedRealtimeMillis,
                     firstAnswerCapMillis,
+                    serverAccepted,
                     { stage ->
                         if (!decided.get()) {
                             runningDnsStage.set(stage)
@@ -590,7 +599,8 @@ class VpnHealthPipeline internal constructor(
                     // быстрый отказ нужен для перехода на следующий DNS-режим.
                     // При strict Private DNS следующего режима нет, а HTTPS — сквозная
                     // проверка того же системного DNS: она и решает.
-                    rescueAllowed = { strictPrivateDns || !dnsFailed.get() },
+                    // A naive server that took the stream is alive: its slow first exchange keeps the rescue after a DNS failure too (StartRescue).
+                    rescueAllowed = { strictPrivateDns || !dnsFailed.get() || serverAccepted() },
                     onStageStarted = { stage ->
                         if (!decided.get()) {
                             httpsRunning.set(true)
@@ -640,6 +650,9 @@ class VpnHealthPipeline internal constructor(
                 dnsError = httpsFirst.second
                 httpsError = if (dnsError == null || strictPrivateDns) {
                     https.await()
+                } else if (!transportWarm() && serverAccepted()) {
+                    // The server took the stream but nothing came back yet: alive and slow, not silent. HTTPS (with its rescue) gets its whole time.
+                    https.await()
                 } else if (!transportWarm()) {
                     // Сервер молчал весь срок: ждать HTTPS бессмысленно, он идёт тем же путём.
                     settle("cancelled=server_silent", "cancelled=server_silent", VpnHealthStageOutcome.Failed)
@@ -661,7 +674,7 @@ class VpnHealthPipeline internal constructor(
             }
             settle("cancelled", "cancelled", VpnHealthStageOutcome.Failed)
             if (strictPrivateDns && dnsError != null) throw StrictPrivateDnsVpnException(dnsError)
-            if (dnsError != null && !transportWarm()) throw VpnServerSilentException(dnsError)
+            if (dnsError != null && !transportWarm() && !serverAccepted()) throw VpnServerSilentException(dnsError)
             // HTTPS не прошёл: причину определяет DNS-проба (классификация DNS-200
             // нужна AutomaticDnsFallbackPolicy), иначе остаётся ошибка HTTPS.
             throw dnsError ?: checkNotNull(httpsError)
@@ -681,15 +694,31 @@ class VpnHealthPipeline internal constructor(
         transportWarm: () -> Boolean,
         deadlineElapsedRealtimeMillis: Long,
         firstAnswerCapMillis: Long,
+        serverAccepted: () -> Boolean,
         onStageStarted: (VpnHealthStage) -> Unit,
         onStageFinished: (VpnHealthStage, VpnHealthStageOutcome, String?) -> Unit,
     ) {
         // Холодный транспорт: повтор до общего срока (с запасом на вердикт), а не отказ.
-        val coldBudget = (deadlineElapsedRealtimeMillis - SystemClock.elapsedRealtime() - COLD_RETRY_MARGIN_MILLIS)
-            .coerceIn(0L, firstAnswerCapMillis)
+        val fullColdBudget = (deadlineElapsedRealtimeMillis - SystemClock.elapsedRealtime() - COLD_RETRY_MARGIN_MILLIS)
+            .coerceAtLeast(0L)
+        val coldBudget = fullColdBudget.coerceAtMost(firstAnswerCapMillis)
         val retryWhileCold: (Throwable) -> Boolean = { !transportWarm() }
+        // The fast failover cap ends the cold retries of a silent line; a naive line whose server took the stream (StartRescue) goes on
+        // with the rest of the cold budget, exactly as a line without the cap would. Without that signal nothing changes.
+        suspend fun <T> coldResolve(onAttempt: (Int) -> Unit = {}, attempt: suspend () -> T): T {
+            val started = SystemClock.elapsedRealtime()
+            try {
+                return StrictPrivateDnsProbe.resolve(budgetMillis = coldBudget, onAttempt = onAttempt, retryWhen = retryWhileCold, attempt = attempt)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Throwable) {
+                val left = fullColdBudget - (SystemClock.elapsedRealtime() - started)
+                if (coldBudget >= fullColdBudget || left <= 0L || transportWarm() || !serverAccepted()) throw error
+                return StrictPrivateDnsProbe.resolve(budgetMillis = left, onAttempt = onAttempt, retryWhen = retryWhileCold, attempt = attempt)
+            }
+        }
         if (mode == DnsMode.Automatic || mode == DnsMode.Secure) {
-            StrictPrivateDnsProbe.resolve(budgetMillis = coldBudget, retryWhen = retryWhileCold) {
+            coldResolve {
                 rawDnsProbe(
                     internalDnsServer,
                     ManagedHealthProbe.endpoints.first().host,
@@ -713,11 +742,8 @@ class VpnHealthPipeline internal constructor(
                     onAttempt = { attempts = it },
                 ) { resolver.resolve(vpnNetwork, host) }
             } else {
-                StrictPrivateDnsProbe.resolve(
-                    budgetMillis = coldBudget,
-                    onAttempt = { attempts = it },
-                    retryWhen = retryWhileCold,
-                ) { resolver.resolve(vpnNetwork, host) }
+                var made = 0   // across both phases of coldResolve: the count goes on, it does not restart
+                coldResolve(onAttempt = { made += 1; attempts = made }) { resolver.resolve(vpnNetwork, host) }
             }
             onStageFinished(
                 VpnHealthStage.DnsAndroidProbe,

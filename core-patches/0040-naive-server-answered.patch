@@ -1,0 +1,134 @@
+diff --git a/daemon/started_service.go b/daemon/started_service.go
+index 58de6ab8..bd21b012 100644
+--- a/daemon/started_service.go
++++ b/daemon/started_service.go
+@@ -513,6 +513,23 @@ func (s *StartedService) ProxyTraffic() (uplinkTotal int64, downlinkTotal int64,
+ 	return uplinkTotal, downlinkTotal, active, true
+ }
+ 
++// NaiveServerAnswered — прислал ли сервер хоть одного naive-outbound этого запуска хоть байт (forwarder получил ответ TLS). Приложение
++// отличает по нему медленную линию от молчащей на старте: stock-клиент отвечает на CONNECT только после всей сессии к серверу.
++func (s *StartedService) NaiveServerAnswered() bool {
++	s.serviceAccess.RLock()
++	nowService := s.instance
++	s.serviceAccess.RUnlock()
++	if nowService == nil || nowService.instance == nil {
++		return false
++	}
++	for _, out := range nowService.instance.Outbound().Outbounds() {
++		if answered, ok := out.(interface{ ServerAnswered() bool }); ok && answered.ServerAnswered() {
++			return true
++		}
++	}
++	return false
++}
++
+ // ProxyFlowsJSON — снимок потоков через прокси (см. trafficcontrol.Manager.ProxyFlows). Ошибка вместо флага
+ // доступности: gobind принимает у метода только второй результат типа error.
+ func (s *StartedService) ProxyFlowsJSON(closedAfterMillis int64, limit int) ([]byte, error) {
+diff --git a/experimental/libbox/command_server.go b/experimental/libbox/command_server.go
+index 43adddd8..9b37c131 100644
+--- a/experimental/libbox/command_server.go
++++ b/experimental/libbox/command_server.go
+@@ -272,6 +272,11 @@ func (s *CommandServer) CloseFlows(ids string) int32 {
+ 	return int32(closed)
+ }
+ 
++// NaiveServerAnswered — сервер naive-линии прислал ответ (см. daemon.StartedService.NaiveServerAnswered).
++func (s *CommandServer) NaiveServerAnswered() bool {
++	return s.StartedService.NaiveServerAnswered()
++}
++
+ func (s *CommandServer) NeedWIFIState() bool {
+ 	instance := s.StartedService.Instance()
+ 	if instance == nil || instance.Box() == nil {
+diff --git a/protocol/naivecore/outbound.go b/protocol/naivecore/outbound.go
+index d79be6dc..ead7ea1e 100644
+--- a/protocol/naivecore/outbound.go
++++ b/protocol/naivecore/outbound.go
+@@ -24,6 +24,7 @@ import (
+ 	"strconv"
+ 	"strings"
+ 	"sync"
++	"sync/atomic"
+ 	"time"
+ 
+ 	"github.com/sagernet/sing-box/adapter"
+@@ -57,6 +58,31 @@ type Outbound struct {
+ 	mu     sync.Mutex
+ 	proc   *process
+ 	closed bool
++
++	// answered: bytes came back from the real server through the forwarder (its TLS answer) at least once in this run. The stock
++	// client answers a CONNECT only after its whole session to the server is up, which on a slow path takes longer than the app's
++	// 5 s fast failover; a server that sends anything back is alive, a silent one never does. A TCP connect alone proves nothing:
++	// a transparent proxy on the path accepts it for a dead host too (measured: blackhole.webpagetest.org "connected").
++	// Read by the app through libbox (NaiveServerAnswered).
++	answered atomic.Bool
++}
++
++// ServerAnswered reports whether this outbound's server sent anything back to the forwarder in this run.
++func (o *Outbound) ServerAnswered() bool { return o.answered.Load() }
++
++// answerConn marks the outbound answered on the first byte read from the server. It exposes only net.Conn, so the copy reads
++// through it instead of unwrapping to the socket.
++type answerConn struct {
++	net.Conn
++	answered *atomic.Bool
++}
++
++func (c *answerConn) Read(p []byte) (int, error) {
++	n, err := c.Conn.Read(p)
++	if n > 0 {
++		c.answered.Store(true)
++	}
++	return n, err
+ }
+ 
+ type process struct {
+@@ -340,7 +366,7 @@ func (o *Outbound) serveForwarder(listener net.Listener) {
+ 				return
+ 			}
+ 			defer upstream.Close()
+-			_ = singbufio.CopyConn(o.ctx, local, upstream)
++			_ = singbufio.CopyConn(o.ctx, local, &answerConn{Conn: upstream, answered: &o.answered})
+ 		}()
+ 	}
+ }
+diff --git a/protocol/naivecore/outbound_test.go b/protocol/naivecore/outbound_test.go
+index 887b328a..06cfb1f4 100644
+--- a/protocol/naivecore/outbound_test.go
++++ b/protocol/naivecore/outbound_test.go
+@@ -112,6 +112,9 @@ func TestRealKeyCarriesRealHTTPS(t *testing.T) {
+ 		_ = secure.Close()
+ 		cancel()
+ 		if err == nil && strings.HasPrefix(string(head), "HTTP/1.1 204") {
++			if !outbound.ServerAnswered() {
++				t.Fatal("a real answer came through the server, but the outbound does not say its server answered")
++			}
+ 			// The process must also stop with the outbound.
+ 			outbound.mu.Lock()
+ 			done := outbound.proc.done
+@@ -128,3 +131,22 @@ func TestRealKeyCarriesRealHTTPS(t *testing.T) {
+ 	}
+ 	t.Fatalf("no real HTTPS answer through the stock client: %v", last)
+ }
++
++// A real key pointed at a host that drops everything (blackhole.webpagetest.org): the forwarder never connects, so the
++// outbound never says its server answered, and the app keeps the fast failover for it.
++func TestASilentServerNeverCountsAsAnswered(t *testing.T) {
++	options := realOptions(t)
++	options.Server = "blackhole.webpagetest.org"
++	outbound := newOutbound(context.Background(), log.NewNOPFactory().Logger(), "naive", options, N.SystemDialer)
++	defer outbound.Close()
++	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
++	defer cancel()
++	conn, err := adapter.Outbound(outbound).DialContext(ctx, N.NetworkTCP, M.ParseSocksaddrHostPort("cp.cloudflare.com", 443))
++	if err == nil {
++		_ = conn.Close()
++		t.Fatal("a dial through a silent server succeeded")
++	}
++	if outbound.ServerAnswered() {
++		t.Fatal("a silent server was counted as answered")
++	}
++}
