@@ -183,20 +183,11 @@ def validate_candidate(
                 f"upstream libbox.aar uses androidapi {api and api.group(1)}, "
                 f"build-native-symbols.sh uses {script_api and script_api.group(1)}"
             )
-        # The symbol build must link exactly like the upstream release build,
-        # minus -s/-w (it keeps symbols; loadable sections are compared).
-        upstream_flags = _upstream_linker_flags(checkout / "cmd/internal/build_shared/flags.go")
-        script_flags = re.search(r'-ldflags "([^"]+)"', symbols_script)
-        script_set = _flag_set(script_flags.group(1).replace("${CORE_TAG#v}", "<version>")) if script_flags else set()
-        if upstream_flags is None or script_set != upstream_flags | {"-buildid="}:
-            problems.append(
-                "build-native-symbols.sh -ldflags differ from upstream build_shared.LinkerFlags: "
-                f"upstream {sorted(upstream_flags or [])} + -buildid=, script {sorted(script_set)}"
-            )
         host_tags = _script_tags(root / "scripts/build-core.sh", "CORE_TAGS")
         if stale := sorted(host_tags - libbox_tags - HOST_ONLY_TAGS):
             problems.append(f"build-core.sh CORE_TAGS use tags upstream no longer builds: {stale}")
 
+        series_applied = True
         for name, text in series:
             applied = subprocess.run(
                 ["git", "-C", str(checkout), "apply", "--whitespace=nowarn", "-"],
@@ -205,7 +196,21 @@ def validate_candidate(
             if applied.returncode:
                 detail = applied.stderr.decode("utf-8", "replace").strip().splitlines()[:3]
                 problems.append(f"{name} does not apply: " + " | ".join(detail))
+                series_applied = False
                 break
+
+        # The symbol build must link exactly like OUR release build of libbox, minus -s/-w (it keeps symbols; loadable sections are
+        # compared). That build uses build_shared.LinkerFlags AFTER the patch series (patch 0039 adds madvdontneed=1 on purpose), so the
+        # flags are read from the patched checkout; compared with the unpatched upstream file every real preparation failed since 0039.
+        if series_applied:
+            upstream_flags = _upstream_linker_flags(checkout / "cmd/internal/build_shared/flags.go")
+            script_flags = re.search(r'-ldflags "([^"]+)"', symbols_script)
+            script_set = _flag_set(script_flags.group(1).replace("${CORE_TAG#v}", "<version>")) if script_flags else set()
+            if upstream_flags is None or script_set != upstream_flags | {"-buildid="}:
+                problems.append(
+                    "build-native-symbols.sh -ldflags differ from build_shared.LinkerFlags of the patched core: "
+                    f"upstream {sorted(upstream_flags or [])} + -buildid=, script {sorted(script_set)}"
+                )
 
         if problems:
             raise ResolverError(
