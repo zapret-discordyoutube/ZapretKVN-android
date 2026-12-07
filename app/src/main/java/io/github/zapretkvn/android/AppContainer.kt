@@ -182,6 +182,7 @@ class AppContainer(
             if (present) subscriptionFetchJournal.add("subscription: ответ сервиса Zapret VPN — адреса скрыты, страна по флагу имени")
             runCatching { subscriptionSourceStore.markService(url, present) }
         },
+        onUpdateInterval = { url, hours -> runCatching { subscriptionSourceStore.noteUpdateInterval(url, hours) } },
         onServerIds = { url, serviceReply, value -> runCatching { clientReporter.serverIds.update(url, serviceReply, value) } },
         onRowCaps = { url, serviceReply, value -> runCatching { rowCaps.update(url, serviceReply, value) } },
         // Аккаунт WARP из подписки сервиса: заполняется только недостающий, сбой не роняет загрузку подписки, в журнал
@@ -285,6 +286,31 @@ class AppContainer(
      * Отчёты о подключениях к серверам сервиса для status.zapret.moe (docs/CLIENT_REPORTS.md):
      * сами, без настройки; напрямую мимо VPN, без ответа — через туннель.
      */
+    /**
+     * Our own service's subscriptions, refetched in the background once they are an hour old (app opened, VPN connected; s5x6 2026-12-07). The setting
+     * «Автообновление подписок» = «только вручную» fetches nothing. Never blocks the caller; a second call while one runs does nothing.
+     */
+    fun refreshServiceSubscriptionsIfStale() {
+        backgroundScope.launch {
+            runCatching {
+                if (subscriptionSourceStore.serviceProfileIds.value.isEmpty()) subscriptionSourceStore.refreshServiceProfileIds()
+                val hours = uiSettingsStore.settings.first().subscriptionAutoUpdateHours
+                val updated = subscriptionAutoRefresher.refreshServiceIfStale(hours)
+                if (updated > 0) subscriptionFetchJournal.add("subscription: список сервиса обновлён при открытии или подключении ($updated)")
+            }
+        }
+    }
+
+    /**
+     * The period of the background pass: the setting, or the provider's shorter `profile-update-interval` (0 = only by hand stays 0). Read when the process starts:
+     * the job never reschedules itself (scheduling the same job id stops the running one, update check included).
+     */
+    internal suspend fun effectiveSubscriptionHours(setting: Int): Int {
+        if (setting <= 0) return setting
+        val provider = runCatching { subscriptionSourceStore.updateIntervals().values.minOrNull() }.getOrNull() ?: return setting
+        return minOf(setting, provider)
+    }
+
     /** Which of the service's servers carry IPv6 (`zapret-row-caps`), for «Адреса для приложений» = Авто. */
     internal val rowCaps = io.github.zapretkvn.android.clientreports.RowCapsStore(File(appContext.noBackupFilesDir, "subscriptions/row-caps.json"))
 
@@ -397,12 +423,17 @@ class AppContainer(
             vpnController.state.map { it is VpnConnectionState.Stopped }.distinctUntilChanged()
                 .collect(directServiceChecker::onVpnIdle)
         }
+        // Our own service's list follows the server: every connection refetches it once it is an hour old (the app being opened does the same, MainActivity.onStart).
+        backgroundScope.launch {
+            vpnController.state.map { it is VpnConnectionState.Connected }.distinctUntilChanged()
+                .collect { connected -> if (connected) refreshServiceSubscriptionsIfStale() }
+        }
         // Фоновое задание не переживает перезагрузку (RECEIVE_BOOT_COMPLETED не запрашивается),
         // поэтому ставится при каждом старте процесса; уже стоящее с тем же периодом не трогается,
         // смена «Автообновления подписок» перестраивает период.
         backgroundScope.launch {
             uiSettingsStore.settings.map { it.subscriptionAutoUpdateHours }.distinctUntilChanged()
-                .collect { hours -> UpdateCheckJobService.schedule(appContext, hours) }
+                .collect { hours -> UpdateCheckJobService.schedule(appContext, effectiveSubscriptionHours(hours)) }
         }
         // Слушатель службы очереди: пока VPN включён (процесс точно жив) и выбран канал Stable, новая
         // версия приходит за секунды после выхода, а не со следующей суточной проверкой.
@@ -558,6 +589,7 @@ private fun browserSubscriptionReply(url: String, headers: Map<String, String>):
         warpAccount = response.header(HttpSubscriptionFetcher.WARP_ACCOUNT_HEADER),
         warpEdges = response.header(HttpSubscriptionFetcher.WARP_EDGES_HEADER),
         rowCaps = response.header(io.github.zapretkvn.clientreports.RowCapsHeader.NAME),
+        updateIntervalHours = HttpSubscriptionFetcher.updateInterval(response.header(HttpSubscriptionFetcher.UPDATE_INTERVAL_HEADER)),
     )
 }
 

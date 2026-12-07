@@ -48,6 +48,8 @@ internal class SubscriptionAutoRefresher(
         var updated = 0
         var skipped = 0
         val updatedAt = store.profiles.value.associate { it.id to it.updatedAtEpochMillis }
+        // The provider's own `profile-update-interval` is honoured when it is shorter than the setting (the service asks for 6 h, the setting defaults to 24 h).
+        val provider = if (minAgeMillis == null) emptyMap() else subscriptionSourceStore.updateIntervals()
         for (profileId in subscriptionSourceStore.ids().sorted()) {
             val binding = subscriptionSourceStore.binding(profileId)
             if (binding == null || binding.isSplit) {
@@ -55,7 +57,8 @@ internal class SubscriptionAutoRefresher(
                 continue
             }
             val age = now() - (updatedAt[profileId] ?: 0L)
-            if (minAgeMillis != null && age in 0 until minAgeMillis) continue
+            val minAge = minAgeMillis?.let { own -> provider[profileId]?.let { minOf(own, it * HOUR_MILLIS - EARLY_MILLIS) } ?: own }
+            if (minAge != null && age in 0 until minAge) continue
             // Граница с сетью, сервером подписки и хранилищем: профиль могли удалить,
             // сервер — не ответить или прислать то, что ядро не примет. Профиль ждёт
             // следующего прохода, остальные обновляются.
@@ -76,6 +79,20 @@ internal class SubscriptionAutoRefresher(
             }
         }
         return SubscriptionAutoRefreshReport(updated, skipped)
+    }
+
+    /**
+     * Our own service's lists, when the app is opened or the VPN connects, once they are older than [SERVICE_FRESH_MILLIS] (s5x6 2026-12-07: during a
+     * NaiveProxy outage the service published a one-row list for two hours; the row that stayed kept working, so no failed line refetched, and people stayed
+     * piled on that one server until the scheduled pass). [intervalHours] is the setting: 0 («только вручную») fetches nothing. Same rule as Windows.
+     */
+    suspend fun refreshServiceIfStale(intervalHours: Int): Int {
+        if (intervalHours <= 0) return 0
+        var updated = 0
+        for (profileId in subscriptionSourceStore.serviceProfileIds.value.sorted()) {
+            if (refreshOne(profileId, SERVICE_FRESH_MILLIS)) updated++
+        }
+        return updated
     }
 
     /**
@@ -104,7 +121,9 @@ internal class SubscriptionAutoRefresher(
         }
     }
 
-    private companion object {
+    internal companion object {
+        /** How old our own service's list may get before opening the app or connecting refetches it. */
+        const val SERVICE_FRESH_MILLIS = 60L * 60 * 1000
         const val HOUR_MILLIS = 60L * 60 * 1000
         const val EARLY_MILLIS = 30L * 60 * 1000
     }

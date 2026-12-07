@@ -101,6 +101,12 @@ class MainActivity : ComponentActivity() {
         (application as ZapretApplication).container.routingViewModelFactory
     }
 
+    override fun onStart() {
+        super.onStart()
+        // Opening the app refetches our own service's list once it is an hour old (a server-side change reaches people at once, s5x6 2026-12-07).
+        (application as ZapretApplication).container.refreshServiceSubscriptionsIfStale()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()

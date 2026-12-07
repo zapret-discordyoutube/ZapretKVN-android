@@ -58,6 +58,8 @@ class HttpSubscriptionFetcher(
     private val log: (String) -> Unit = {},
     // Ответ подписки получен: url источника и есть ли в ответе заголовок [SERVICE_HEADER].
     private val onServiceMarker: (url: String, present: Boolean) -> Unit = { _, _ -> },
+    // `profile-update-interval` of the reply (hours, null = not sent): the background pass refetches that link at least this often (Windows does the same).
+    private val onUpdateInterval: (url: String, hours: Int?) -> Unit = { _, _ -> },
     // Ответ подписки получен: заголовок id серверов каталога ([SERVER_IDS_HEADER]) для отчётов о подключениях.
     private val onServerIds: (url: String, serviceReply: Boolean, value: String?) -> Unit = { _, _, _ -> },
     // `zapret-row-caps`: which of the service's servers carry IPv6 (owner order «IPv6 equal to IPv4», 2026-12-03).
@@ -208,6 +210,7 @@ class HttpSubscriptionFetcher(
             val body = reply.body ?: throw ImportException("Подписка больше 4 МБ.")
             val serviceReply = isServiceReply(reply.headerNames)
             onServiceMarker(source.url, serviceReply)
+            onUpdateInterval(source.url, reply.updateIntervalHours)
             onServerIds(source.url, serviceReply, reply.serverIds)
             onRowCaps(source.url, serviceReply, reply.rowCaps)
             onWarpAccount(source.url, serviceReply, reply.warpAccount, reply.warpEdges)
@@ -230,6 +233,8 @@ class HttpSubscriptionFetcher(
         val warpEdges: String? = null,
         /** Значение заголовка `zapret-row-caps` (какие серверы сервиса пропускают IPv6) или null. */
         val rowCaps: String? = null,
+        /** `profile-update-interval`: how often the provider asks to be refetched, hours; null = not sent. */
+        val updateIntervalHours: Int? = null,
     )
 
     /**
@@ -268,6 +273,7 @@ class HttpSubscriptionFetcher(
                     connection.getHeaderField(SERVER_IDS_HEADER),
                     connection.getHeaderField(WARP_ACCOUNT_HEADER),
                     connection.getHeaderField(WARP_EDGES_HEADER),
+                    updateIntervalHours = updateInterval(connection.getHeaderField(UPDATE_INTERVAL_HEADER)),
                 )
             }
         } finally {
@@ -318,6 +324,12 @@ class HttpSubscriptionFetcher(
         /** Другие адреса, порты и имена WARP от сервиса (`WarpEdges`). */
         const val WARP_EDGES_HEADER = io.github.zapretkvn.android.config.WarpEdges.HEADER
 
+        /** How often the provider asks to be refetched, hours (the header the Windows app and other clients honour). */
+        const val UPDATE_INTERVAL_HEADER = "profile-update-interval"
+
+        /** The header's hours, or null when it is missing or not a positive whole number (a week at most: a bigger value is a provider's typo, not a reason to stop refreshing). */
+        fun updateInterval(value: String?): Int? = value?.trim()?.toIntOrNull()?.takeIf { it > 0 }?.coerceAtMost(168)
+
         fun isServiceReply(headerNames: Collection<String>): Boolean =
             headerNames.any { it.equals(SERVICE_HEADER, ignoreCase = true) }
 
@@ -364,6 +376,24 @@ class SubscriptionSourceStore(
     /** Did this link answer with our service's header before (the mark of [markService])? */
     fun isService(url: String): Boolean = runBlocking {
         mutex.withLock { urlHash(url)?.let { it in readMarks() } ?: false }
+    }
+
+    /** Remembers the `profile-update-interval` of this link (by the URL's hash, like [markService]); null forgets it. Blocking, called from the fetch (IO thread). */
+    fun noteUpdateInterval(url: String, hours: Int?) = runBlocking {
+        mutex.withLock {
+            val hash = urlHash(url) ?: return@withLock
+            val intervals = readIntervals()
+            val next = if (hours == null) intervals - hash else intervals + (hash to hours)
+            if (next != intervals) writeIntervals(next)
+        }
+    }
+
+    /** profile id -> the interval its provider asked for, hours (only the profiles whose provider sent one). */
+    suspend fun updateIntervals(): Map<String, Int> = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            val intervals = readIntervals(); if (intervals.isEmpty()) return@withLock emptyMap()
+            read().mapNotNull { (id, binding) -> urlHash(binding.source.url)?.let(intervals::get)?.let { id to it } }.toMap()
+        }
     }
 
     fun markService(url: String, present: Boolean) = runBlocking {
@@ -504,6 +534,17 @@ class SubscriptionSourceStore(
         return array.mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.takeIf(String::isNotBlank) }.toSet()
     }
 
+    private fun readIntervals(): Map<String, Int> {
+        if (!intervalFile.isFile) return emptyMap()
+        val obj = runCatching { JsonConfig.parse(intervalFile.readText(Charsets.UTF_8)) as? JsonObject }.getOrNull() ?: return emptyMap()
+        return obj.mapNotNull { (hash, value) -> (value as? JsonPrimitive)?.contentOrNull?.toIntOrNull()?.takeIf { it > 0 }?.let { hash to it } }.toMap()
+    }
+
+    private fun writeIntervals(intervals: Map<String, Int>) {
+        val json = buildJsonObject { intervals.toSortedMap().forEach { (hash, hours) -> put(hash, hours) } }
+        writer.writeAtomic(intervalFile, JsonConfig.format(json).toByteArray(Charsets.UTF_8))
+    }
+
     private fun writeMarks(marks: Set<String>) {
         val json = buildJsonArray { marks.sorted().forEach { add(JsonPrimitive(it)) } }
         writer.writeAtomic(serviceFile, JsonConfig.format(json).toByteArray(Charsets.UTF_8))
@@ -568,6 +609,7 @@ class SubscriptionSourceStore(
 
     private val file: File get() = File(root, "index.json")
     private val serviceFile: File get() = File(root, "service.json")
+    private val intervalFile: File get() = File(root, "update-intervals.json")
 
     private companion object {
         const val URL_KEY = "url"

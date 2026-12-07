@@ -32,6 +32,12 @@ object RealSubscription {
         return connection.inputStream.use { it.readBytes().toString(Charsets.UTF_8) }
     }
 
+    /** The live VLESS subscription URL of the test person, for tests that run the app's own fetcher against the real service. Never print it. */
+    val vlessUrl: String by lazy {
+        requireIt()
+        Json.parseToJsonElement(path.readText()).jsonObject.getValue("vless_subscription_url").jsonPrimitive.content
+    }
+
     /** The profile the app stores for the VLESS servers (Xray-owned) of the test person, as raw sing-box JSON. */
     val vlessProfile: String by lazy { profileOf("vless_subscription_url") }
 
