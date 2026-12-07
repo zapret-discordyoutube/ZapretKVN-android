@@ -435,14 +435,17 @@ class AppContainer(
     init {
         if (io.github.zapretkvn.clientreports.DiagnosticsUpload.enabled) io.github.zapretkvn.core.designsystem.DiagnosticUploadHook.upload = ::sendDiagnostics
         // a crash of the previous run: one cleaned summary with its exception type and Kotlin frames (no message: it may carry an address)
-        backgroundScope.launch {
-            kotlinx.coroutines.delay(5_000)   // after the container is built (the summary reads the diagnostics exporter)
-            runCatching { appCrashStore.read() }.getOrNull()?.let { crash ->
-                sendAutomaticDiagnostics("crash", kotlinx.serialization.json.JsonObject(mapOf(
-                    "code" to kotlinx.serialization.json.JsonPrimitive(crash.exceptionType),
-                    "frames" to kotlinx.serialization.json.JsonArray(crash.stack.filter { it.className.startsWith("io.github.zapretkvn") }.take(16).map { kotlinx.serialization.json.JsonPrimitive("${it.className}.${it.methodName}:${it.lineNumber}") }),
-                )))
-            }
+    }
+
+    private val crashChecked = java.util.concurrent.atomic.AtomicBoolean(false)
+    /** A crash of the previous run: one cleaned summary with its exception type and Kotlin frames (no message: it may carry an address). Once per process, from MainActivity.onStart (the container is built by then). */
+    fun sendPreviousCrashDiagnostics() {
+        if (!crashChecked.compareAndSet(false, true)) return
+        runCatching { appCrashStore.read() }.getOrNull()?.let { crash ->
+            sendAutomaticDiagnostics("crash", kotlinx.serialization.json.JsonObject(mapOf(
+                "code" to kotlinx.serialization.json.JsonPrimitive(crash.exceptionType),
+                "frames" to kotlinx.serialization.json.JsonArray(crash.stack.filter { it.className.startsWith("io.github.zapretkvn") }.take(16).map { kotlinx.serialization.json.JsonPrimitive("${it.className}.${it.methodName}:${it.lineNumber}") }),
+            )))
         }
     }
 

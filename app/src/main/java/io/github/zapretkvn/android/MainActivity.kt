@@ -105,6 +105,7 @@ class MainActivity : ComponentActivity() {
         super.onStart()
         // Opening the app refetches our own service's list once it is an hour old (a server-side change reaches people at once, s5x6 2026-12-07).
         (application as ZapretApplication).container.refreshServiceSubscriptionsIfStale()
+        (application as ZapretApplication).container.sendPreviousCrashDiagnostics()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
