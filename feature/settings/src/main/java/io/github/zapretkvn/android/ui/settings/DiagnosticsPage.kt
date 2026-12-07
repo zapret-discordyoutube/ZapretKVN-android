@@ -63,6 +63,8 @@ fun DiagnosticsScreen(
     onRunPathTest: suspend (Boolean, Boolean, (Int, Int) -> Unit) -> Intent = { _, _, _ -> Intent() },
     /** Адрес страницы обращений: открытое зеркало сайта или входная страница Zapret Links; пустая строка — не открывать. */
     onResolveSupportUrl: suspend () -> String = { "" },
+    /** The install's short code («KVN-3F9A-C21B-7E04»): a screenshot of it lets support find this install's reports and journals (owner 2026-12-07). */
+    installCode: String = "",
 ) {
     var toggled by rememberSaveable { mutableStateOf(emptyList<String>()) }
     var logsExpanded by rememberSaveable { mutableStateOf(false) }
@@ -81,6 +83,16 @@ fun DiagnosticsScreen(
     SettingsPageList(contentPadding, tag = "diagnostics-screen") {
         item(key = "summary", contentType = "summary") {
             SummaryCard(summary, vpnState, onCreateDiagnosticShare, onResolveSupportUrl)
+        }
+
+        if (installCode.isNotBlank()) item(key = "install-code", contentType = "install-code") {
+            ZapretCard {
+                Text("Код установки", style = MaterialTheme.typography.titleSmall)
+                androidx.compose.foundation.text.selection.SelectionContainer {
+                    Text(installCode, style = MaterialTheme.typography.titleMedium.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace), modifier = Modifier.testTag("diagnostics-install-code"))
+                }
+                HintText("Назовите его поддержке или пришлите снимок экрана: по нему находятся отчёты и журналы этой установки.")
+            }
         }
 
         item(key = "path-test", contentType = "path-test") {

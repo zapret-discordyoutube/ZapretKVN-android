@@ -177,6 +177,8 @@ data class HomeUi(
     val slowServerSwitch: Boolean = true,
     /** Проверка пути и отчёт о последнем отказе; null — показывать нечего. */
     val failureReport: FailureReportUi? = null,
+    /** Код установки («KVN-3F9A-C21B-7E04»): на карточке ошибки, чтобы по снимку экрана найти журналы этой установки (владелец 2026-12-07). */
+    val installCode: String = "",
     val recentLines: List<LineResultUi> = emptyList(),
     /** Вход через WARP выключен: карточка ошибки предлагает его включить (владелец 2026-11-26). */
     val warpOffer: Boolean = false,
@@ -413,6 +415,7 @@ private fun Hero(ui: HomeUi, callbacks: HomeCallbacks) {
                 onRunPathTest = callbacks.runPathTest,
                 report = ui.failureReport,
                 onSendReport = callbacks.onSendReport,
+                installCode = ui.installCode,
                 warpOffer = ui.warpOffer,
                 onOpenWarpSetting = callbacks.onOpenWarpSetting,
             )
@@ -1159,6 +1162,7 @@ private fun VpnErrorDetails(
     onRunPathTest: suspend (Boolean, Boolean, (Int, Int) -> Unit) -> Intent,
     report: FailureReportUi?,
     onSendReport: () -> Unit,
+    installCode: String = "",
     warpOffer: Boolean = false,
     onOpenWarpSetting: () -> Unit = {},
 ) {
@@ -1233,6 +1237,14 @@ private fun VpnErrorDetails(
             modifier = Modifier.fillMaxWidth(),
             testTag = "vpn-error-share-diagnostics",
         )
+        if (installCode.isNotBlank()) {
+            Text(
+                "Код установки: $installCode",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.testTag("vpn-error-install-code"),
+            )
+        }
         // Отказ запуска чаще всего про путь до сервера: предлагаем проверить его прямо здесь.
         PathTestButton(
             onRunPathTest = onRunPathTest,

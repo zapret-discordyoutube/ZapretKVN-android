@@ -101,6 +101,7 @@ fun HomeRoute(deps: AppDependencies, nav: AppNavigation, padding: PaddingValues)
         slots = slotCards(slotStates, server, hide),
         slowServerSwitch = state.settings.slowServerSwitch,
         failureReport = failureReport?.toUi(),
+        installCode = deps.installCode,
         recentLines = lineResults.map { r ->
             LineResultUi(r.name, java.text.SimpleDateFormat("HH:mm", java.util.Locale.ROOT).format(java.util.Date(r.atMillis)), r.side, r.text)
         },

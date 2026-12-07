@@ -812,8 +812,49 @@ internal class ClientReporter(
         }
     }
 
+    /** The install's short code («KVN-3F9A-C21B-7E04»), shown in Settings and on every failure notice so a screenshot identifies the install (owner 2026-12-07). */
+    val installCode: String get() = io.github.zapretkvn.clientreports.DiagnosticsUpload.shortCode(installId())
+
+    /**
+     * One part of a diagnostics upload (zapret-kvn/next docs/design/diagnostics-upload.md) over the same hosts and routes as the reports: direct first, then through the tunnel; a host
+     * that does not answer, or answers 5xx, is skipped like for a batch. Status (null: nothing answered), the reply text and the Retry-After seconds of a 429.
+     */
+    fun sendDiagnosticsPart(gzipBody: ByteArray): Triple<Int?, String, Int?> {
+        for ((via, open) in listOf(ClientReportContract.SENT_DIRECT to directConnection, ClientReportContract.SENT_TUNNEL to tunnelConnection)) {
+            for (host in hostOrder().take(IngestHosts.TRIES_PER_PATH)) {
+                val answer = postDiagnostics(open, host, gzipBody)
+                if (answer == null || answer.first >= 500) { noteFailed(host); continue }
+                log("diagnostics: часть ${gzipBody.size} Б ($via, ${IngestHosts.domainOf(host)}) → HTTP ${answer.first}")
+                return Triple(answer.first, answer.second, answer.third)
+            }
+        }
+        return Triple(null, "", null)
+    }
+
+    private fun postDiagnostics(open: (URL) -> HttpURLConnection?, host: String, body: ByteArray): Triple<Int, String, Int?>? = runCatching {
+        val connection = open(URL("https://$host/v1/diagnostics")) ?: return null
+        try {
+            connection.requestMethod = "POST"
+            connection.doOutput = true
+            connection.connectTimeout = TIMEOUT_MILLIS
+            connection.readTimeout = TIMEOUT_MILLIS
+            connection.useCaches = false
+            connection.setFixedLengthStreamingMode(body.size)
+            connection.setRequestProperty("Content-Type", "application/json")
+            connection.setRequestProperty("Content-Encoding", "gzip")
+            connection.setRequestProperty("Connection", "close")
+            connection.outputStream.use { it.write(body) }
+            val status = connection.responseCode
+            val stream = if (status < 400) connection.inputStream else connection.errorStream
+            val reply = runCatching { stream?.use { it.readNBytesCompat(MAX_REPLY_BYTES).toString(Charsets.UTF_8) } }.getOrNull().orEmpty()
+            Triple(status, reply, connection.getHeaderField("Retry-After")?.trim()?.toIntOrNull())
+        } finally {
+            connection.disconnect()
+        }
+    }.getOrNull()
+
     @Synchronized
-    private fun installId(): String {
+    fun installId(): String {
         val file = File(root, "install-id")
         runCatching { file.readText().trim() }.getOrNull()?.takeIf(ClientReportContract::isInstallId)?.let { return it }
         val bytes = ByteArray(16).also(SecureRandom()::nextBytes)

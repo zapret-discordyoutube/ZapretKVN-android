@@ -154,6 +154,7 @@ internal fun DiagnosticsRoute(deps: AppDependencies, nav: AppNavigation, padding
         onRunPathTest = deps.runPathTest,
         onResolveSupportUrl = deps.resolveSupportUrl,
         onClearDnsCache = deps.vpn::clearDnsCache,
+        installCode = deps.installCode,
     )
 }
 
