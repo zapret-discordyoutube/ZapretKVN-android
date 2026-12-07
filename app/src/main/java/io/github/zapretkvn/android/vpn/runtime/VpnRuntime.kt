@@ -687,6 +687,7 @@ internal class VpnRuntime(
         // The app's own code (VPN-/DNS-/CFG-…) says nothing about the server: an app error start:<code>, no server report.
         val appFailure = io.github.zapretkvn.android.clientreports.AppErrorFacts.startIsAppFailure(baseFailure.code, networkLost)
         if (reported != null && !appFailure) {
+            container.noteStartFailed()
             container.clientReporter.onStartFailure(
                 generation = token,
                 tag = reported.first,

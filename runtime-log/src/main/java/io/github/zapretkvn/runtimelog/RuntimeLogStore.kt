@@ -108,6 +108,24 @@ class RuntimeLogStore(
     }
 
     /** Удалить все сегменты (кнопка «очистить журнал»). */
+    /**
+     * The newest lines of the journal, at most [maxBytes] of them, oldest first, as the segments hold them (the diagnostics upload, owner 2026-12-07: one button sends the log to the
+     * server). Flushes first, so what was just written is in; a segment being written is read as far as it is on disk.
+     */
+    fun tailLines(maxBytes: Int): List<String> {
+        flush()
+        val kept = ArrayDeque<String>(); var total = 0L
+        for (segment in segments.values.reversed()) {
+            val lines = runCatching { segment.file.readLines(Charsets.UTF_8) }.getOrDefault(emptyList())
+            for (i in lines.indices.reversed()) {
+                val n = lines[i].toByteArray(Charsets.UTF_8).size + 1L
+                if (total + n > maxBytes) return kept.toList()
+                total += n; kept.addFirst(lines[i])
+            }
+        }
+        return kept.toList()
+    }
+
     fun clear(timeoutMillis: Long = FLUSH_TIMEOUT_MILLIS): Boolean {
         if (closed) return false
         val done = CountDownLatch(1)

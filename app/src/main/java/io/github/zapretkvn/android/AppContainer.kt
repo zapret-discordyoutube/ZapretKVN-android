@@ -367,6 +367,85 @@ class AppContainer(
         reporter.flush()
     }
 
+    // ---- diagnostics upload (owner 2026-12-07; contract zapret-kvn/next docs/design/diagnostics-upload.md, intake live 19:12 MSK) ----
+    internal val diagnosticsUpload by lazy {
+        io.github.zapretkvn.clientreports.DiagnosticsUpload(
+            send = clientReporter::sendDiagnosticsPart,
+            installId = clientReporter::installId,
+            platform = "android",
+            version = BuildConfig.VERSION_NAME,
+            channel = "stable",
+            stateFile = File(appContext.noBackupFilesDir, "client-reports/diagnostics-limits.json"),
+            log = { subscriptionFetchJournal.add("diagnostics: $it") },
+        )
+    }
+
+    /** The redacted diagnostic report as the upload's summary, top-level parts that fit 64 KB together (the full report stays in the file the share sheet sends). */
+    private suspend fun diagnosticsSummary(): kotlinx.serialization.json.JsonObject {
+        val report = runCatching { kotlinx.serialization.json.Json.parseToJsonElement(diagnosticExporter.createReport()) as kotlinx.serialization.json.JsonObject }.getOrNull()
+            ?: return kotlinx.serialization.json.JsonObject(emptyMap())
+        val kept = LinkedHashMap<String, kotlinx.serialization.json.JsonElement>(); var size = 0
+        for ((key, value) in report) { val n = value.toString().length; if (size + n > 60_000) continue; kept[key] = value; size += n }
+        return kotlinx.serialization.json.JsonObject(kept)
+    }
+
+    /** «Отправить диагностику»: summary + the newest ~1.25 MB of the runtime log, then the new lines every 30 s for 10 minutes (same upload). Returns the line to show. */
+    suspend fun sendDiagnostics(): String = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        val tail = io.github.zapretkvn.android.diagnostics.RuntimeLog.tailLines(io.github.zapretkvn.clientreports.DiagnosticsUpload.BUTTON_TAIL_BYTES)
+        val result = diagnosticsUpload.sendButton(diagnosticsSummary(), tail, live = true)
+        if (result.sent) backgroundScope.launch(kotlinx.coroutines.Dispatchers.IO) { liveTail(result.uploadId, result.parts + 1, tail.lastOrNull()) }
+        if (result.sent) "${result.message}. Ещё 10 минут досылаются новые строки журнала." else result.message
+    }
+
+    private suspend fun liveTail(uploadId: String, firstPart: Int, lastLine: String?) {
+        val until = System.currentTimeMillis() + io.github.zapretkvn.clientreports.DiagnosticsUpload.LIVE_FOR_MILLIS
+        var part = firstPart; var last = lastLine
+        while (true) {
+            val left = until - System.currentTimeMillis(); val final = left <= io.github.zapretkvn.clientreports.DiagnosticsUpload.LIVE_EVERY_MILLIS
+            kotlinx.coroutines.delay(if (final) left.coerceAtLeast(0) else io.github.zapretkvn.clientreports.DiagnosticsUpload.LIVE_EVERY_MILLIS)
+            val recent = io.github.zapretkvn.android.diagnostics.RuntimeLog.tailLines(1_000_000)
+            val at = last?.let(recent::lastIndexOf) ?: -1
+            val fresh = if (at >= 0) recent.drop(at + 1) else recent
+            if (fresh.isEmpty() && !final) continue
+            val (next, error, closed) = diagnosticsUpload.sendLive(uploadId, part, fresh, final)
+            part = next; last = fresh.lastOrNull() ?: last
+            if (error != null || closed) return
+        }
+    }
+
+    /** Automatic triggers: only a cleaned summary (no log, no addresses), once per trigger per 24 h. */
+    fun sendAutomaticDiagnostics(trigger: String, detail: kotlinx.serialization.json.JsonObject) {
+        // the release build only, like the reports (a debug build or a test run never sends on its own; the button, pressed on purpose, still does)
+        if (!io.github.zapretkvn.clientreports.DiagnosticsUpload.enabled || !io.github.zapretkvn.android.clientreports.ClientReportSwitch.enabled()) return
+        backgroundScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            val summary = kotlinx.serialization.json.JsonObject(mapOf("trigger_detail" to detail, "state" to (diagnosticsSummary()["state"] ?: kotlinx.serialization.json.JsonObject(emptyMap()))))
+            val r = diagnosticsUpload.sendAutomatic(trigger, summary)
+            subscriptionFetchJournal.add("diagnostics: автоматическая «$trigger» ${if (r.sent) "отправлена · ${r.code}" else "не отправлена: ${r.message}"}")
+        }
+    }
+
+    private val failedStarts = java.util.concurrent.ConcurrentLinkedDeque<Long>()
+    /** A start that failed: five within ten minutes send the failures summary (once a day). */
+    fun noteStartFailed() {
+        val now = System.currentTimeMillis(); failedStarts.addLast(now)
+        while (failedStarts.peekFirst()?.let { now - it > 10 * 60 * 1000L } == true) failedStarts.pollFirst()
+        if (failedStarts.size >= 5) sendAutomaticDiagnostics("failures", kotlinx.serialization.json.JsonObject(mapOf("failures" to kotlinx.serialization.json.JsonPrimitive(failedStarts.size), "minutes" to kotlinx.serialization.json.JsonPrimitive(10))))
+    }
+
+    init {
+        if (io.github.zapretkvn.clientreports.DiagnosticsUpload.enabled) io.github.zapretkvn.core.designsystem.DiagnosticUploadHook.upload = ::sendDiagnostics
+        // a crash of the previous run: one cleaned summary with its exception type and Kotlin frames (no message: it may carry an address)
+        backgroundScope.launch {
+            kotlinx.coroutines.delay(5_000)   // after the container is built (the summary reads the diagnostics exporter)
+            runCatching { appCrashStore.read() }.getOrNull()?.let { crash ->
+                sendAutomaticDiagnostics("crash", kotlinx.serialization.json.JsonObject(mapOf(
+                    "code" to kotlinx.serialization.json.JsonPrimitive(crash.exceptionType),
+                    "frames" to kotlinx.serialization.json.JsonArray(crash.stack.filter { it.className.startsWith("io.github.zapretkvn") }.take(16).map { kotlinx.serialization.json.JsonPrimitive("${it.className}.${it.methodName}:${it.lineNumber}") }),
+                )))
+            }
+        }
+    }
+
     val serverLatencyStore = ServerLatencyStore(
         File(appContext.noBackupFilesDir, "server-latency.json"),
         backgroundScope,

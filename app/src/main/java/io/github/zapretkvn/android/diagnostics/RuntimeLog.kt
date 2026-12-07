@@ -358,4 +358,7 @@ object RuntimeLog {
     }
 
     fun clear(): Boolean = store?.clear() ?: false
+
+    /** The newest journal lines for the diagnostics upload (at most [maxBytes]). */
+    fun tailLines(maxBytes: Int): List<String> = store?.tailLines(maxBytes).orEmpty()
 }

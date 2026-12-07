@@ -12,6 +12,7 @@ import io.github.zapretkvn.android.clientreports.ClientReportSwitch
 class ZapretTestRunner : AndroidJUnitRunner() {
     override fun onCreate(arguments: Bundle?) {
         System.setProperty(ClientReportSwitch.PROPERTY, "off")
+        System.setProperty("zapret.kvn.diag_upload", "0")   // the diagnostics button keeps the share sheet in device tests (nothing reaches the live intake)
         super.onCreate(arguments)
     }
 }

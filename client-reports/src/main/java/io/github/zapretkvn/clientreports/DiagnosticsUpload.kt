@@ -50,7 +50,7 @@ class DiagnosticsUpload(
     fun sendButton(summary: JsonObject, logTail: List<String>, live: Boolean): Result {
         if (!enabled) return Result(false, code, "Отправка диагностики ещё не включена на сервере", "", 0)
         if (!allow("button", MAX_BUTTON_PER_DAY)) return Result(false, code, "Сегодня диагностика уже отправлялась пять раз: следующая отправка завтра", "", 0)
-        val uploadId = newId(); val chunks = chunks(logTail); var shownCode = code
+        val uploadId = newId(); val chunks = chunks(logTail, BUTTON_TAIL_BYTES); var shownCode = code
         chunks.forEachIndexed { i, chunk ->
             val last = i == chunks.lastIndex && !live
             val r = sendPart(part(uploadId, i + 1, if (live) 0 else chunks.size, last, "button", if (i == 0) summary else null, chunk))
@@ -58,18 +58,21 @@ class DiagnosticsUpload(
             if (r.first.isNotEmpty()) shownCode = r.first
         }
         note("button")
+        usedBytes = chunks.sumOf { it.toByteArray(Charsets.UTF_8).size.toLong() }
         return Result(true, shownCode, "Диагностика отправлена · $shownCode", uploadId, chunks.size)
     }
 
     /** One step of the live tail: the new lines as the next part(s) of the same upload; null when sent, else the reason it stopped. */
-    fun sendLive(uploadId: String, nextPart: Int, lines: List<String>, final: Boolean): Pair<Int, String?> {
-        var part = nextPart
-        for (chunk in chunks(lines, 1_000_000)) {
-            val r = sendPart(part(uploadId, part, 0, final, "live", null, chunk)); part++
-            if (r.second != null) return part to r.second
-        }
-        return part to null
+    fun sendLive(uploadId: String, nextPart: Int, lines: List<String>, final: Boolean): Triple<Int, String?, Boolean> {
+        // the intake counts the whole upload, tail included (4 MB): the tail uses what the press left, and its last part closes the upload when it is full
+        val room = (MAX_UPLOAD_BYTES - 64 * 1024 - usedBytes).coerceAtLeast(0)
+        val text = chunks(lines, room.coerceAtMost(1_000_000).toInt()).first(); val size = text.toByteArray(Charsets.UTF_8).size.toLong(); usedBytes += size
+        val wanted = lines.sumOf { it.toByteArray(Charsets.UTF_8).size + 1L }
+        val full = size < wanted || room - size <= 16 * 1024
+        val r = sendPart(part(uploadId, nextPart, 0, final || full, "live", null, text))
+        return Triple(nextPart + 1, r.second, final || full)
     }
+    @Volatile private var usedBytes = 0L
 
     /** An automatic trigger: only the cleaned summary (empty log), at most once per trigger per 24 h. */
     fun sendAutomatic(trigger: String, summary: JsonObject): Result {
@@ -122,12 +125,14 @@ class DiagnosticsUpload(
         const val MAX_PART_GZIP_BYTES = 256 * 1024
         const val MAX_UPLOAD_BYTES = 4 * 1024 * 1024
         const val MAX_BUTTON_PER_DAY = 5
+        /** The journal a press sends at once (about 1.25 MB of the newest lines), so the live tail fits the 4 MB of the upload and the intake's day budget (m0ioo 2026-12-07). */
+        const val BUTTON_TAIL_BYTES = 1_250_000
         const val LIVE_FOR_MILLIS = 10 * 60 * 1000L
         const val LIVE_EVERY_MILLIS = 30 * 1000L
         const val AUTOMATIC_EVERY_MILLIS = 24 * 60 * 60 * 1000L
 
-        /** Off until the intake answers 202 on /v1/diagnostics (the button keeps the old share sheet, automatic triggers only write the runtime log). */
-        @Volatile var enabled: Boolean = System.getProperty("zapret.kvn.diag_upload") == "1"
+        /** On since the intake answers 202 on /v1/diagnostics (2026-12-07 19:12 MSK); the JVM property `zapret.kvn.diag_upload=0` turns it off (tests, the instrumentation runner). */
+        @Volatile var enabled: Boolean = System.getProperty("zapret.kvn.diag_upload") != "0"
 
         /** «KVN-3F9A-C21B-7E04»: the first 12 hex of the install id in groups of four. */
         fun shortCode(installId: String): String {
