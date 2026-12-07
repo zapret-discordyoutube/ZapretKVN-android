@@ -325,16 +325,22 @@ private fun SummaryCard(
             )
             Text(vpnState.diagnosticLabel(), style = MaterialTheme.typography.bodyLarge)
         }
+        val uploads = io.github.zapretkvn.core.designsystem.DiagnosticUploadHook.upload != null
         DiagnosticShareButton(
-            label = "Экспортировать диагностику",
+            label = if (uploads) "Отправить диагностику" else "Экспортировать диагностику",
             onCreateDiagnosticShare = onCreateDiagnosticShare,
             modifier = Modifier.fillMaxWidth(),
             onShared = { shared = true },
         )
         HintText(
-            "Создаёт архив: сводку без секретов и подробный журнал работы за последнее время. " +
-                "В журнале есть домены и IP-адреса, в том числе адрес вашего сервера: отправляйте архив только тем, кому доверяете. " +
-                "Затем открывается системное окно отправки.",
+            if (uploads) {
+                "Сводка без секретов и журнал работы за последнее время сразу уходят в поддержку, ещё 10 минут после нажатия досылаются новые строки. " +
+                    "В журнале есть домены и IP-адреса, в том числе адрес вашего сервера. «Передать файлом» — тот же архив через системное окно отправки."
+            } else {
+                "Создаёт архив: сводку без секретов и подробный журнал работы за последнее время. " +
+                    "В журнале есть домены и IP-адреса, в том числе адрес вашего сервера: отправляйте архив только тем, кому доверяете. " +
+                    "Затем открывается системное окно отправки."
+            },
         )
         if (shared) {
             SupportPageButton(onResolveSupportUrl)

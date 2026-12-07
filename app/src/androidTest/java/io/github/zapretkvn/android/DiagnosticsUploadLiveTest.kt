@@ -8,6 +8,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -53,7 +54,15 @@ class DiagnosticsUploadLiveTest {
             container.vpnController.publish(token, VpnConnectionState.Error("Сервер не ответил"))
         }
         composeRule.waitUntil(15_000) { composeRule.onAllNodes(hasTestTag("vpn-error-install-code")).fetchSemanticsNodes().isNotEmpty() }
-        shot("diag-home-error")
+        // the app may reset a published state when its own controller settles: show the failure again until the code line stays on screen, then take the picture
+        var pictured = false
+        repeat(5) {
+            if (pictured) return@repeat
+            composeRule.runOnUiThread { val token = container.vpnController.nextGeneration(); container.vpnController.publish(token, VpnConnectionState.Error("Сервер не ответил")) }
+            composeRule.waitUntil(10_000) { composeRule.onAllNodes(hasTestTag("vpn-error-install-code")).fetchSemanticsNodes().isNotEmpty() }
+            composeRule.onNodeWithTag("vpn-error-install-code").performScrollTo(); composeRule.waitForIdle(); Thread.sleep(1500)
+            if (composeRule.onAllNodes(hasTestTag("vpn-error-install-code")).fetchSemanticsNodes().isNotEmpty()) { shot("diag-home-error"); pictured = true }
+        }
 
         // Settings › Дополнительно › Диагностика: the code card, then the button
         composeRule.onNode(hasText("Настройки") and hasClickAction()).performClick()
