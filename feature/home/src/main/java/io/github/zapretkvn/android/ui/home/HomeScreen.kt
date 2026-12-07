@@ -464,6 +464,16 @@ private fun Hero(ui: HomeUi, callbacks: HomeCallbacks) {
                     .testTag("home-change-server"),
             ) { Text(LINK_LOST_CHANGE_SERVER) }
         }
+        // The install code in the corner of the main card (owner 2026-12-07): a screenshot of the main screen already tells support which install it is.
+        if (ui.installCode.isNotBlank()) {
+            Text(
+                ui.installCode,
+                style = MaterialTheme.typography.labelSmall.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace),
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                textAlign = TextAlign.End,
+                modifier = Modifier.fillMaxWidth().testTag("home-install-code"),
+            )
+        }
     }
 }
 
