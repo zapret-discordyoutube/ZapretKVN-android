@@ -59,6 +59,23 @@ class RuntimeLogStoreTest {
     }
 
     @Test
+    fun `an idle writer sleeps untimed once its lines are on disk and still flushes new lines by itself`() {
+        val store = store(max = 1_000_000, segment = 100_000)
+        fun writerStates() = Thread.getAllStackTraces().keys.filter { it.name == "runtime-log-writer" && it.isAlive }.map { it.state }
+        fun waitFor(what: String, check: () -> Boolean) {
+            val until = System.currentTimeMillis() + 5_000
+            while (!check()) { assertTrue(what, System.currentTimeMillis() < until); Thread.sleep(50) }
+        }
+        // nothing written yet: the writer blocks without a timeout (no wake-ups every 400 ms in an idle VPN process)
+        waitFor("idle writer blocks untimed") { writerStates() == listOf(Thread.State.WAITING) }
+        // a line reaches the disk with no flush() call: the timed wait is used while bytes are unflushed
+        store.log(LogLayer.App, 3, "first line after idle")
+        waitFor("the line is flushed by the writer itself") { runCatching { decodeAll().any { it.text == "first line after idle" } }.getOrDefault(false) }
+        // and then the writer goes back to the untimed sleep
+        waitFor("writer sleeps untimed again") { writerStates() == listOf(Thread.State.WAITING) }
+    }
+
+    @Test
     fun `total size never exceeds the cap and the oldest segments go first`() {
         val store = store(max = 10_000, segment = 2_000)
         repeat(400) { store.log(LogLayer.Core, 4, "line number $it padding padding padding padding") }

@@ -100,6 +100,10 @@ written during the export.
 - `log()` never blocks: a queue of 32,768 records, written by a separate thread. An overflow is counted
   (`dropped_lines`) and a line "очередь переполнена, потеряно строк: N" ("queue overflowed, N lines lost") is
   written to the log.
+- The writer thread does not wake while there is nothing to write (0.6.97). It flushes about every 0.5 s while lines arrive.
+  Once everything is on disk it blocks until the next line, a flush or a stop. Up to 0.6.96 it woke every 400 ms for good:
+  about 150 wake-ups a minute in the VPN process, with the screen off too. `RuntimeLogStoreTest` checks that an idle writer
+  waits without a timeout and still writes a new line by itself.
 - A disk write failure does not take the VPN down: the lines count as lost, and re-opening the segment is
   retried at most once every 5 s.
 - A masking failure never lets a raw line through: "строка не записана" ("line not written") is written

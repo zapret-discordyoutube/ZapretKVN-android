@@ -85,6 +85,9 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import io.github.zapretkvn.android.diagnostics.VpnErrorContext
 import io.github.zapretkvn.android.diagnostics.VpnErrorExplainer
 import io.github.zapretkvn.android.network.probes.services.ServiceAvailabilityState
@@ -665,13 +668,16 @@ private fun Modifier.spinningArc(color: Color): Modifier {
     }
 }
 
-/** Таймер сессии обновляет только сам себя, раз в секунду. */
+/** Таймер сессии обновляет только сам себя, раз в секунду, и только пока экран приложения виден (свёрнутое приложение не просыпается). */
 @Composable
 private fun ElapsedTime(sinceEpochMillis: Long) {
-    val now by produceState(System.currentTimeMillis(), sinceEpochMillis) {
-        while (true) {
-            value = System.currentTimeMillis()
-            delay(1_000)
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val now by produceState(System.currentTimeMillis(), sinceEpochMillis, lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                value = System.currentTimeMillis()
+                delay(1_000)
+            }
         }
     }
     Row(

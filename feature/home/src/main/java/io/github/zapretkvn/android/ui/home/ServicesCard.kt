@@ -24,6 +24,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import io.github.zapretkvn.android.network.probes.services.ServiceAvailabilityState
 import io.github.zapretkvn.android.network.probes.services.ServiceCatalog
 import io.github.zapretkvn.android.network.probes.services.ServiceId
@@ -54,10 +57,14 @@ fun ServicesCard(
 ) {
     val current = state()
     val hasResult = current.items.isNotEmpty()
-    val now by produceState(System.currentTimeMillis(), hasResult) {
-        while (hasResult) {
-            value = System.currentTimeMillis()
-            delay(AGE_REFRESH_MILLIS)
+    // the age label ticks only while the screen is visible: a minimised app does not wake for it
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val now by produceState(System.currentTimeMillis(), hasResult, lifecycle) {
+        if (hasResult) lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                value = System.currentTimeMillis()
+                delay(AGE_REFRESH_MILLIS)
+            }
         }
     }
     val ui = if (offline) directServicesCardUi(current, now, services) else servicesCardUi(current, now, services)

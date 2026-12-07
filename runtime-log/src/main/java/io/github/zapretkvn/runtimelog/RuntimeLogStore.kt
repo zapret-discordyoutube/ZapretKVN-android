@@ -68,6 +68,8 @@ class RuntimeLogStore(
     private var nextSequence = 1L
     private var pendingDropped = 0L
     private var lastFlushNanos = System.nanoTime()
+    /** Bytes written since the last flush (writer thread only): only then the idle wait is timed. */
+    private var unflushed = false
     private var lastOpenFailureNanos = System.nanoTime() - REOPEN_NANOS
     private val line = StringBuilder(512)
 
@@ -199,8 +201,10 @@ class RuntimeLogStore(
         val batch = ArrayList<Item>(BATCH_SIZE)
         var running = true
         while (running) {
+            // Idle with everything on disk: sleep until the next line instead of waking every IDLE_FLUSH_MILLIS (150 wake-ups a minute
+            // in the VPN process with the screen off, owner 2026-12-07 «reduce the background load everywhere»). Unflushed bytes keep the timed wait.
             val first = try {
-                queue.poll(IDLE_FLUSH_MILLIS, TimeUnit.MILLISECONDS)
+                if (unflushed) queue.poll(IDLE_FLUSH_MILLIS, TimeUnit.MILLISECONDS) else queue.take()
             } catch (_: InterruptedException) {
                 break
             }
@@ -274,6 +278,7 @@ class RuntimeLogStore(
         val stream = out ?: return
         try {
             stream.write(bytes)
+            unflushed = true
         } catch (_: java.io.IOException) {
             // Диск недоступен: журнал не должен ронять работу VPN. Строка считается потерянной.
             dropped.incrementAndGet()
@@ -326,6 +331,7 @@ class RuntimeLogStore(
             out?.flush()
         } catch (_: java.io.IOException) {
         }
+        unflushed = false
         lastFlushNanos = System.nanoTime()
     }
 
