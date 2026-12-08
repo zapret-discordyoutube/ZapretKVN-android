@@ -398,7 +398,7 @@ class AppContainer(
     }
 
     private suspend fun liveTail(uploadId: String, firstPart: Int, lastLine: String?) {
-        val until = System.currentTimeMillis() + io.github.zapretkvn.clientreports.DiagnosticsUpload.LIVE_FOR_MILLIS
+        val until = System.currentTimeMillis() + io.github.zapretkvn.clientreports.DiagnosticsUpload.liveForMillis
         var part = firstPart; var last = lastLine
         while (true) {
             val left = until - System.currentTimeMillis(); val final = left <= io.github.zapretkvn.clientreports.DiagnosticsUpload.LIVE_EVERY_MILLIS

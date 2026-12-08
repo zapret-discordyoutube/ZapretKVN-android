@@ -13,9 +13,11 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import io.github.zapretkvn.android.diagnostics.RuntimeLog
 import io.github.zapretkvn.android.vpn.VpnConnectionState
 import io.github.zapretkvn.clientreports.DiagnosticsUpload
 import io.github.zapretkvn.core.designsystem.DiagnosticUploadHook
+import io.github.zapretkvn.runtimelog.LogLayer
 import java.io.File
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
@@ -45,6 +47,7 @@ class DiagnosticsUploadLiveTest {
     fun theButtonSendsToTheLiveIntakeAndTheCodeIsShownEverywhere() {
         assumeTrue("opt-in: -e liveDiag 1", InstrumentationRegistry.getArguments().getString("liveDiag") == "1")
         DiagnosticsUpload.enabled = true
+        DiagnosticsUpload.liveForMillis = 75_000L; DiagnosticsUpload.lastLive = null   // the live tail closes within the test (part M+1, M+2, then final=true)
         DiagnosticUploadHook.upload = container::sendDiagnostics
         val code = container.clientReporter.installCode
 
@@ -77,5 +80,12 @@ class DiagnosticsUploadLiveTest {
         shot("diag-settings-sent")
         composeRule.onNode(hasText("Диагностика отправлена · $code", substring = true)).assertExists()
         android.util.Log.i("KvnDiagLive", "sent with code $code")
+
+        // the live tail: new runtime-log lines go out every 30 s as parts of the same upload and the last one closes it; a refused part stops it with an error
+        var i = 0
+        while (DiagnosticsUpload.lastLive?.contains("final=true") != true && i < 60) { RuntimeLog.log(LogLayer.App, 4, "строка живого хвоста $i"); i++; Thread.sleep(2_500) }
+        val live = DiagnosticsUpload.lastLive
+        android.util.Log.i("KvnDiagLive", "live tail: $live")
+        org.junit.Assert.assertTrue("the live tail did not close: $live", live?.contains("final=true") == true && live.endsWith("error=null"))
     }
 }

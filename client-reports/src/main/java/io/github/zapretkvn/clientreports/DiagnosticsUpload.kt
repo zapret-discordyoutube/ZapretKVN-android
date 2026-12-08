@@ -70,6 +70,7 @@ class DiagnosticsUpload(
         val wanted = lines.sumOf { it.toByteArray(Charsets.UTF_8).size + 1L }
         val full = size < wanted || room - size <= 16 * 1024
         val r = sendPart(part(uploadId, nextPart, 0, final || full, "live", null, text))
+        lastLive = "part=$nextPart final=${final || full} error=${r.second}"
         return Triple(nextPart + 1, r.second, final || full)
     }
     @Volatile private var usedBytes = 0L
@@ -130,6 +131,11 @@ class DiagnosticsUpload(
         const val LIVE_FOR_MILLIS = 10 * 60 * 1000L
         const val LIVE_EVERY_MILLIS = 30 * 1000L
         const val AUTOMATIC_EVERY_MILLIS = 24 * 60 * 60 * 1000L
+
+        /** How long the live tail runs; only the whole-cycle device test shortens it (DiagnosticsUploadLiveTest), so its closing part (final=true) is seen. */
+        @Volatile var liveForMillis: Long = LIVE_FOR_MILLIS
+        /** The outcome of the latest live part («part=N final=… error=…»), for that test and nothing else. */
+        @Volatile var lastLive: String? = null
 
         /** On since the intake answers 202 on /v1/diagnostics (2026-12-07 19:12 MSK); the JVM property `zapret.kvn.diag_upload=0` turns it off (tests, the instrumentation runner). */
         @Volatile var enabled: Boolean = System.getProperty("zapret.kvn.diag_upload") != "0"
