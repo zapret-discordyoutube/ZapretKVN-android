@@ -88,6 +88,9 @@ internal class PathSupervisor(
 
     val busy: Boolean get() = state != State.Idle
 
+    /** How long [serverId] is still out after a confirmed failure (0 = it is not): the way back to the person's pick waits for it. */
+    fun outRemainingMillis(serverId: String): Long = ((deadUntil[serverId] ?: return 0L) - monotonicMillis()).coerceAtLeast(0L)
+
     /**
      * Новый жизненный цикл подключения, ручной выбор сервера или новая сеть:
      * всё, что было известно о серверах, могло устареть.

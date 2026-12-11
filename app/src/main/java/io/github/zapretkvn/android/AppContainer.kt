@@ -457,6 +457,9 @@ class AppContainer(
     /** Servers a service slot had to leave (docs/SERVICE_SLOTS.md): only slot placement reads them. */
     internal val slotServerMarks = SlotServerMarks(File(appContext.noBackupFilesDir, "slot-server-marks.json"), backgroundScope)
 
+    /** The person's own server per profile and the wait to return to it after a failover (owner 2026-12-11, FailbackPlan). */
+    internal val failbackStore = io.github.zapretkvn.android.engines.failover.FailbackStore(File(appContext.noBackupFilesDir, "failback.json"), backgroundScope)
+
     /**
      * Страна сервера по его адресу: офлайн-таблица GeoIP из ассетов плюс разовое разрешение
      * имён по DoH (раз в 7 суток на хост). VPN-рантайм не затрагивается.

@@ -47,6 +47,7 @@ fun SettingsMainScreen(
     onOpenPage: (SettingsPage) -> Unit,
     onThemeSelected: (ThemeMode) -> Unit,
     onSlowServerSwitchChange: (Boolean) -> Unit,
+    onReturnToPickChange: (Boolean) -> Unit = {},
     onConnectOnLaunchChange: (Boolean) -> Unit = {},
     onHideServerAddressesChange: (Boolean) -> Unit,
     onDynamicColorChange: (Boolean) -> Unit,
@@ -113,6 +114,18 @@ fun SettingsMainScreen(
                     onCheckedChange = onSlowServerSwitchChange,
                     modifier = Modifier.testTag("slow-server-switch"),
                     switchDescription = "Переключать при низкой скорости",
+                )
+                RowDivider()
+                SwitchRow(
+                    title = "Возвращаться на свой сервер",
+                    subtitle = "Если приложение ушло с выбранного вами сервера из-за сбоя, оно изредка проверяет его " +
+                        "(через 3, 5, 10, 20, потом каждые 30 минут, пока экран включён, не дольше суток) " +
+                        "и само возвращается, как только он снова отвечает.",
+                    icon = ZapretIcons.Power,
+                    checked = ui.returnToPick,
+                    onCheckedChange = onReturnToPickChange,
+                    modifier = Modifier.testTag("return-to-pick"),
+                    switchDescription = "Возвращаться на свой сервер",
                 )
                 RowDivider()
                 SwitchRow(

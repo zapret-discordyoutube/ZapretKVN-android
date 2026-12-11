@@ -7,6 +7,7 @@ import io.github.zapretkvn.android.diagnostics.RuntimeErrors
 import io.github.zapretkvn.android.diagnostics.RuntimeLog
 import io.github.zapretkvn.android.diagnostics.VpnFailureStates
 import io.github.zapretkvn.android.diagnostics.VpnTestHooks
+import io.github.zapretkvn.android.engines.failover.FailbackPlan
 import io.github.zapretkvn.android.engines.failover.LatencyHint
 import io.github.zapretkvn.android.engines.failover.SlowServerSwitchEngine
 import io.github.zapretkvn.android.engines.failover.SlowServerSwitchPolicy
@@ -112,6 +113,17 @@ internal class ServerSwitchCoordinator(
     private val videoVerdicts = Channel<SlowVideoDetector.Verdict>(Channel.CONFLATED)
 
     private var videoJob: Job? = null
+
+    /**
+     * Возврат на свой сервер после автозамены (владелец 2026-12-11): выбор человека хранится отдельно от текущего, после
+     * ухода с него из-за сбоя он изредка проверяется (3, 5, 10, 20, потом каждые 30 мин, не дольше суток) и, как только
+     * отвечает, соединение возвращается на него. Проверки идут только на шаге цикла выборки, то есть пока экран горит:
+     * своего таймера нет (I6-03). Состояние на диске по профилю: FailbackStore.
+     */
+    private val failback = FailbackPlan()
+    private var failbackProfile: String? = null
+    private var failbackJob: Job? = null
+    @Volatile private var returnToPickEnabled = true
 
     /** Пассивный детектор «подключено, но данные не идут»; без таймеров и своих запросов. */
     private val stallDetector = StallDetector()
@@ -271,6 +283,7 @@ internal class ServerSwitchCoordinator(
         if (sessions.active() !== session || session.generation != controller.currentGeneration()) return
         when (outcome) {
             SwitchOutcome.Committed -> {
+                notePersonConnected(session, outboundTag)
                 setPathStatus(session, PathStatus.Ok, "выбранный сервер подключён")
                 host.showForeground(ForegroundState.Connected)
                 controller.clearConnectionIdentity(session.generation)
@@ -415,6 +428,10 @@ internal class ServerSwitchCoordinator(
             "Запуск: ${deadIds.joinToString { server(it) }} не прошли проверку (${code.name}); " +
                 "подключение через ${server(toId)}, ядро не перезапускалось.",
         )
+        bindFailback(session)
+        // The first dead line is the profile's own selection: on an install that has no pick recorded yet it is the pick.
+        if (failback.pickId.isEmpty()) deadIds.firstOrNull()?.let { failback.personConnected(it) }
+        deadIds.forEach { noteLeftFailed(session, it, toId) }
     }
 
     fun onInjectedFailure(session: CoreSession, code: HysteriaFailureCode) {
@@ -482,6 +499,7 @@ internal class ServerSwitchCoordinator(
         when (outcome) {
             SwitchOutcome.Committed -> {
                 supervisor.onSwitchResult(episode, committed = true)
+                noteLeftFailed(session, fromId, toId)
                 // Общий бюджет автоматики: «умная проверка» после автозамены выдерживает свою
                 // паузу и считает переключение в часовом лимите — без второго переключения подряд.
                 smartPolicy.onSwitch()
@@ -692,6 +710,163 @@ internal class ServerSwitchCoordinator(
         sessions.active()?.let(::applySpeedMonitor)
     }
 
+    /** Настройка «Возвращаться на свой сервер» (по умолчанию включена). */
+    fun onReturnToPickSetting(enabled: Boolean) {
+        returnToPickEnabled = enabled
+    }
+
+    // ---- Возврат на свой сервер (владелец 2026-12-11) ----
+
+    private fun bindFailback(session: CoreSession) {
+        if (failbackProfile == session.profileId) return
+        failbackJob?.cancel()
+        failback.restore(container.failbackStore.get(session.profileId), epochClock())
+        failbackProfile = session.profileId
+    }
+
+    private fun saveFailback(session: CoreSession) {
+        if (failbackProfile == session.profileId) container.failbackStore.put(session.profileId, failback.state())
+    }
+
+    private fun notePersonConnected(session: CoreSession, id: String) {
+        bindFailback(session)
+        val waiting = failback.pending
+        failback.personConnected(id)
+        if (failback.pending) {
+            timeline("Подключение на ${server(id)}, куда приложение ушло само: возврат на свой ${server(failback.pickId)} ждёт его ответа.")
+        } else if (waiting && id == failback.pickId) {
+            timeline("Свой ${server(id)} выбран снова: возвращаться больше не нужно.")
+        }
+        saveFailback(session)
+    }
+
+    private fun noteLeftFailed(session: CoreSession, fromId: String, toId: String) {
+        bindFailback(session)
+        val now = epochClock()
+        if (failback.leftFailed(fromId, toId, now)) {
+            timeline(
+                "Свой ${server(fromId)} оставлен из-за сбоя: проверю его примерно через " +
+                    "${maxOf(1L, (failback.nextAt - now) / 60_000L)} мин и вернусь, когда ответит.",
+            )
+        }
+        saveFailback(session)
+    }
+
+    /** One look at the plan: is the pick due, may it be checked now. Runs on the screen-on sampling step only. */
+    private fun failbackTick(session: CoreSession) {
+        if (!isCurrent(session) || !screenInteractive || failbackJob?.isActive == true || operationActive() || supervisor.busy) return
+        bindFailback(session)
+        if (!failback.pending) return
+        val now = epochClock()
+        if (!failback.expired(now) && !failback.due(now)) return   // nearly every step ends here: no plan is built until the pick is due
+        val plan = currentPlan(session) ?: return
+        val pick = failback.pickId
+        if (failback.expired(now)) {
+            failback.stop()
+            saveFailback(session)
+            timeline("Свой ${server(pick)} не отвечал сутки: больше не проверяется, соединение остаётся на ${server(plan.currentId)}.")
+            return
+        }
+        if (plan.currentId == pick) {
+            failback.returned(now)
+            saveFailback(session)
+            return
+        }
+        if (plan.targets.none { it.id == pick }) {
+            failback.stop()
+            saveFailback(session)
+            timeline("Своего ${server(pick)} больше нет в профиле: возвращаться некуда.")
+            return
+        }
+        if (!returnToPickEnabled || !failback.due(now)) return
+        val out = supervisor.outRemainingMillis(pick)
+        if (out > 0) {
+            failback.postpone(now + out)
+            return
+        }
+        val groupTag = plan.groupTag
+        failbackJob = scope.launch {
+            val verdict = try {
+                session.checkServerFirst(groupTag, pick)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Throwable) {
+                RelayVerdict.Unknown
+            }
+            postToActor { onFailbackChecked(session, groupTag, pick, verdict) }
+        }
+    }
+
+    private fun onFailbackChecked(session: CoreSession, groupTag: String, pick: String, verdict: RelayVerdict) {
+        if (!isCurrent(session) || !failback.pending || failback.pickId != pick) return
+        val now = epochClock()
+        if (verdict != RelayVerdict.Alive) {
+            val wait = failback.noAnswer(now)
+            saveFailback(session)
+            timeline(
+                "Свой ${server(pick)} пока не отвечает (проверка ${failback.checks}, ${verdict.name}); " +
+                    "следующая примерно через ${maxOf(1L, wait / 60_000L)} мин.",
+            )
+            return
+        }
+        if (operationActive() || supervisor.busy) return   // another switch runs: the next sampling step looks again
+        val fromId = currentPlan(session)?.currentId.orEmpty()
+        timeline("Свой ${server(pick)} снова отвечает: возвращаюсь на него.")
+        setPathStatus(session, PathStatus.Switching, "возврат на свой сервер")
+        runOperation(Operation.Failover) { previous ->
+            previous?.cancelAndJoin()
+            val outcome = switcher.switchOrRollback(
+                session,
+                groupTag,
+                pick,
+                SwitchVerifier { candidateSession, json -> verifyCandidate(candidateSession, json) },
+            )
+            postToActor { onReturnDone(session, fromId, pick, outcome) }
+        }
+    }
+
+    private fun onReturnDone(session: CoreSession, fromId: String, pick: String, outcome: SwitchOutcome) {
+        if (!isCurrent(session)) return
+        val now = epochClock()
+        when (outcome) {
+            SwitchOutcome.Committed -> {
+                failback.returned(now)
+                saveFailback(session)
+                supervisor.recordExternalSwitch()
+                smartPolicy.onSwitch()
+                session.resetThroughputWindow()
+                stallDetector.reset()
+                setLinkLost(session, false, "возврат на ${server(pick)}")
+                setPathStatus(session, PathStatus.Ok, "свой сервер снова подключён")
+                controller.clearConnectionIdentity(session.generation)
+                onExitChanged(session)
+                ensureIpv4Policy(session, pick)
+                controller.publishMessage(session.generation, "Ваш сервер ${server(pick)} снова отвечает: возвращаюсь на него.")
+                host.showForeground(ForegroundState.Connected, detail = "Снова на своём сервере ${server(pick)}")
+            }
+            is SwitchOutcome.RolledBack -> {
+                val wait = failback.noAnswer(now)
+                saveFailback(session)
+                setPathStatus(session, PathStatus.Ok, "свой сервер не прошёл проверку")
+                timeline(
+                    "Свой ${server(pick)} ответил на проверку, но не прошёл проверку после переключения " +
+                        "(${VpnFailureStates.from(outcome.error).code}): остаёмся на ${server(fromId)}, " +
+                        "следующая проверка примерно через ${maxOf(1L, wait / 60_000L)} мин.",
+                )
+            }
+            is SwitchOutcome.CoreUnreachable -> {
+                timeline("Ядро не приняло команду возврата на свой сервер; перезапуск VPN.")
+                ops.restart(
+                    profileId = session.profileId,
+                    reason = "Перезапуск после сбоя управления ядром",
+                    startId = 0,
+                    updaterRouting = null,
+                    expectedGeneration = session.generation,
+                )
+            }
+        }
+    }
+
     /** Настройка «переключать сервер при медленном YouTube» (по умолчанию выключена). */
     fun onYoutubeSwitchSetting(enabled: Boolean) {
         youtubeSwitchEnabled = enabled
@@ -706,6 +881,7 @@ internal class ServerSwitchCoordinator(
             sessions.active()?.let { session ->
                 applySpeedMonitor(session)
                 applyVideoLoop(session)
+                if (interactive) failbackTick(session)
             }
         }
     }
@@ -726,6 +902,8 @@ internal class ServerSwitchCoordinator(
                 delay(if (RuntimeLog.videoActive()) VIDEO_FAST_MILLIS else VIDEO_IDLE_MILLIS)
                 val verdict = withContext(Dispatchers.IO) { runCatching { session.sampleFlows().verdict }.getOrNull() }
                 if (verdict != null) postToActor { onVideoVerdict(session, verdict) }
+                // The way back to the person's own server looks at its plan on the same step: no timer of its own, only while the screen is on.
+                postToActor { failbackTick(session) }
             }
         }
     }
@@ -806,6 +984,9 @@ internal class ServerSwitchCoordinator(
 
     /** Сессия стала активной: привязать антифлап к профилю и открыть монитор скорости. */
     fun onSessionActivated(session: CoreSession) {
+        bindFailback(session)
+        // The start of a session is the person's connect: the selection it starts on is the pick, unless it is the line the app moved to while it waits.
+        currentPlan(session)?.currentId?.let { notePersonConnected(session, it) }
         smartPolicy.bindProfile(session.profileId)
         youtubePolicy.bindProfile(session.profileId)
         slots.onSessionActivated(session)
@@ -911,6 +1092,11 @@ internal class ServerSwitchCoordinator(
             supervisor.recordExternalSwitch()
             controller.clearConnectionIdentity(session.generation)
             onExitChanged(session)
+            val movedTo = currentPlan(session)?.currentId
+            if (movedTo != null) {
+                failback.movedBy(movedTo, epochClock())
+                saveFailback(session)
+            }
         }
 
         override fun announce(session: CoreSession, message: String, notificationDetail: String) {

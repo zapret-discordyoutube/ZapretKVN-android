@@ -66,6 +66,7 @@ class UiSettingsStore(
                 blockQuic = preferences[BLOCK_QUIC] ?: true,
                 resetStalledFlows = preferences[RESET_STALLED_FLOWS] ?: true,
                 youtubeSwitch = preferences[YOUTUBE_SWITCH] ?: false,
+                returnToPick = preferences[RETURN_TO_PICK] ?: true,
                 serviceSlots = preferences[SERVICE_SLOTS] ?: false,
                 slotPins = SlotPins.decode(preferences[SLOT_PINS]),
                 dnsOverride = DnsOverride(
@@ -200,6 +201,10 @@ class UiSettingsStore(
 
     suspend fun setYoutubeSwitch(enabled: Boolean) {
         dataStore.edit { it[YOUTUBE_SWITCH] = enabled }
+    }
+
+    suspend fun setReturnToPick(enabled: Boolean) {
+        dataStore.edit { it[RETURN_TO_PICK] = enabled }
     }
 
     /** Закрепляет сервер за слотом ([tag] = null: слот снова выбирает сам). Чтение и запись одной транзакцией. */
@@ -354,6 +359,7 @@ class UiSettingsStore(
         val BLOCK_QUIC = booleanPreferencesKey("block_quic")
         val RESET_STALLED_FLOWS = booleanPreferencesKey("reset_stalled_flows")
         val YOUTUBE_SWITCH = booleanPreferencesKey("youtube_switch")
+        val RETURN_TO_PICK = booleanPreferencesKey("return_to_pick")
         val SERVICE_SLOTS = booleanPreferencesKey("service_slots")
         val SLOT_PINS = stringPreferencesKey("slot_pins")
         val DNS_OVERRIDE_ENABLED = booleanPreferencesKey("dns_override_enabled")

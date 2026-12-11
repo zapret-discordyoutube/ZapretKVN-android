@@ -222,6 +222,7 @@ class DiagnosticExporter(
                     put("block_quic", settings.blockQuic)
                     put("reset_stalled_flows", settings.resetStalledFlows)
                     put("youtube_switch", settings.youtubeSwitch)
+                    put("return_to_pick", settings.returnToPick)
                     put("service_slots", settings.serviceSlots)
                     put(
                         "override_active",
