@@ -18,13 +18,14 @@ fun ServicesRoute(deps: AppDependencies, padding: PaddingValues) {
     val vpnState by deps.vpn.state.collectAsStateWithLifecycle()
     val slotStates by deps.vpn.slotStates.collectAsStateWithLifecycle()
     val groups by deps.vpn.selectorGroups.collectAsStateWithLifecycle()
+    val hostCountries by deps.profiles.serverCountries.collectAsStateWithLifecycle()
 
     val connected = vpnState is VpnConnectionState.Connected
     val hide = state.hideActiveAddresses
     val mainTag = if (connected) groups.primaryGroup()?.selected else null
     val ui = remember(
         state.settings.serviceSlots, connected, slotStates, state.profiles, state.serverSummaries,
-        state.settings.activeProfileId, state.settings.slotPins, hide, mainTag,
+        state.settings.activeProfileId, state.settings.slotPins, hide, mainTag, hostCountries,
     ) {
         buildServicesUi(
             enabled = state.settings.serviceSlots,
@@ -39,6 +40,7 @@ fun ServicesRoute(deps: AppDependencies, padding: PaddingValues) {
                 val masked = ScreenshotPrivacy.serverLabel(tag, hide)
                 if (masked != tag) masked else ServerName.parse(tag).title
             },
+            hostCountriesFor = { profileId -> state.hostCountriesFor(profileId, hostCountries) },
         )
     }
     ServicesScreen(

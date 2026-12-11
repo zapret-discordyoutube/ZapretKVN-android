@@ -6,6 +6,8 @@ import io.github.zapretkvn.android.profiles.ProfileServerSummary
 import io.github.zapretkvn.android.slots.SLOT_SERVER_TYPES
 import io.github.zapretkvn.android.slots.ServerRef
 import io.github.zapretkvn.android.vpn.SlotState
+import io.github.zapretkvn.android.ui.servers.summaryCountryHints
+import io.github.zapretkvn.core.uimodel.CountryGuess
 import io.github.zapretkvn.core.uimodel.ScreenshotPrivacy
 import io.github.zapretkvn.core.uimodel.ServerName
 import io.github.zapretkvn.core.uimodel.protocolLabel
@@ -73,9 +75,13 @@ fun buildServicesUi(
     pins: Map<String, String>,
     hide: Boolean,
     mainServerTitle: String?,
+    /** Host → country table of a profile (the same guess as the «Серверы» tab), so a server without a flag in its name still gets one (owner 2026-12-11: «flags must be everywhere»). */
+    hostCountriesFor: (String) -> Map<String, String> = { emptyMap() },
 ): ServicesUi {
     fun normalized(pin: String): String? = ServerRef.parse(pin)?.encode() ?: activeProfileId?.let { ServerRef(it, pin).encode() }
     val orderedProfiles = profiles.sortedByDescending { it.id == activeProfileId }
+    val hints = orderedProfiles.associate { profile -> profile.id to (summaries[profile.id]?.let { summaryCountryHints(it, hostCountriesFor(profile.id)) } ?: emptyMap()) }
+    fun flagOf(profileId: String?, tag: String): String? = ServerName.parse(tag).flag ?: hints[profileId]?.get(tag)?.let(CountryGuess::flagOf)
 
     fun serverUi(profileId: String, tag: String, type: String, current: String?, pinned: String?): ServiceServerUi {
         val ref = ServerRef(profileId, tag).encode()
@@ -84,7 +90,7 @@ fun buildServicesUi(
         return ServiceServerUi(
             ref = ref,
             title = if (masked != tag) masked else parsed.title,
-            flag = parsed.flag,
+            flag = flagOf(profileId, tag),
             protocol = protocolLabel(type),
             current = ref == current,
             pinned = ref == pinned,
@@ -116,7 +122,7 @@ fun buildServicesUi(
                 val masked = ScreenshotPrivacy.serverLabel(it.serverName, hide)
                 if (masked != it.serverName) masked else parsed?.title
             } ?: pinnedServer?.second?.title,
-            flag = if (slot != null) parsed?.flag else pinnedServer?.second?.flag,
+            flag = if (slot != null) slot.serverRef?.let(ServerRef::parse)?.let { flagOf(it.profileId, it.tag) } ?: parsed?.flag else pinnedServer?.second?.flag,
             profileName = if (slot != null) slot.profileName else pinnedServer?.first?.takeUnless { it.active }?.name,
             modeLabel = when {
                 shownPin == null -> "Авто"
