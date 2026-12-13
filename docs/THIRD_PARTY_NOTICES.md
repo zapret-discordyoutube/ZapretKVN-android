@@ -96,7 +96,7 @@ SOFTWARE.
 ## SagerNet sing-geoip rule-set
 
 - Source: <https://github.com/SagerNet/sing-geoip>
-- Binary snapshot: `66c864fcfe1535549e0658569cb514dbd35756ba`
+- Binary snapshot: `c948ee42f8a031c96bda72b172dc97a9906083d5`
 - License of the generator: GNU General Public License version 3 or later.
 
 The APK contains only the pinned RU IP binary rule-set. Its SHA-256 and source

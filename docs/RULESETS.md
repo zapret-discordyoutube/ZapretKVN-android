@@ -4,7 +4,7 @@
 sites that must go through `direct`. The binary `.srs` is built by the exact audit CLI
 from `core.properties`.
 
-`zapret-ru-ip.srs` comes from the pinned snapshot `SagerNet/sing-geoip@66c864fcfe1535549e0658569cb514dbd35756ba`; the expected SHA-256 is `55869c680cf6489991cbfdf62c2f5da77ea85bf571babddb6cd9c4941d84cbfa`.
+`zapret-ru-ip.srs` comes from the pinned snapshot `SagerNet/sing-geoip@c948ee42f8a031c96bda72b172dc97a9906083d5`; the expected SHA-256 is `77bc1d9328af24e5e79cac3e0c6e6964695a7049c4d65e4beea858f0845595eb`.
 
 Both files are delivered only together with the APK. There is no runtime download of the sets: they are updated only together with the APK (the background check and download of the APK itself are described in ARCHITECTURE.md).
 
