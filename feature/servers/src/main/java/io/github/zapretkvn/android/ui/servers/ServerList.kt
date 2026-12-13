@@ -62,6 +62,8 @@ class ServerListActions(
     /** Проверка группы: [only] — только эти серверы (страна, найденные); пусто — вся группа. */
     val onMeasure: ((groupTag: String, only: List<String>) -> Unit)? = null,
     val onStopMeasure: ((groupTag: String) -> Unit)? = null,
+    /** «Скорость»: the speed check of the group ([only]: the found servers); null = no button. */
+    val onMeasureSpeed: ((groupTag: String, only: List<String>) -> Unit)? = null,
     val onToggleGroup: (groupTag: String) -> Unit = {},
     val onToggleSection: (sectionKey: String, expand: Boolean) -> Unit = { _, _ -> },
     val onChangeProfile: (() -> Unit)? = null,
@@ -304,6 +306,7 @@ private fun GroupCard(item: ServerListItem.Group, actions: ServerListActions) {
         }
         val measure = actions.onMeasure
         if (item.showControls && measure != null && group.probeLine != null) {
+            // Two buttons in a row and the hint UNDER them: beside two buttons the hint was squeezed into a word-breaking column (2026-12-13).
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -332,13 +335,20 @@ private fun GroupCard(item: ServerListItem.Group, actions: ServerListActions) {
                         )
                     }
                 }
-                Text(
-                    group.probeLine,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.weight(1f),
-                )
+                actions.onMeasureSpeed?.let { speed ->
+                    val found = item.found?.takeIf { it.size < group.rows.size }
+                    OutlinedButton(
+                        onClick = { speed(group.tag, found.orEmpty()) },
+                        enabled = group.live && !group.measuring && found?.isEmpty() != true,
+                        modifier = Modifier.testTag("servers-measure-speed"),
+                    ) { Text("Скорость") }
+                }
             }
+            Text(
+                group.probeLine,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
             group.progressFraction?.let {
                 LinearProgressIndicator(progress = { it }, modifier = Modifier.fillMaxWidth())
             }

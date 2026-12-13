@@ -228,7 +228,8 @@ internal class VpnRuntime(
         startId: Int,
         stop: Boolean = false,
         only: List<String> = emptyList(),
-    ) = post(Message.PingGroup(profileId, groupTag, startId, stop, only))
+        speed: Boolean = false,
+    ) = post(Message.PingGroup(profileId, groupTag, startId, stop, only, speed))
 
     fun clearDnsCache(startId: Int) = post(Message.ClearDnsCache(startId))
 
@@ -332,6 +333,8 @@ internal class VpnRuntime(
             val stop: Boolean = false,
             /** Только эти серверы группы; пусто — вся группа. */
             val only: List<String> = emptyList(),
+            /** The speed check («Проверить скорость») instead of the ping check. */
+            val speed: Boolean = false,
         ) : Message
         data class ClearDnsCache(val startId: Int) : Message
         data class ClearDnsCacheDone(val startId: Int, val expectedGeneration: Long) : Message
@@ -888,7 +891,7 @@ internal class VpnRuntime(
             return
         }
         if (message.stop) {
-            session.stopLatencyProbe()
+            if (message.speed) session.stopSpeedCheck() else session.stopLatencyProbe()
             return
         }
         val group = controller.selectorGroups.value.firstOrNull { it.tag == message.groupTag }
@@ -899,6 +902,18 @@ internal class VpnRuntime(
         val only = message.only.toSet().takeIf(Set<String>::isNotEmpty)
         if (only != null && group.items.none { it.tag in only }) {
             controller.publishMessage(session.generation, "Этих серверов уже нет в группе: список обновился.")
+            return
+        }
+        if (message.speed) {
+            val count = session.startSpeedCheck(group, only)
+            controller.publishMessage(
+                session.generation,
+                if (count == 0) {
+                    "Нечего проверять: у этих серверов не прошёл пинг. Сначала «Проверить все»."
+                } else {
+                    "Проверяю скорость $count серверов по очереди: около ${count * 12} с. Ваш трафик не переключается."
+                },
+            )
             return
         }
         session.startLatencyProbe(group, only)

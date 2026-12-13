@@ -49,3 +49,14 @@ class ProviderLineTest {
         assertNull(protocolsLabel(emptyList()))
     }
 }
+
+/** The speed label of a server row, on the owner's real speed checks of 2026-12-13 (46.8, 8.86, 2.17 MB/s). */
+class SpeedLabelTest {
+    @Test
+    fun `real speeds read as the rows show them`() {
+        assertEquals("47 МБ/с", speedLabel((46.8 * 1024 * 1024).toLong()))
+        assertEquals("8,9 МБ/с", speedLabel((8.86 * 1024 * 1024).toLong()))
+        assertEquals("2,2 МБ/с", speedLabel((2.17 * 1024 * 1024).toLong()))
+        assertEquals("640 КБ/с", speedLabel(640L * 1024))
+    }
+}

@@ -82,10 +82,35 @@ internal object ServerLatencyReducer {
             profile[tag] = PersistedServerLatency(
                 fingerprint = fingerprint ?: previous?.fingerprint,
                 relay = relayResult.carryPrevious(previous?.relay),
+                speed = previous?.speed,
             )
             changed = true
         }
         if (!changed) return entries
+        return entries + (profileId to profile.bounded())
+    }
+
+    /** Speed checks of [profileId]: tag -> bytes per second (null = no number). The ping of the same server stays as it is. */
+    fun recordSpeed(
+        entries: ServerLatencyEntries,
+        profileId: String,
+        fingerprints: Map<String, String>,
+        speeds: Map<String, Long?>,
+        nowEpochMillis: Long,
+    ): ServerLatencyEntries {
+        if (profileId.isBlank() || speeds.isEmpty()) return entries
+        val profile = entries[profileId].orEmpty().toMutableMap()
+        speeds.forEach { (tag, bytesPerSecond) ->
+            val fingerprint = fingerprints[tag]
+            val previous = profile[tag]?.takeIf {
+                it.fingerprint == null || fingerprint == null || it.fingerprint == fingerprint
+            }
+            profile[tag] = PersistedServerLatency(
+                fingerprint = fingerprint ?: previous?.fingerprint,
+                relay = previous?.relay,
+                speed = PersistedSpeed(bytesPerSecond?.takeIf { it > 0 }, nowEpochMillis),
+            )
+        }
         return entries + (profileId to profile.bounded())
     }
 
@@ -216,6 +241,15 @@ internal object ServerLatencyCodec {
     private fun PersistedServerLatency.toJson(): JsonObject = buildJsonObject {
         fingerprint?.let { put("fp", it) }
         relay?.let { put("relay", it.toJson()) }
+        speed?.let { sp ->
+            put(
+                "speed",
+                buildJsonObject {
+                    sp.bytesPerSecond?.let { put("bps", it) }
+                    put("at", sp.measuredAtEpochMillis)
+                },
+            )
+        }
     }
 
     private fun PersistedProbeResult.toJson(): JsonObject = buildJsonObject {
@@ -228,11 +262,17 @@ internal object ServerLatencyCodec {
 
     private fun JsonObject.toEntry(): PersistedServerLatency? {
         val relay = (this["relay"] as? JsonObject)?.toResult()
+        val speed = (this["speed"] as? JsonObject)?.let { sp ->
+            (sp["at"] as? JsonPrimitive)?.longOrNull?.let { at ->
+                PersistedSpeed((sp["bps"] as? JsonPrimitive)?.longOrNull?.takeIf { it > 0 }, at)
+            }
+        }
         // Ключ "icmp" из файлов прежних версий игнорируется и при следующей записи пропадает.
-        relay ?: return null
+        if (relay == null && speed == null) return null
         return PersistedServerLatency(
             fingerprint = (this["fp"] as? JsonPrimitive)?.contentOrNull,
             relay = relay,
+            speed = speed,
         )
     }
 
@@ -314,6 +354,13 @@ class ServerLatencyStore(
         if (relay.isEmpty()) return
         val now = clock()
         mutate { current -> ServerLatencyReducer.record(current, profileId, fingerprints, relay, now) }
+    }
+
+    /** Speed checks of a profile's servers (tag -> bytes per second, null = no number); see [ServerLatencyReducer.recordSpeed]. */
+    fun recordSpeed(profileId: String, fingerprints: Map<String, String>, speeds: Map<String, Long?>) {
+        if (speeds.isEmpty()) return
+        val now = clock()
+        mutate { current -> ServerLatencyReducer.recordSpeed(current, profileId, fingerprints, speeds, now) }
     }
 
     /** Удаляет записи исчезнувших профилей и серверов; ждёт чтения файла. */

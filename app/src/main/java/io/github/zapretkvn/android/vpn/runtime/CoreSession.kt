@@ -177,6 +177,46 @@ internal class CoreSession(
         controller = controller,
         onResults = { relay -> latencyStore.record(profileId, serverFingerprints, relay) },
     )
+    /** «Проверить скорость»: a bounded download through each server inside the core, the user's traffic stays put (2026-12-13). */
+    private val speedCheckCoordinator = io.github.zapretkvn.android.network.probes.SpeedCheckCoordinator(
+        scope = scope,
+        lane = controller.probeLane,
+        measure = { tag ->
+            server?.probeOutboundSpeed(
+                tag,
+                io.github.zapretkvn.android.network.probes.SpeedCheckPlan.URL,
+                io.github.zapretkvn.android.network.probes.SpeedCheckPlan.MAX_BYTES,
+                io.github.zapretkvn.android.network.probes.SpeedCheckPlan.MAX_MILLIS,
+            )?.bytesPerSecond?.takeIf { it > 0 }
+        },
+        onResult = { tag, bps -> latencyStore.recordSpeed(profileId, serverFingerprints, mapOf(tag to bps)) },
+        onFinished = { measured, total, best ->
+            controller.publishMessage(
+                generation,
+                if (best == null) {
+                    "Скорость не измерена: ни один из $total серверов не дал числа."
+                } else {
+                    "Скорость измерена: $measured из $total. Быстрее всех ${best.first}: ${formatSpeed(best.second)}."
+                },
+            )
+        },
+    )
+
+    /** Starts the speed check of [group] ([only]: one country or the search results); false = nothing to measure. */
+    fun startSpeedCheck(group: RuntimeSelectorGroup, only: Set<String>?): Int {
+        val tags = io.github.zapretkvn.android.network.probes.SpeedCheckPlan.pick(group.items, only)
+        if (tags.isEmpty()) return 0
+        speedCheckCoordinator.start(tags)
+        return tags.size
+    }
+
+    fun stopSpeedCheck() = speedCheckCoordinator.stop()
+
+    private fun formatSpeed(bytesPerSecond: Long): String {
+        val mb = bytesPerSecond / (1024.0 * 1024.0)
+        return if (mb >= 10) "%.0f МБ/с".format(java.util.Locale.ROOT, mb) else "%.1f МБ/с".format(java.util.Locale.ROOT, mb).replace('.', ',')
+    }
+
     private val serviceAvailabilityCoordinator = ServiceAvailabilityCoordinator(
         generation = generation,
         scope = scope,

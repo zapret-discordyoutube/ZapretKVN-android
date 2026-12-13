@@ -140,6 +140,7 @@ fun buildFolders(
     val ordered = when (sort) {
         ServerSort.Subscription -> named
         ServerSort.Fastest -> named.sortedWith(compareBy<ServerFolder> { it.bestMillis == null }.thenBy { it.bestMillis ?: 0 })
+        ServerSort.Speed -> named.sortedWith(compareByDescending<ServerFolder> { f -> f.rows.maxOfOrNull { it.speedBps ?: 0L } ?: 0L })
         ServerSort.Name -> named.sortedBy { it.title.lowercase(Locale.ROOT) }
     }
     return ordered + other

@@ -43,10 +43,18 @@ data class PersistedProbeResult(
 data class PersistedServerLatency(
     val fingerprint: String?,
     val relay: PersistedProbeResult? = null,
+    /** The last speed check of the server (a bounded download through it inside the core, «Проверить скорость»); null = never checked. */
+    val speed: PersistedSpeed? = null,
 ) {
     /** Что показать в списке серверов без подключения. */
     fun displayState(): LatencyProbeState? = relay?.toState()
 }
+
+/** One speed check: [bytesPerSecond] null = the check gave no number (no answer, too few bytes), never «slow». */
+data class PersistedSpeed(
+    val bytesPerSecond: Long?,
+    val measuredAtEpochMillis: Long,
+)
 
 /** profileId → tag → последний пинг. */
 typealias ServerLatencyEntries = Map<String, Map<String, PersistedServerLatency>>

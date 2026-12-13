@@ -61,6 +61,8 @@ class ServersScreenActions(
     /** [only] — только эти серверы (страна, найденные); пусто — вся группа. */
     val onMeasure: (groupTag: String, only: List<String>) -> Unit,
     val onStopMeasure: (groupTag: String) -> Unit,
+    /** «Скорость» of a group: the speed check inside the core, the traffic is not switched. */
+    val onMeasureSpeed: (groupTag: String, only: List<String>) -> Unit = { _, _ -> },
     /** The switcher in the top bar: the sheet with all subscriptions (owner 2026-12-13: one button at the top). */
     val onOpenProfiles: () -> Unit,
     val onOpenEditor: (profileId: String) -> Unit,
@@ -391,6 +393,7 @@ private fun ServersBody(
             onSelect = actions.onSelect,
             onMeasure = actions.onMeasure,
             onStopMeasure = actions.onStopMeasure,
+            onMeasureSpeed = actions.onMeasureSpeed,
             onToggleGroup = { tag -> toggled = if (tag in toggled) toggled - tag else toggled + tag },
             onToggleSection = { key, expand -> sections = sections.with(key, expand) },
             onChangeProfile = actions.onOpenProfiles,

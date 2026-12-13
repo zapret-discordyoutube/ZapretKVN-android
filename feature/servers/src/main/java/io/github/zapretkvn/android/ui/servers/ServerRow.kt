@@ -176,6 +176,15 @@ fun ServerRow(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
+                    row.speedText?.let {
+                        Text(
+                            it,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (row.speedBps != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontWeight = if (row.speedBps != null) FontWeight.SemiBold else FontWeight.Normal,
+                            modifier = Modifier.testTag("server-speed"),
+                        )
+                    }
                     row.badge?.let {
                         Text(
                             it,

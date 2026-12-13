@@ -194,7 +194,36 @@ data class ServerRowUi(
     val favorite: Boolean = false,
     /** Сервер по имени провайдера («4stok», «Hosfinano»): папка уровня «Сервер»; при скрытых адресах — маска. */
     val server: String = "",
+    /** The last speed check (bytes per second); null = never checked or no number. */
+    val speedBps: Long? = null,
+    /** «5,2 МБ/с» or «скорость: н/д» after a check that gave no number; null = never checked. */
+    val speedText: String? = null,
 )
+
+/** Rows with the last speed check of each server (tag -> bytes per second, null = checked, no number). */
+fun List<ServerGroupUi>.withSpeeds(speeds: Map<String, Long?>): List<ServerGroupUi> {
+    if (speeds.isEmpty()) return this
+    return map { group ->
+        if (group.rows.none { it.tag in speeds }) return@map group
+        group.copy(
+            rows = group.rows.map { row ->
+                if (row.tag !in speeds) return@map row
+                val bps = speeds[row.tag]
+                row.copy(speedBps = bps, speedText = bps?.let(::speedLabel) ?: "скорость: н/д")
+            },
+        )
+    }
+}
+
+/** «5,2 МБ/с», «38 МБ/с», «640 КБ/с». */
+fun speedLabel(bytesPerSecond: Long): String {
+    val mb = bytesPerSecond / (1024.0 * 1024.0)
+    return when {
+        mb >= 10 -> "%.0f МБ/с".format(java.util.Locale.ROOT, mb)
+        mb >= 1 -> "%.1f МБ/с".format(java.util.Locale.ROOT, mb).replace('.', ',')
+        else -> "${(bytesPerSecond / 1024).coerceAtLeast(1)} КБ/с"
+    }
+}
 
 /** Строки с отметкой избранного; озвучка тоже говорит «в избранном». */
 fun List<ServerGroupUi>.withFavorites(favorites: Set<String>): List<ServerGroupUi> {
@@ -781,6 +810,8 @@ fun serverChips(groups: List<ServerGroupUi>): ServerChips {
 enum class ServerSort(val label: String) {
     Subscription("Как в подписке"),
     Fastest("Сначала быстрые"),
+    /** By the last speed check, the fastest first; servers never checked keep their order after them. */
+    Speed("Сначала по скорости"),
     Name("По названию"),
 }
 
@@ -796,6 +827,13 @@ fun frozenOrder(groups: List<ServerGroupUi>, sort: ServerSort): List<String> {
             .sortedWith(
                 compareBy<IndexedValue<ServerRowUi>> { it.value.latency.rankMillis == null }
                     .thenBy { it.value.latency.rankMillis ?: 0 }
+                    .thenBy { it.index },
+            )
+            .map { it.value.tag }
+        ServerSort.Speed -> rows.withIndex()
+            .sortedWith(
+                compareBy<IndexedValue<ServerRowUi>> { (it.value.speedBps ?: 0L) <= 0L }
+                    .thenByDescending { it.value.speedBps ?: 0L }
                     .thenBy { it.index },
             )
             .map { it.value.tag }
@@ -1006,6 +1044,7 @@ fun countrySections(
     val ordered = when (sort) {
         ServerSort.Subscription -> named
         ServerSort.Fastest -> named.sortedWith(compareBy<CountrySection> { it.bestMillis == null }.thenBy { it.bestMillis ?: 0 })
+        ServerSort.Speed -> named.sortedWith(compareByDescending<CountrySection> { c -> c.rows.maxOfOrNull { it.speedBps ?: 0L } ?: 0L })
         ServerSort.Name -> named.sortedBy { it.title.lowercase() }
     }
     return ordered + other
@@ -1237,6 +1276,8 @@ fun buildServersUi(
     /** Подпись автообновления для профилей-подписок ([subscriptionIds]). */
     autoUpdate: String? = null,
     subscriptionIds: Set<String> = emptySet(),
+    /** The last speed checks of the active profile: tag -> bytes per second (null = no number). */
+    speeds: Map<String, Long?> = emptyMap(),
     /** What the active profile's provider said about the subscription (traffic, expiry, notice, support page, a move). */
     provider: ProviderFacts? = null,
 ): ServersUi {
@@ -1251,7 +1292,7 @@ fun buildServersUi(
                 summary, savedLatency[profile.id].orEmpty(), hideAddresses, nowEpochMillis, hostCountries,
             )
         else -> emptyList()
-    }.withFavorites(favorites)
+    }.withFavorites(favorites).withSpeeds(speeds)
     val autoUpdateLabel = autoUpdate?.takeIf { profile.id in subscriptionIds }
     if (groups.isEmpty()) {
         return ServersUi.NoServers(

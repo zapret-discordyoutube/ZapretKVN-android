@@ -205,6 +205,19 @@ class VpnController(
         )
     }
 
+    /**
+     * «Проверить скорость»: up to eight servers of the group ([only]: one country or the search results), the best by ping first, each a
+     * bounded download inside the core; the user's traffic is not switched (user request 2026-12-13, owner chose the core path).
+     */
+    fun measureSpeed(groupTag: String, only: List<String> = emptyList()) {
+        val connected = mutableState.value as? VpnConnectionState.Connected ?: return
+        if (groupTag.isBlank()) return
+        ContextCompat.startForegroundService(
+            context,
+            ZapretVpnService.pingGroupIntent(context, connected.profileId, groupTag, only = only, speed = true),
+        )
+    }
+
     /** Останавливает массовую проверку группы; сервис не будится, если VPN не подключён. */
     fun stopMeasuring(groupTag: String) {
         val connected = mutableState.value as? VpnConnectionState.Connected ?: return

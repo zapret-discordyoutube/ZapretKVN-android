@@ -1,0 +1,236 @@
+diff --git a/daemon/started_service_speed_probe.go b/daemon/started_service_speed_probe.go
+new file mode 100644
+index 00000000..5d439ef0
+--- /dev/null
++++ b/daemon/started_service_speed_probe.go
+@@ -0,0 +1,108 @@
++package daemon
++
++import (
++	"context"
++	"io"
++	"net/http"
++	"os"
++	"time"
++
++	"github.com/sagernet/sing-box/adapter"
++	"github.com/sagernet/sing-box/common/dialer"
++	"github.com/sagernet/sing-box/common/networkquality"
++)
++
++// OutboundSpeedProbe is the result of one bounded download through one outbound: the download speed of a server
++// measured inside the core, while the user's traffic stays on the server it is on (Zapret KVN, 2026-12-13: «sort by speed»).
++type OutboundSpeedProbe struct {
++	Bytes          int64
++	Millis         int64
++	BytesPerSecond int64
++}
++
++// ProbeOutboundSpeed downloads [link] through the outbound [tag] until [maxBytes] are read or [maxDuration] passes,
++// over a fresh connection (no keep-alive of another server can carry it), and returns the rate. A rate needs at least
++// [speedProbeMinBytes] bytes: less is an error ("unclear"), never «slow». The connection is closed when it returns.
++func (s *StartedService) ProbeOutboundSpeed(ctx context.Context, tag string, link string, maxBytes int64, maxDuration time.Duration) (*OutboundSpeedProbe, error) {
++	s.serviceAccess.RLock()
++	if s.serviceStatus.Status != ServiceStatus_STARTED {
++		s.serviceAccess.RUnlock()
++		return nil, os.ErrInvalid
++	}
++	boxService := s.instance
++	s.serviceAccess.RUnlock()
++	outbound, err := resolveOutbound(boxService, tag)
++	if err != nil {
++		return nil, err
++	}
++	if _, nestedGroup := outbound.(adapter.OutboundGroup); nestedGroup {
++		return nil, os.ErrInvalid
++	}
++	resolved := dialer.NewResolveDialer(boxService.ctx, outbound, true, "", adapter.DNSQueryOptions{}, 0)
++	client := networkquality.NewHTTPClient(resolved)
++	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
++	defer client.CloseIdleConnections()
++	return probeSpeed(ctx, client, link, maxBytes, maxDuration)
++}
++
++const speedProbeMinBytes = 64 * 1024
++
++type speedProbeError string
++
++func (e speedProbeError) Error() string { return string(e) }
++
++func probeSpeed(ctx context.Context, client *http.Client, link string, maxBytes int64, maxDuration time.Duration) (*OutboundSpeedProbe, error) {
++	if maxBytes <= 0 || maxDuration <= 0 {
++		return nil, os.ErrInvalid
++	}
++	// The connect and the first byte share the budget with the transfer: a server that takes the whole time to answer is not measured.
++	probeContext, cancel := context.WithTimeout(ctx, maxDuration+speedProbeConnectGrace)
++	defer cancel()
++	request, err := http.NewRequestWithContext(probeContext, http.MethodGet, link, nil)
++	if err != nil {
++		return nil, err
++	}
++	request.Close = true
++	request.Header.Set("Accept-Encoding", "identity")
++	response, err := client.Do(request)
++	if err != nil {
++		return nil, err
++	}
++	defer response.Body.Close()
++	if response.StatusCode != http.StatusOK {
++		return nil, speedProbeError("speed probe: HTTP " + response.Status)
++	}
++	started := time.Now()
++	deadline := started.Add(maxDuration)
++	buffer := make([]byte, 32*1024)
++	var total int64
++	for total < maxBytes && time.Now().Before(deadline) {
++		limit := int64(len(buffer))
++		if left := maxBytes - total; left < limit {
++			limit = left
++		}
++		read, readErr := response.Body.Read(buffer[:limit])
++		total += int64(read)
++		if readErr == io.EOF {
++			break
++		}
++		if readErr != nil {
++			if total >= speedProbeMinBytes {
++				break
++			}
++			return nil, readErr
++		}
++	}
++	elapsed := time.Since(started)
++	if total < speedProbeMinBytes || elapsed <= 0 {
++		return nil, speedProbeError("speed probe: too few bytes")
++	}
++	millis := elapsed.Milliseconds()
++	if millis < 1 {
++		millis = 1
++	}
++	return &OutboundSpeedProbe{Bytes: total, Millis: millis, BytesPerSecond: total * 1000 / millis}, nil
++}
++
++// speedProbeConnectGrace is the time a server has to connect and send the first byte on top of the transfer budget.
++const speedProbeConnectGrace = 6 * time.Second
+diff --git a/daemon/started_service_speed_probe_test.go b/daemon/started_service_speed_probe_test.go
+new file mode 100644
+index 00000000..add89436
+--- /dev/null
++++ b/daemon/started_service_speed_probe_test.go
+@@ -0,0 +1,84 @@
++package daemon
++
++import (
++	"context"
++	"net/http"
++	"net/http/httptest"
++	"strings"
++	"testing"
++	"time"
++)
++
++// A local server stands in for the test file: these tests pin the bounds of the probe (byte cap, too few bytes, HTTP errors, the
++// budget); the real speed of real servers is proven on a device through the app (SpeedCheckInstrumentedTest).
++func serveBytes(t *testing.T, size int, pause time.Duration, status int) *httptest.Server {
++	t.Helper()
++	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
++		if status != http.StatusOK {
++			w.WriteHeader(status)
++			return
++		}
++		chunk := []byte(strings.Repeat("x", 16*1024))
++		for sent := 0; sent < size; sent += len(chunk) {
++			if _, err := w.Write(chunk); err != nil {
++				return
++			}
++			if f, ok := w.(http.Flusher); ok {
++				f.Flush()
++			}
++			if pause > 0 {
++				time.Sleep(pause)
++			}
++		}
++	}))
++	t.Cleanup(server.Close)
++	return server
++}
++
++func TestProbeSpeedStopsAtTheByteCap(t *testing.T) {
++	server := serveBytes(t, 8*1024*1024, 0, http.StatusOK)
++	result, err := probeSpeed(context.Background(), server.Client(), server.URL, 1024*1024, 5*time.Second)
++	if err != nil {
++		t.Fatal(err)
++	}
++	if result.Bytes != 1024*1024 || result.BytesPerSecond <= 0 {
++		t.Fatalf("got %+v", result)
++	}
++}
++
++func TestProbeSpeedStopsAtTheTimeBudget(t *testing.T) {
++	server := serveBytes(t, 8*1024*1024, 20*time.Millisecond, http.StatusOK)
++	started := time.Now()
++	result, err := probeSpeed(context.Background(), server.Client(), server.URL, 8*1024*1024, 400*time.Millisecond)
++	if err != nil {
++		t.Fatal(err)
++	}
++	if elapsed := time.Since(started); elapsed > 2*time.Second || result.Bytes >= 8*1024*1024 {
++		t.Fatalf("budget not kept: %v %+v", elapsed, result)
++	}
++}
++
++func TestProbeSpeedTooFewBytesIsUnclearNotSlow(t *testing.T) {
++	server := serveBytes(t, 16*1024, 0, http.StatusOK)
++	if _, err := probeSpeed(context.Background(), server.Client(), server.URL, 1024*1024, time.Second); err == nil {
++		t.Fatal("16 KB must not give a speed")
++	}
++}
++
++func TestProbeSpeedHTTPErrorIsAnError(t *testing.T) {
++	server := serveBytes(t, 0, 0, http.StatusForbidden)
++	if _, err := probeSpeed(context.Background(), server.Client(), server.URL, 1024*1024, time.Second); err == nil {
++		t.Fatal("403 must be an error")
++	}
++}
++
++func TestProbeSpeedCancelledContextStops(t *testing.T) {
++	server := serveBytes(t, 8*1024*1024, 50*time.Millisecond, http.StatusOK)
++	ctx, cancel := context.WithCancel(context.Background())
++	go func() { time.Sleep(200 * time.Millisecond); cancel() }()
++	started := time.Now()
++	_, _ = probeSpeed(ctx, server.Client(), server.URL, 8*1024*1024, 10*time.Second)
++	if time.Since(started) > 2*time.Second {
++		t.Fatal("cancel not honoured")
++	}
++}
+diff --git a/experimental/libbox/command_server_speed_probe.go b/experimental/libbox/command_server_speed_probe.go
+new file mode 100644
+index 00000000..74a79b79
+--- /dev/null
++++ b/experimental/libbox/command_server_speed_probe.go
+@@ -0,0 +1,26 @@
++package libbox
++
++import (
++	"os"
++	"time"
++)
++
++// SpeedProbeResult is one bounded download through one server, measured inside the core (gomobile view of daemon.OutboundSpeedProbe).
++type SpeedProbeResult struct {
++	Bytes          int64
++	Millis         int64
++	BytesPerSecond int64
++}
++
++// ProbeOutboundSpeed downloads [link] through the outbound [outboundTag] (at most [maxBytes] bytes or [maxMillis] ms of transfer)
++// without switching the selector: the user's traffic stays where it is. Blocking; call it off the main thread, one server at a time.
++func (s *CommandServer) ProbeOutboundSpeed(outboundTag string, link string, maxBytes int64, maxMillis int32) (*SpeedProbeResult, error) {
++	if s.StartedService == nil {
++		return nil, os.ErrInvalid
++	}
++	result, err := s.StartedService.ProbeOutboundSpeed(s.ctx, outboundTag, link, maxBytes, time.Duration(maxMillis)*time.Millisecond)
++	if err != nil {
++		return nil, err
++	}
++	return &SpeedProbeResult{Bytes: result.Bytes, Millis: result.Millis, BytesPerSecond: result.BytesPerSecond}, nil
++}

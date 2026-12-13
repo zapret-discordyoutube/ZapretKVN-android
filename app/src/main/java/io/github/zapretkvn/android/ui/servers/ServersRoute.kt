@@ -92,6 +92,7 @@ fun ServersRoute(deps: AppDependencies, nav: AppNavigation, padding: PaddingValu
             favorites = favorites,
             autoUpdate = SubscriptionAutoUpdate.shortLabel(state.settings.subscriptionAutoUpdateHours),
             subscriptionIds = state.refreshableProfileIds,
+            speeds = activeId?.let { id -> savedLatency[id].orEmpty().mapNotNull { (tag, e) -> e.speed?.let { tag to it.bytesPerSecond } }.toMap() }.orEmpty(),
             provider = activeId?.let(state.providerInfo::get)?.let { info ->
                 ProviderFacts(
                     hasUsage = info.hasUsage, usedBytes = info.usedBytes, totalBytes = info.totalBytes,
@@ -162,6 +163,7 @@ fun ServersRoute(deps: AppDependencies, nav: AppNavigation, padding: PaddingValu
             onSelect = select,
             onMeasure = deps.vpn::measureGroup,
             onStopMeasure = deps.vpn::stopMeasuring,
+            onMeasureSpeed = deps.vpn::measureSpeed,
             // One switcher at the top (owner 2026-12-13): the sheet of subscriptions instead of the «Профили» screen.
             onOpenProfiles = { subscriptionsOpen = true },
             onRefreshProfile = deps.profiles::refreshNow,
