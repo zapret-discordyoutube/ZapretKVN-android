@@ -349,9 +349,11 @@ fun ZapretTopBar(
     modifier: Modifier = Modifier,
     onBack: (() -> Unit)? = null,
     actions: @Composable RowScope.() -> Unit = {},
+    /** Replaces the plain title (the Servers tab puts its subscription switcher here). */
+    titleContent: (@Composable () -> Unit)? = null,
 ) {
     TopAppBar(
-        title = { Text(title, maxLines = 2) },
+        title = { if (titleContent != null) titleContent() else Text(title, maxLines = 2) },
         modifier = modifier,
         navigationIcon = {
             if (onBack != null) {

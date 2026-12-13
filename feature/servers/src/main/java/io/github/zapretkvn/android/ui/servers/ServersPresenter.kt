@@ -603,7 +603,101 @@ data class ProfileHeaderUi(
     val flags: String?,
     val extraFlags: Int,
     val updated: String,
+    /** «VLESS · Hysteria2» — the protocols of the subscription's servers (owner 2026-12-13: the header said only the name). */
+    val protocols: String? = null,
+    /** What the provider said: traffic, paid-until, notice, support page, a move; null = nothing. */
+    val provider: ProviderLineUi? = null,
+    /** A subscription with a link: the ⟳ refreshes it in one tap. */
+    val refreshable: Boolean = false,
 )
+
+/** The provider's own facts about the subscription, as plain values (the app maps its store record to this). */
+data class ProviderFacts(
+    val hasUsage: Boolean = false,
+    val usedBytes: Long = 0,
+    /** 0 = unlimited. */
+    val totalBytes: Long = 0,
+    /** Unix seconds; 0 = never. */
+    val expireEpochSeconds: Long = 0,
+    val announce: String = "",
+    val supportUrl: String = "",
+    val webPageUrl: String = "",
+    /** The host the subscription moved to by itself (shown for a few days). */
+    val movedTo: String = "",
+)
+
+@Immutable
+data class ProviderLineUi(
+    /** «12,3 ГБ из 140 ГБ» or «12,3 ГБ · без лимита»; null = the provider sent no traffic. */
+    val traffic: String?,
+    /** Used share 0..1 when there is a limit; null = no bar. */
+    val trafficShare: Float?,
+    /** «до 13.01.2027», «до 13.01.2027 · 3 дня», «истекла 13.01.2027»; null = no date. */
+    val expires: String?,
+    /** Less than a week left, or already over: drawn in the warning colour. */
+    val expiresWarn: Boolean,
+    val announce: String?,
+    val supportUrl: String?,
+    val webPageUrl: String?,
+    /** «Подписка переехала на new.host: ссылка обновлена сама». */
+    val moved: String?,
+)
+
+/** The provider line of the header; null when the provider said nothing. Pure, tested on real header values. */
+fun providerLine(facts: ProviderFacts?, nowEpochMillis: Long): ProviderLineUi? {
+    if (facts == null) return null
+    val traffic = if (facts.hasUsage) {
+        if (facts.totalBytes > 0) "${trafficBytes(facts.usedBytes)} из ${trafficBytes(facts.totalBytes)}" else "${trafficBytes(facts.usedBytes)} · без лимита"
+    } else {
+        null
+    }
+    val share = if (facts.hasUsage && facts.totalBytes > 0) (facts.usedBytes.toDouble() / facts.totalBytes).coerceIn(0.0, 1.0).toFloat() else null
+    var warn = false
+    val expires = facts.expireEpochSeconds.takeIf { facts.hasUsage && it > 0 }?.let { seconds ->
+        val date = java.text.SimpleDateFormat("dd.MM.yyyy", java.util.Locale.ROOT).format(java.util.Date(seconds * 1000))
+        val daysLeft = Math.floorDiv(seconds * 1000 - nowEpochMillis, DAY_MILLIS)
+        when {
+            seconds * 1000 <= nowEpochMillis -> { warn = true; "истекла $date" }
+            daysLeft < 7 -> { warn = true; "до $date · ${countLabel(daysLeft.toInt().coerceAtLeast(0), "день", "дня", "дней").let { if (daysLeft < 1) "меньше дня" else it }}" }
+            else -> "до $date"
+        }
+    }
+    val line = ProviderLineUi(
+        traffic = traffic,
+        trafficShare = share,
+        expires = expires,
+        expiresWarn = warn,
+        announce = facts.announce.takeIf(String::isNotBlank),
+        supportUrl = facts.supportUrl.takeIf(String::isNotBlank),
+        webPageUrl = facts.webPageUrl.takeIf(String::isNotBlank),
+        moved = facts.movedTo.takeIf(String::isNotBlank)?.let { "Подписка переехала на $it: ссылка обновлена сама" },
+    )
+    return line.takeUnless { it.traffic == null && it.expires == null && it.announce == null && it.supportUrl == null && it.webPageUrl == null && it.moved == null }
+}
+
+private const val DAY_MILLIS = 24L * 60 * 60 * 1000
+
+/** «12,3 ГБ», «820 МБ», «4 КБ» (binary units, like the provider panels count). */
+fun trafficBytes(bytes: Long): String {
+    val b = bytes.coerceAtLeast(0).toDouble()
+    val (value, unit) = when {
+        b >= 1024.0 * 1024 * 1024 * 1024 -> b / (1024.0 * 1024 * 1024 * 1024) to "ТБ"
+        b >= 1024.0 * 1024 * 1024 -> b / (1024.0 * 1024 * 1024) to "ГБ"
+        b >= 1024.0 * 1024 -> b / (1024.0 * 1024) to "МБ"
+        b >= 1024.0 -> b / 1024.0 to "КБ"
+        else -> return "${b.toLong()} Б"
+    }
+    val text = if (value >= 100 || value == Math.floor(value)) "%.0f".format(java.util.Locale.ROOT, value) else "%.1f".format(java.util.Locale.ROOT, value)
+    return text.replace('.', ',') + " " + unit
+}
+
+/** «VLESS · Hysteria2 · Naive» from the server rows: the first three by count, the rest as «+N». */
+fun protocolsLabel(protocols: List<String>): String? {
+    val ranked = protocols.filter(String::isNotBlank).groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.map { it.key }
+    if (ranked.isEmpty()) return null
+    val shown = ranked.take(3).joinToString(" · ")
+    return if (ranked.size > 3) "$shown · +${ranked.size - 3}" else shown
+}
 
 fun profileHeader(
     profile: ProfileMetadata,
@@ -611,7 +705,13 @@ fun profileHeader(
     nowEpochMillis: Long,
     /** «автообновление раз в сутки» — только у подписок; у файла и ссылки на сервер null. */
     autoUpdate: String? = null,
+    protocols: String? = null,
+    provider: ProviderLineUi? = null,
+    refreshable: Boolean = false,
 ): ProfileHeaderUi = ProfileHeaderUi(
+    protocols = protocols,
+    provider = provider,
+    refreshable = refreshable,
     name = profile.name,
     counts = stats.countsLabel(),
     flags = stats.flagStrip(),
@@ -1137,6 +1237,8 @@ fun buildServersUi(
     /** Подпись автообновления для профилей-подписок ([subscriptionIds]). */
     autoUpdate: String? = null,
     subscriptionIds: Set<String> = emptySet(),
+    /** What the active profile's provider said about the subscription (traffic, expiry, notice, support page, a move). */
+    provider: ProviderFacts? = null,
 ): ServersUi {
     if (profiles.isEmpty()) return ServersUi.Empty
     val profile = profiles.firstOrNull { it.id == activeProfileId } ?: return ServersUi.NoActive
@@ -1154,7 +1256,10 @@ fun buildServersUi(
     if (groups.isEmpty()) {
         return ServersUi.NoServers(
             profile.id,
-            profileHeader(profile, ServerStats(0, 0, emptyList()), nowEpochMillis, autoUpdateLabel),
+            profileHeader(
+                profile, ServerStats(0, 0, emptyList()), nowEpochMillis, autoUpdateLabel,
+                provider = providerLine(provider, nowEpochMillis), refreshable = profile.id in subscriptionIds,
+            ),
         )
     }
     val groupTags = groups.map { it.tag }.toSet()
@@ -1164,5 +1269,11 @@ fun buildServersUi(
         countries = rows.mapNotNull { it.countryCode }.distinct().size,
         flags = rows.mapNotNull { it.countryCode }.distinct().map(CountryGuess::flagOf),
     )
-    return ServersUi.Content(profile.id, profileHeader(profile, stats, nowEpochMillis, autoUpdateLabel), groups)
+    val header = profileHeader(
+        profile, stats, nowEpochMillis, autoUpdateLabel,
+        protocols = protocolsLabel(rows.map { it.protocol }),
+        provider = providerLine(provider, nowEpochMillis),
+        refreshable = profile.id in subscriptionIds,
+    )
+    return ServersUi.Content(profile.id, header, groups)
 }

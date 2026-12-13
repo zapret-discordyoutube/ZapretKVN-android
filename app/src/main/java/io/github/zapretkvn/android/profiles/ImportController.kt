@@ -173,13 +173,28 @@ internal class ImportController(
         operations.showMessage("Сервер добавлен в $targetName. Работающий VPN не изменён.")
     }
 
+    /**
+     * The ⟳ of the Servers tab: one tap refreshes and applies at once with a short result message (owner 2026-12-13, «too many actions»).
+     * The preview dialog opens only when the refresh needs the person's word ([needsRefreshDecision]); the fetch never uses a cache.
+     */
+    fun refreshNow(profileId: String) = operations.run {
+        val preview = service.refreshPreview(profileId, state.value.profiles)
+        state.update { it.copy(importPreview = preview, message = null) }
+        if (needsRefreshDecision(preview)) return@run
+        applyRefresh(preview, restartConnected = false, quick = true)
+    }
+
     fun confirmRefresh(restartConnected: Boolean) = operations.run {
         val pending = state.value.importPreview
             ?.takeIf { it.isRefresh }
             ?: throw ImportException("Предпросмотр обновления уже закрыт.")
+        applyRefresh(pending, restartConnected, quick = false)
+    }
+
+    private suspend fun applyRefresh(pending: ImportPreviewState, restartConnected: Boolean, quick: Boolean) {
         pending.splitRefreshPlan?.let { plan ->
             confirmSplitRefresh(pending, plan, restartConnected)
-            return@run
+            return
         }
         val profileId = checkNotNull(pending.refreshProfileId)
         // Пока открыт предпросмотр, сервер могли сменить: выбор — из профиля на момент записи.
@@ -195,7 +210,7 @@ internal class ImportController(
         if (outcome.followUp == VpnFollowUp.Restart) {
             vpn.restartIfConnected("Подписка обновлена пользователем")
         }
-        operations.showMessage(outcome.message)
+        operations.showMessage(if (quick) quickRefreshMessage(pending.serverCount, pending.selectionChanged) else outcome.message)
     }
 
     fun dismissPreview() {

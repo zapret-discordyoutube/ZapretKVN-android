@@ -1,5 +1,6 @@
 package io.github.zapretkvn.android.ui.servers
 
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.Alignment
@@ -76,7 +77,7 @@ fun ServersRoute(deps: AppDependencies, nav: AppNavigation, padding: PaddingValu
     val ui = remember(
         state.profiles, activeId, state.serverSummaries, savedLatency,
         groupsForUi, live, state.hideActiveAddresses, hostCountries, favorites,
-        state.refreshableProfileIds, state.settings.subscriptionAutoUpdateHours, state.serviceProfileIds,
+        state.refreshableProfileIds, state.settings.subscriptionAutoUpdateHours, state.serviceProfileIds, state.providerInfo,
     ) {
         buildServersUi(
             profiles = state.profiles,
@@ -91,6 +92,13 @@ fun ServersRoute(deps: AppDependencies, nav: AppNavigation, padding: PaddingValu
             favorites = favorites,
             autoUpdate = SubscriptionAutoUpdate.shortLabel(state.settings.subscriptionAutoUpdateHours),
             subscriptionIds = state.refreshableProfileIds,
+            provider = activeId?.let(state.providerInfo::get)?.let { info ->
+                ProviderFacts(
+                    hasUsage = info.hasUsage, usedBytes = info.usedBytes, totalBytes = info.totalBytes,
+                    expireEpochSeconds = info.expireEpochSeconds, announce = info.announce,
+                    supportUrl = info.supportUrl, webPageUrl = info.webPageUrl, movedTo = info.movedNotice,
+                )
+            },
         )
     }
 
@@ -145,12 +153,19 @@ fun ServersRoute(deps: AppDependencies, nav: AppNavigation, padding: PaddingValu
         subscriptionLinkPrompt = state.subscriptionLinkPrompt,
         hideServerAddresses = state.settings.hideServerAddresses,
     )
+    var subscriptionsOpen by remember { mutableStateOf(false) }
+    var deleteTarget by remember { mutableStateOf<ProfileCardUi?>(null) }
+    var renameTarget by remember { mutableStateOf<ProfileCardUi?>(null) }
+    val uriHandler = LocalUriHandler.current
     val actions = remember(deps, nav) {
         ServersScreenActions(
             onSelect = select,
             onMeasure = deps.vpn::measureGroup,
             onStopMeasure = deps.vpn::stopMeasuring,
-            onOpenProfiles = nav.openProfiles,
+            // One switcher at the top (owner 2026-12-13): the sheet of subscriptions instead of the «Профили» screen.
+            onOpenProfiles = { subscriptionsOpen = true },
+            onRefreshProfile = deps.profiles::refreshNow,
+            onOpenUrl = { url -> runCatching { uriHandler.openUri(url) } },
             onOpenEditor = deps.profiles::openEditor,
             onFavorite = { tag, favorite ->
                 latestState.settings.activeProfileId?.let { profileId ->
@@ -202,6 +217,94 @@ fun ServersRoute(deps: AppDependencies, nav: AppNavigation, padding: PaddingValu
                 onChosen = { addSheetOpen = false },
             )
         }
+    }
+    val hostCountriesAll by deps.profiles.serverCountries.collectAsStateWithLifecycle()
+    val sections = remember(
+        state.profiles, state.serverSummaries, activeId, state.refreshableProfileIds, hostCountriesAll, state.serviceProfileIds,
+    ) {
+        profileSections(
+            profiles = state.profiles,
+            summaries = state.serverSummaries,
+            activeProfileId = activeId,
+            refreshableIds = state.refreshableProfileIds,
+            nowEpochMillis = System.currentTimeMillis(),
+            hostCountries = hostCountriesAll,
+            serviceIds = state.serviceProfileIds,
+        )
+    }
+    if (subscriptionsOpen) {
+        ModalBottomSheet(
+            onDismissRequest = { subscriptionsOpen = false },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        ) {
+            SubscriptionsSheet(
+                sections = sections,
+                busy = state.busy,
+                onSelect = { id ->
+                    subscriptionsOpen = false
+                    if (id != activeId) deps.profiles.selectProfile(id)
+                },
+                onEdit = { card ->
+                    subscriptionsOpen = false
+                    if (card.refreshable) deps.profiles.openSubscriptionSettings(card.id) else renameTarget = card
+                },
+                onAdd = {
+                    subscriptionsOpen = false
+                    addSheetOpen = true
+                },
+            )
+        }
+    }
+    deleteTarget?.let { profile ->
+        AlertDialog(
+            onDismissRequest = { deleteTarget = null },
+            title = { Text("Удалить профиль?") },
+            text = { Text("${profile.name} и его backup будут удалены безвозвратно.") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        deps.profiles.deleteProfile(profile.id)
+                        deleteTarget = null
+                    },
+                ) { Text("Удалить", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { deleteTarget = null }) { Text("Отмена") } },
+        )
+    }
+    renameTarget?.let { profile ->
+        RenameDialog(
+            initialName = profile.name,
+            onDismiss = { renameTarget = null },
+            onRename = { name ->
+                deps.profiles.renameProfile(profile.id, name)
+                renameTarget = null
+            },
+            onRawJson = {
+                renameTarget = null
+                deps.profiles.openEditor(profile.id)
+            },
+            onDelete = {
+                renameTarget = null
+                deleteTarget = profile
+            },
+        )
+    }
+    state.subscriptionSettings?.let { settings ->
+        SubscriptionSettingsDialog(
+            settings = settings,
+            hideServerAddresses = state.settings.hideServerAddresses,
+            busy = state.busy,
+            onDismiss = deps.profiles::closeSubscriptionSettings,
+            onSave = deps.profiles::saveSubscriptionSettings,
+            onRawJson = {
+                deps.profiles.closeSubscriptionSettings()
+                deps.profiles.openEditor(settings.profileId)
+            },
+            onDelete = {
+                deps.profiles.closeSubscriptionSettings()
+                deleteTarget = sections.flatMap { it.cards }.firstOrNull { it.id == settings.profileId }
+            },
+        )
     }
 }
 

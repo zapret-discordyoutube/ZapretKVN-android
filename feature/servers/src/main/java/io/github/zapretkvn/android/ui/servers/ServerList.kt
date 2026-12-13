@@ -1,12 +1,16 @@
 package io.github.zapretkvn.android.ui.servers
 
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
@@ -35,6 +39,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.testTag
@@ -60,6 +65,10 @@ class ServerListActions(
     val onToggleGroup: (groupTag: String) -> Unit = {},
     val onToggleSection: (sectionKey: String, expand: Boolean) -> Unit = { _, _ -> },
     val onChangeProfile: (() -> Unit)? = null,
+    /** ⟳ of the subscription line: refresh the active subscription in one tap. */
+    val onRefreshProfile: (() -> Unit)? = null,
+    /** Opens a provider page (support chat, web page) in the browser or Telegram. */
+    val onOpenUrl: ((String) -> Unit)? = null,
     /** Долгое нажатие на строку: добавить в избранное или убрать; null — избранного нет. */
     val onFavorite: ((serverTag: String, favorite: Boolean) -> Unit)? = null,
 )
@@ -121,7 +130,7 @@ private fun LazyListScope.serverItems(
 ) {
     items(list, key = { it.key }, contentType = { it.contentType }) { item ->
         when (item) {
-            is ServerListItem.Profile -> ProfileHeaderCard(item.header, actions.onChangeProfile)
+            is ServerListItem.Profile -> ProfileHeaderCard(item.header, actions.onChangeProfile, actions.onRefreshProfile, actions.onOpenUrl)
             ServerListItem.Tools -> if (tools != null) ServerToolsBar(tools)
             is ServerListItem.Group -> GroupCard(item, actions)
             is ServerListItem.Section -> SectionRow(
@@ -163,35 +172,98 @@ private fun LazyListScope.serverItems(
     }
 }
 
+/**
+ * The subscription line at the top of the list (owner 2026-12-13: the big «Профиль» card with flags and «Сменить» was «too many
+ * actions»): protocols · servers · updated and a one-tap ⟳; then what the provider said — traffic with a thin bar, paid-until, a
+ * notice, a support button, a move. The name and the switch live in the top bar; the countries are the chips right below.
+ */
 @Composable
-fun ProfileHeaderCard(header: ProfileHeaderUi, onChange: (() -> Unit)?) {
-    ZapretCard(modifier = Modifier.padding(bottom = Spacing.cardGap), verticalSpacing = Spacing.s) {
-        Text(
-            "Профиль",
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Text(header.name, style = MaterialTheme.typography.titleLarge)
-        header.counts?.let {
-            Text(it, style = MaterialTheme.typography.bodyMedium)
-        }
-        header.flags?.let { flags ->
-            FlagStrip(flags, header.extraFlags)
-        }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(Spacing.m),
-        ) {
-            Text(
-                header.updated,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.weight(1f),
-            )
-            if (onChange != null) {
-                FilledTonalButton(onClick = onChange) { Text("Сменить") }
+fun ProfileHeaderCard(
+    header: ProfileHeaderUi,
+    onChange: (() -> Unit)?,
+    onRefresh: (() -> Unit)? = null,
+    onOpenUrl: ((String) -> Unit)? = null,
+    /** The name line: only where the top bar does not show the name (a profile without servers). */
+    showName: Boolean = false,
+) {
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(bottom = Spacing.s)
+            .testTag("servers-subscription-line"),
+        verticalArrangement = Arrangement.spacedBy(Spacing.xs),
+    ) {
+        if (showName) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(header.name, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                if (onChange != null) TextButton(onClick = onChange) { Text("Подписки") }
             }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(modifier = Modifier.weight(1f)) {
+                val facts = listOfNotNull(header.protocols, header.counts).joinToString(" · ")
+                if (facts.isNotEmpty()) Text(facts, style = MaterialTheme.typography.bodyMedium)
+                Text(header.updated, style = MaterialTheme.typography.bodySmall, color = muted)
+            }
+            header.provider?.supportUrl?.let { url ->
+                if (onOpenUrl != null) {
+                    IconButton(onClick = { onOpenUrl(url) }, modifier = Modifier.testTag("servers-support")) {
+                        Icon(ZapretIcons.Chat, contentDescription = "Поддержка провайдера")
+                    }
+                }
+            }
+            if (header.refreshable && onRefresh != null) {
+                IconButton(onClick = onRefresh, modifier = Modifier.testTag("servers-refresh")) {
+                    Icon(ZapretIcons.Refresh, contentDescription = "Обновить подписку")
+                }
+            }
+        }
+        header.provider?.let { provider -> ProviderBlock(provider, onOpenUrl) }
+    }
+}
+
+@Composable
+private fun ProviderBlock(provider: ProviderLineUi, onOpenUrl: ((String) -> Unit)?) {
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    provider.moved?.let {
+        Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.testTag("servers-moved"))
+    }
+    if (provider.traffic != null || provider.expires != null) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
+            provider.traffic?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+            provider.expires?.let {
+                Text(
+                    it,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (provider.expiresWarn) MaterialTheme.colorScheme.error else muted,
+                )
+            }
+        }
+        provider.trafficShare?.let { share ->
+            LinearProgressIndicator(
+                progress = { share },
+                modifier = Modifier.fillMaxWidth().height(4.dp),
+                color = if (share >= 0.9f) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                drawStopIndicator = {},
+            )
+        }
+    }
+    provider.announce?.let { text ->
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(MaterialTheme.shapes.medium)
+                .background(MaterialTheme.colorScheme.secondaryContainer)
+                .then(provider.webPageUrl?.takeIf { onOpenUrl != null }?.let { url -> Modifier.clickable { onOpenUrl!!(url) } } ?: Modifier)
+                .padding(horizontal = Spacing.m, vertical = Spacing.s)
+                .testTag("servers-announce"),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Spacing.s),
+        ) {
+            Icon(ZapretIcons.Info, contentDescription = null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSecondaryContainer)
+            Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSecondaryContainer)
         }
     }
 }

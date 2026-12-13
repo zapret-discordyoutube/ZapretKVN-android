@@ -119,6 +119,11 @@ internal class ProfilesModule(
                 imports = imports,
                 subscriptionSettings = SubscriptionSettingsController(
                     state, operations, importService, subscriptionSourceStore, settingsPort,
+                    rename = { id, name ->
+                        store.rename(id, name)
+                        editor.onProfileRenamed(id, name)
+                    },
+                    afterLinkChanged = imports::refreshNow,
                 ),
                 servers = servers,
                 editor = editor,

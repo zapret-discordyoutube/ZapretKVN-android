@@ -1,0 +1,51 @@
+package io.github.zapretkvn.android.ui.servers
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** The provider line of the Servers header, on the documented example values (happ.su dev docs) and the user's screenshot (140 GB, 13.01.2027). */
+class ProviderLineTest {
+    private val now = 1797180000000L // 2026-12-13 ~17:20 UTC
+
+    @Test
+    fun `nothing from the provider - no line`() {
+        assertNull(providerLine(null, now))
+        assertNull(providerLine(ProviderFacts(), now))
+    }
+
+    @Test
+    fun `unlimited traffic with a date far ahead`() {
+        val line = providerLine(ProviderFacts(hasUsage = true, usedBytes = 2153701362, totalBytes = 0, expireEpochSeconds = 1799841600), now)!!
+        assertEquals("2,0 ГБ · без лимита", line.traffic)
+        assertNull(line.trafficShare)
+        assertEquals("до 13.01.2027", line.expires)
+        assertTrue(!line.expiresWarn)
+    }
+
+    @Test
+    fun `limit, bar and a date within a week is a warning`() {
+        val gb = 1024L * 1024 * 1024
+        val line = providerLine(ProviderFacts(hasUsage = true, usedBytes = 126 * gb, totalBytes = 140 * gb, expireEpochSeconds = now / 1000 + 3 * 86400 + 60), now)!!
+        assertEquals("126 ГБ из 140 ГБ", line.traffic)
+        assertEquals(0.9f, line.trafficShare!!, 0.001f)
+        assertTrue(line.expiresWarn)
+        assertTrue(line.expires!!.endsWith("3 дня"))
+    }
+
+    @Test
+    fun `expired, notice, move`() {
+        val line = providerLine(ProviderFacts(hasUsage = true, expireEpochSeconds = now / 1000 - 10, announce = "Домен переехал", movedTo = "new.example"), now)!!
+        assertTrue(line.expires!!.startsWith("истекла"))
+        assertEquals("Домен переехал", line.announce)
+        assertEquals("Подписка переехала на new.example: ссылка обновлена сама", line.moved)
+    }
+
+    @Test
+    fun `protocols by count`() {
+        assertEquals("VLESS · Hysteria2", protocolsLabel(listOf("VLESS", "Hysteria2", "VLESS")))
+        assertEquals("VLESS · Trojan · Naive · +1", protocolsLabel(listOf("VLESS", "VLESS", "Trojan", "Trojan", "Naive", "SS")))
+        assertNull(protocolsLabel(emptyList()))
+    }
+}

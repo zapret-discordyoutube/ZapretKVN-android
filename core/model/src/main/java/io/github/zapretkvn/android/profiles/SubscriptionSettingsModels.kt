@@ -7,6 +7,10 @@ data class SubscriptionIdentityInput(
     val clientProfile: SubscriptionClientProfile? = null,
     val sendHwid: Boolean = false,
     val hwid: String = "",
+    /** A new subscription link typed in the edit sheet (owner 2026-12-13: «fix a couple of letters of the domain»); null = unchanged. */
+    val url: String? = null,
+    /** A new profile name from the edit sheet; null = unchanged. */
+    val name: String? = null,
 )
 
 data class SubscriptionSettingsState(

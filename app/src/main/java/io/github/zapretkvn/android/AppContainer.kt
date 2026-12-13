@@ -183,6 +183,13 @@ class AppContainer(
             runCatching { subscriptionSourceStore.markService(url, present) }
         },
         onUpdateInterval = { url, hours -> runCatching { subscriptionSourceStore.noteUpdateInterval(url, hours) } },
+        // Traffic, expiry, notice, support page; a `new-url` / `new-domain` moves the link by itself (owner 2026-12-13), the old link stays as a backup.
+        onProviderInfo = { url, info ->
+            runCatching { subscriptionSourceStore.noteProviderInfo(url, info) }.onSuccess { moved ->
+                if (moved.isNotEmpty()) subscriptionFetchJournal.add("subscription: провайдер сообщил новый адрес подписки, ссылка заменена (${moved.size} проф.), прежняя оставлена запасной")
+            }
+        },
+        fallbacks = { url -> subscriptionSourceStore.fallbacks(url) },
         onServerIds = { url, serviceReply, value -> runCatching { clientReporter.serverIds.update(url, serviceReply, value) } },
         onRowCaps = { url, serviceReply, value -> runCatching { rowCaps.update(url, serviceReply, value) } },
         // Аккаунт WARP из подписки сервиса: заполняется только недостающий, сбой не роняет загрузку подписки, в журнал
@@ -675,6 +682,7 @@ private fun browserSubscriptionReply(url: String, headers: Map<String, String>):
         warpEdges = response.header(HttpSubscriptionFetcher.WARP_EDGES_HEADER),
         rowCaps = response.header(io.github.zapretkvn.clientreports.RowCapsHeader.NAME),
         updateIntervalHours = HttpSubscriptionFetcher.updateInterval(response.header(HttpSubscriptionFetcher.UPDATE_INTERVAL_HEADER)),
+        providerHeaders = io.github.zapretkvn.android.importer.SubscriptionProviderInfo.HEADERS.mapNotNull { name -> response.header(name)?.let { name to it } }.toMap(),
     )
 }
 

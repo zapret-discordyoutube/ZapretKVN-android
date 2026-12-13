@@ -22,6 +22,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
@@ -104,6 +106,11 @@ fun UrlImportDialog(
     )
 }
 
+/**
+ * One edit window for a subscription (owner 2026-12-13: «tap the three dots, Edit, fix a couple of letters of the domain — and that's
+ * it»): name, the link itself, and under «Дополнительно» the client profile and HWID; the raw JSON and delete are here too. Saving a
+ * changed link fetches it at once. The link is masked while «hide addresses» is on, until «Показать» is tapped.
+ */
 @Composable
 fun SubscriptionSettingsDialog(
     settings: SubscriptionSettingsState,
@@ -111,7 +118,13 @@ fun SubscriptionSettingsDialog(
     busy: Boolean,
     onDismiss: () -> Unit,
     onSave: (SubscriptionIdentityInput) -> Unit,
+    onRawJson: (() -> Unit)? = null,
+    onDelete: (() -> Unit)? = null,
 ) {
+    var name by remember(settings) { mutableStateOf(settings.profileName) }
+    var url by remember(settings) { mutableStateOf(settings.url) }
+    var revealed by rememberSaveable { mutableStateOf(!hideServerAddresses) }
+    var more by rememberSaveable { mutableStateOf(false) }
     var clientProfile by remember(settings) {
         mutableStateOf<SubscriptionClientProfile?>(settings.clientProfile)
     }
@@ -119,34 +132,77 @@ fun SubscriptionSettingsDialog(
     var hwid by remember(settings) { mutableStateOf(settings.hwid) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Подписка: ${settings.profileName}") },
+        title = { Text("Подписка") },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Text(
-                    ScreenshotPrivacy.subscriptionSource(settings.url, hideServerAddresses),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it.take(80) },
+                    label = { Text("Название") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().testTag("subscription-edit-name"),
                 )
-                SubscriptionIdentityFields(
-                    clientProfile = clientProfile,
-                    onClientProfile = { clientProfile = it },
-                    sendHwid = sendHwid,
-                    onSendHwid = { sendHwid = it },
-                    hwid = hwid,
-                    onHwid = { hwid = it },
-                    hideSecrets = hideServerAddresses,
+                OutlinedTextField(
+                    value = url,
+                    onValueChange = { url = it.trim().take(4096) },
+                    label = { Text("Ссылка подписки") },
+                    singleLine = false,
+                    maxLines = 4,
+                    visualTransformation = if (revealed) VisualTransformation.None else PasswordVisualTransformation(mask = '*'),
+                    modifier = Modifier.fillMaxWidth().testTag("subscription-edit-url"),
                 )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        if (revealed) "Измените адрес, если провайдер сменил домен." else "Ссылка скрыта. Нажмите «Показать», чтобы исправить адрес.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (hideServerAddresses) {
+                        TextButton(onClick = { revealed = !revealed }) { Text(if (revealed) "Скрыть" else "Показать") }
+                    }
+                }
+                TextButton(onClick = { more = !more }, modifier = Modifier.testTag("subscription-edit-more")) {
+                    Text(if (more) "Скрыть дополнительное" else "Дополнительно: профиль клиента, HWID")
+                }
+                if (more) {
+                    SubscriptionIdentityFields(
+                        clientProfile = clientProfile,
+                        onClientProfile = { clientProfile = it },
+                        sendHwid = sendHwid,
+                        onSendHwid = { sendHwid = it },
+                        hwid = hwid,
+                        onHwid = { hwid = it },
+                        hideSecrets = hideServerAddresses,
+                    )
+                }
+                if (onRawJson != null || onDelete != null) {
+                    HorizontalDivider()
+                    Row {
+                        if (onRawJson != null) TextButton(onClick = onRawJson, enabled = !busy) { Text("Исходный JSON") }
+                        if (onDelete != null) {
+                            TextButton(onClick = onDelete, enabled = !busy) { Text("Удалить", color = MaterialTheme.colorScheme.error) }
+                        }
+                    }
+                }
             }
         },
         confirmButton = {
             TextButton(
                 onClick = {
-                    onSave(SubscriptionIdentityInput(clientProfile, sendHwid, hwid.trim()))
+                    onSave(
+                        SubscriptionIdentityInput(
+                            clientProfile, sendHwid, hwid.trim(),
+                            url = url.trim().takeIf { it != settings.url },
+                            name = name.trim().takeIf { it.isNotEmpty() && it != settings.profileName },
+                        ),
+                    )
                 },
-                enabled = !busy,
+                enabled = !busy && name.isNotBlank() && url.isNotBlank(),
+                modifier = Modifier.testTag("subscription-edit-save"),
             ) {
                 Text("Сохранить")
             }
@@ -237,18 +293,29 @@ fun RenameDialog(
     initialName: String,
     onDismiss: () -> Unit,
     onRename: (String) -> Unit,
+    /** The edit window of a profile without a link (file, single key): the raw JSON and delete live here too. */
+    onRawJson: (() -> Unit)? = null,
+    onDelete: (() -> Unit)? = null,
 ) {
     var name by remember(initialName) { mutableStateOf(initialName) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Переименовать") },
+        title = { Text(if (onRawJson != null || onDelete != null) "Профиль" else "Переименовать") },
         text = {
-            OutlinedTextField(
-                value = name,
-                onValueChange = { name = it.take(80) },
-                label = { Text("Название") },
-                singleLine = true,
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it.take(80) },
+                    label = { Text("Название") },
+                    singleLine = true,
+                )
+                if (onRawJson != null || onDelete != null) {
+                    Row {
+                        if (onRawJson != null) TextButton(onClick = onRawJson) { Text("Исходный JSON") }
+                        if (onDelete != null) TextButton(onClick = onDelete) { Text("Удалить", color = MaterialTheme.colorScheme.error) }
+                    }
+                }
+            }
         },
         confirmButton = {
             TextButton(onClick = { onRename(name) }, enabled = name.isNotBlank()) {

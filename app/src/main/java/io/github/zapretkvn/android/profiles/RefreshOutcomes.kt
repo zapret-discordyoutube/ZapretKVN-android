@@ -58,3 +58,21 @@ internal fun splitRefreshOutcome(
             "$createdCount добавлено, ${plan.removedProfileIds.size} удалено.",
     )
 }
+
+/**
+ * Whether a one-tap refresh must stop at the preview: the connected server left a split subscription (the VPN would be stopped), or the
+ * running profile's chosen server disappeared (the person decides whether to reconnect). Everything else applies at once.
+ */
+internal fun needsRefreshDecision(preview: ImportPreviewState): Boolean =
+    preview.splitRefreshSummary?.connectedProfileRemoved == true || (preview.activeRefresh && preview.selectionChanged)
+
+/** The short message after a one-tap refresh. */
+internal fun quickRefreshMessage(serverCount: Int, selectionChanged: Boolean): String {
+    val n = serverCount.coerceAtLeast(0)
+    val word = when {
+        n % 10 == 1 && n % 100 != 11 -> "сервер"
+        n % 10 in 2..4 && n % 100 !in 12..14 -> "сервера"
+        else -> "серверов"
+    }
+    return "Подписка обновлена: $n $word" + if (selectionChanged) ". Выбранный сервер исчез, выбран первый доступный." else ""
+}

@@ -43,6 +43,8 @@ data class ProfilesUiState(
     val initialized: Boolean = false,
     /** Профили подписки сервиса Zapret VPN: адрес сервера не показывается, страна только по флагу имени. */
     val serviceProfileIds: Set<String> = emptySet(),
+    /** profile id -> what its provider said about the subscription (traffic, expiry, notice, support page, a move). */
+    val providerInfo: Map<String, io.github.zapretkvn.android.importer.SubscriptionProviderInfo> = emptyMap(),
 ) {
     /** Активный профиль — подписка сервиса Zapret VPN. */
     val activeIsService: Boolean get() = settings.activeProfileId?.let(serviceProfileIds::contains) == true

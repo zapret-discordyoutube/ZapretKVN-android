@@ -186,8 +186,11 @@ fun ServerRow(
                     }
                     if (wide) LatencyInline(row.latency)
                 }
+                // The latency word ("не проверен", "не отвечал 11 д назад · ответил 15 д назад") is a line of its own under the name and address:
+                // beside them on the right a long word took the whole width and squeezed the name into a one-letter column (owner 2026-12-13).
+                if (!compact && !wide) LatencyWord(row.latency)
             }
-            if (compact) LatencyCompact(row.latency) else if (!wide) LatencyBlock(row.latency)
+            if (compact) LatencyCompact(row.latency) else if (!wide) LatencyNumber(row.latency)
         }
         if (position == RowPosition.First || position == RowPosition.Middle) RowDivider()
     }
@@ -234,30 +237,27 @@ private fun Leading(row: ServerRowUi) {
 
 private val LEADING_SIZE = 28.dp
 
-/** Задержка справа: число (цвет тона) и под ним слово того же тона. */
+/** The latency number on the right (tone colour); nothing while the server was never measured. Always short, so it never squeezes the name. */
 @Composable
-private fun LatencyBlock(latency: LatencyDisplay) {
-    val untested = latency.value == DASH && !latency.failed
-    Column(horizontalAlignment = Alignment.End) {
-        if (!untested) {
-            Text(
-                latency.value,
-                style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
-                color = if (latency.value == DASH) MaterialTheme.colorScheme.onSurfaceVariant else toneColor(latency.tone),
-                textAlign = TextAlign.End,
-            )
-        }
-        Text(
-            latency.word,
-            style = MaterialTheme.typography.labelSmall,
-            color = if (latency.tone == io.github.zapretkvn.core.designsystem.Tone.Neutral) {
-                MaterialTheme.colorScheme.onSurfaceVariant
-            } else {
-                toneColor(latency.tone)
-            },
-            textAlign = TextAlign.End,
-        )
-    }
+private fun LatencyNumber(latency: LatencyDisplay) {
+    if (latency.value == DASH && !latency.failed) return
+    Text(
+        latency.value,
+        style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
+        color = if (latency.value == DASH) MaterialTheme.colorScheme.onSurfaceVariant else toneColor(latency.tone),
+        textAlign = TextAlign.End,
+        maxLines = 1,
+    )
+}
+
+/** The latency word under the name and address, in the same tone as the number; wraps within the text column. */
+@Composable
+private fun LatencyWord(latency: LatencyDisplay) {
+    Text(
+        latency.word,
+        style = MaterialTheme.typography.labelSmall,
+        color = if (latency.tone == Tone.Neutral) MaterialTheme.colorScheme.onSurfaceVariant else toneColor(latency.tone),
+    )
 }
 
 /**

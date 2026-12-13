@@ -60,6 +60,10 @@ class HttpSubscriptionFetcher(
     private val onServiceMarker: (url: String, present: Boolean) -> Unit = { _, _ -> },
     // `profile-update-interval` of the reply (hours, null = not sent): the background pass refetches that link at least this often (Windows does the same).
     private val onUpdateInterval: (url: String, hours: Int?) -> Unit = { _, _ -> },
+    // What the reply says about the subscription itself (traffic, expiry, notice, support page, a move to a new link, a backup link).
+    private val onProviderInfo: (url: String, info: SubscriptionProviderInfo) -> Unit = { _, _ -> },
+    // The provider's backup links for this link (fallback-url, the old link after a move), tried when the link itself fails.
+    private val fallbacks: (url: String) -> List<String> = { emptyList() },
     // Ответ подписки получен: заголовок id серверов каталога ([SERVER_IDS_HEADER]) для отчётов о подключениях.
     private val onServerIds: (url: String, serviceReply: Boolean, value: String?) -> Unit = { _, _, _ -> },
     // `zapret-row-caps`: which of the service's servers carry IPv6 (owner order «IPv6 equal to IPv4», 2026-12-03).
@@ -79,6 +83,26 @@ class HttpSubscriptionFetcher(
     }
 
     override fun fetch(source: SubscriptionSource): String {
+        try {
+            return fetchOnce(source)
+        } catch (error: Exception) {
+            if (error is kotlinx.coroutines.CancellationException) throw error
+            // The provider's backup links (`fallback-url`, and the old link after a move): tried in order when the main link fails,
+            // like Happ does; a backup that answers serves this refresh only, the stored link stays.
+            val backups = runCatching { fallbacks(source.url) }.getOrDefault(emptyList()).filter { it != source.url }
+            for (backup in backups) {
+                log("subscription: основная ссылка не ответила, пробую запасную ссылку провайдера")
+                try {
+                    return fetchOnce(source.copy(url = backup)).also { log("subscription: ответила запасная ссылка провайдера") }
+                } catch (other: Exception) {
+                    if (other is kotlinx.coroutines.CancellationException) throw other
+                }
+            }
+            throw error
+        }
+    }
+
+    private fun fetchOnce(source: SubscriptionSource): String {
         val track = Track()
         return try {
             fetchTracked(source, track)
@@ -208,13 +232,15 @@ class HttpSubscriptionFetcher(
             SubscriptionIdentity.describeHwidRefusal(reply.status, reply.headerNames)
                 ?.let { throw ImportException(FetchJudge.answeredMessage(reply.status, it)) }
             val body = reply.body ?: throw ImportException("Подписка больше 4 МБ.")
+            val text = body.toString(Charsets.UTF_8)
             val serviceReply = isServiceReply(reply.headerNames)
             onServiceMarker(source.url, serviceReply)
             onUpdateInterval(source.url, reply.updateIntervalHours)
             onServerIds(source.url, serviceReply, reply.serverIds)
             onRowCaps(source.url, serviceReply, reply.rowCaps)
             onWarpAccount(source.url, serviceReply, reply.warpAccount, reply.warpEdges)
-            return body.toString(Charsets.UTF_8)
+            runCatching { onProviderInfo(source.url, SubscriptionProviderInfo.parse(reply.providerHeaders, text, current)) }
+            return text
         }
         throw ImportException("Не удалось получить подписку.")
     }
@@ -235,6 +261,8 @@ class HttpSubscriptionFetcher(
         val rowCaps: String? = null,
         /** `profile-update-interval`: how often the provider asks to be refetched, hours; null = not sent. */
         val updateIntervalHours: Int? = null,
+        /** Values of [SubscriptionProviderInfo.HEADERS] present in the reply, lower-case names. */
+        val providerHeaders: Map<String, String> = emptyMap(),
     )
 
     /**
@@ -274,6 +302,7 @@ class HttpSubscriptionFetcher(
                     connection.getHeaderField(WARP_ACCOUNT_HEADER),
                     connection.getHeaderField(WARP_EDGES_HEADER),
                     updateIntervalHours = updateInterval(connection.getHeaderField(UPDATE_INTERVAL_HEADER)),
+                    providerHeaders = SubscriptionProviderInfo.HEADERS.mapNotNull { name -> connection.getHeaderField(name)?.let { name to it } }.toMap(),
                 )
             }
         } finally {
@@ -367,6 +396,60 @@ class SubscriptionSourceStore(
      * Обновляется при каждой записи источников и отметок; до [refreshServiceProfileIds] пуст.
      */
     val serviceProfileIds: StateFlow<Set<String>> = serviceIds.asStateFlow()
+
+    private val infos = MutableStateFlow<Map<String, SubscriptionProviderInfo>>(emptyMap())
+
+    /** profile id -> what its provider last said about the subscription (traffic, expiry, notice, support page, a move). */
+    val providerInfo: StateFlow<Map<String, SubscriptionProviderInfo>> = infos.asStateFlow()
+
+    /**
+     * Keeps what a reply said about the subscription of [url] (by the URL's hash, like [markService]) and acts on a move: every profile
+     * bound to [url] gets the new link, the old one becomes its backup and the header shows «Подписка переехала на …» (owner 2026-12-13:
+     * switch by itself, like Happ). Returns the ids of the moved profiles. Blocking, called from the fetch (IO thread).
+     */
+    fun noteProviderInfo(url: String, info: SubscriptionProviderInfo, nowMillis: Long = System.currentTimeMillis()): Set<String> = runBlocking {
+        mutex.withLock {
+            val hash = urlHash(url) ?: return@withLock emptySet()
+            val stored = readInfos()
+            val previous = stored[hash]
+            // A move notice stays for three days after the move, also across later refreshes of the new link.
+            val keep = previous?.takeIf { it.movedNotice.isNotEmpty() && nowMillis - it.movedAtMillis < MOVE_NOTICE_MILLIS }
+            var kept = info.copy(movedTo = "", fallbackUrl = "", movedNotice = keep?.movedNotice.orEmpty(), movedAtMillis = keep?.movedAtMillis ?: 0)
+            val backups = readBackups().toMutableMap()
+            if (info.fallbackUrl.isNotEmpty()) {
+                val list = backups[hash].orEmpty()
+                if (info.fallbackUrl !in list) backups[hash] = (listOf(info.fallbackUrl) + list).take(MAX_BACKUPS)
+            }
+            var moved = emptySet<String>()
+            val target = info.movedTo.takeIf(String::isNotEmpty)?.let { runCatching { HttpSubscriptionFetcher.validatedUrl(it) }.getOrNull() }
+            val entries = read()
+            val normalized = runCatching { HttpSubscriptionFetcher.validatedUrl(url) }.getOrNull()
+            if (target != null && normalized != null && target != normalized) {
+                moved = entries.filterValues { it.source.url == normalized }.keys
+                if (moved.isNotEmpty()) {
+                    val next = entries.mapValues { (id, binding) -> if (id in moved) binding.copy(source = binding.source.copy(url = target)) else binding }
+                    val newHash = urlHash(target)
+                    if (newHash != null) {
+                        backups[newHash] = (backups[hash].orEmpty() + normalized).distinct().filter { it != target }.take(MAX_BACKUPS)
+                        kept = kept.copy(movedNotice = runCatching { URI(target).host }.getOrNull().orEmpty(), movedAtMillis = nowMillis)
+                        writeInfos(stored - hash + (newHash to kept))
+                    }
+                    writeBackups(backups)
+                    write(next)
+                    return@withLock moved
+                }
+            }
+            if (kept.isEmpty) writeInfos(stored - hash) else if (previous != kept) writeInfos(stored + (hash to kept))
+            if (backups != readBackups()) writeBackups(backups)
+            publishServiceIds(entries, readMarks())
+            moved
+        }
+    }
+
+    /** The backup links stored for [url] (newest first). Blocking, called from the fetch (IO thread). */
+    fun fallbacks(url: String): List<String> = runBlocking {
+        mutex.withLock { urlHash(url)?.let { readBackups()[it] }.orEmpty() }
+    }
 
     /**
      * Отметка «ответ этой ссылки — от сервиса». Хранится SHA-256 нормализованного URL, а не
@@ -519,6 +602,8 @@ class SubscriptionSourceStore(
     }
 
     private fun publishServiceIds(entries: Map<String, SubscriptionBinding>, marks: Set<String>) {
+        val stored = readInfos()
+        infos.value = if (stored.isEmpty()) emptyMap() else entries.mapNotNull { (id, binding) -> urlHash(binding.source.url)?.let(stored::get)?.let { id to it } }.toMap()
         serviceIds.value = if (marks.isEmpty()) {
             emptySet()
         } else {
@@ -543,6 +628,53 @@ class SubscriptionSourceStore(
     private fun writeIntervals(intervals: Map<String, Int>) {
         val json = buildJsonObject { intervals.toSortedMap().forEach { (hash, hours) -> put(hash, hours) } }
         writer.writeAtomic(intervalFile, JsonConfig.format(json).toByteArray(Charsets.UTF_8))
+    }
+
+    private fun readInfos(): Map<String, SubscriptionProviderInfo> {
+        if (!infoFile.isFile) return emptyMap()
+        val obj = runCatching { JsonConfig.parse(infoFile.readText(Charsets.UTF_8)) as? JsonObject }.getOrNull() ?: return emptyMap()
+        return obj.mapNotNull { (hash, value) ->
+            val o = value as? JsonObject ?: return@mapNotNull null
+            fun long(k: String) = (o[k] as? JsonPrimitive)?.contentOrNull?.toLongOrNull() ?: 0L
+            fun text(k: String) = (o[k] as? JsonPrimitive)?.contentOrNull.orEmpty()
+            hash to SubscriptionProviderInfo(
+                uploadBytes = long("up"), downloadBytes = long("down"), totalBytes = long("total"), expireEpochSeconds = long("expire"),
+                announce = text("announce"), supportUrl = text("support"), webPageUrl = text("web"),
+                hasUsage = (o["usage"] as? JsonPrimitive)?.contentOrNull == "true",
+                movedNotice = text("moved"), movedAtMillis = long("moved_at"),
+            )
+        }.toMap()
+    }
+
+    private fun writeInfos(values: Map<String, SubscriptionProviderInfo>) {
+        val json = buildJsonObject {
+            values.toSortedMap().forEach { (hash, i) ->
+                putJsonObject(hash) {
+                    if (i.hasUsage) {
+                        put("usage", true); put("up", i.uploadBytes); put("down", i.downloadBytes); put("total", i.totalBytes); put("expire", i.expireEpochSeconds)
+                    }
+                    if (i.announce.isNotEmpty()) put("announce", i.announce)
+                    if (i.supportUrl.isNotEmpty()) put("support", i.supportUrl)
+                    if (i.webPageUrl.isNotEmpty()) put("web", i.webPageUrl)
+                    if (i.movedNotice.isNotEmpty()) { put("moved", i.movedNotice); put("moved_at", i.movedAtMillis) }
+                }
+            }
+        }
+        writer.writeAtomic(infoFile, JsonConfig.format(json).toByteArray(Charsets.UTF_8))
+    }
+
+    /** Backup links hold the provider's token like index.json does, so they live in the same private folder, never in a log. */
+    private fun readBackups(): Map<String, List<String>> {
+        if (!backupFile.isFile) return emptyMap()
+        val obj = runCatching { JsonConfig.parse(backupFile.readText(Charsets.UTF_8)) as? JsonObject }.getOrNull() ?: return emptyMap()
+        return obj.mapNotNull { (hash, value) ->
+            (value as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.takeIf(String::isNotBlank) }?.takeIf { it.isNotEmpty() }?.let { hash to it }
+        }.toMap()
+    }
+
+    private fun writeBackups(values: Map<String, List<String>>) {
+        val json = buildJsonObject { values.toSortedMap().forEach { (hash, list) -> put(hash, buildJsonArray { list.forEach { add(JsonPrimitive(it)) } }) } }
+        writer.writeAtomic(backupFile, JsonConfig.format(json).toByteArray(Charsets.UTF_8))
     }
 
     private fun writeMarks(marks: Set<String>) {
@@ -610,6 +742,8 @@ class SubscriptionSourceStore(
     private val file: File get() = File(root, "index.json")
     private val serviceFile: File get() = File(root, "service.json")
     private val intervalFile: File get() = File(root, "update-intervals.json")
+    private val infoFile: File get() = File(root, "provider-info.json")
+    private val backupFile: File get() = File(root, "backup-links.json")
 
     private companion object {
         const val URL_KEY = "url"
@@ -621,5 +755,7 @@ class SubscriptionSourceStore(
         const val SPLIT_MEMBER_KEY = "split_member"
         const val SPLIT_BASE_NAME_KEY = "split_base_name"
         const val KNOWN_MEMBERS_KEY = "known_members"
+        const val MAX_BACKUPS = 4
+        const val MOVE_NOTICE_MILLIS = 3L * 24 * 60 * 60 * 1000
     }
 }

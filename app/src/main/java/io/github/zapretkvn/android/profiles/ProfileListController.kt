@@ -31,6 +31,9 @@ internal class ProfileListController(
             }
         }
         scope.launch {
+            subscriptionSourceStore.providerInfo.collect { info -> state.update { it.copy(providerInfo = info) } }
+        }
+        scope.launch {
             try {
                 val profiles = store.initialize()
                 subscriptionSourceStore.retain(profiles.map(ProfileMetadata::id).toSet())

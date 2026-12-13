@@ -1,5 +1,10 @@
 package io.github.zapretkvn.android.ui
 
+import androidx.compose.ui.unit.sp
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.foundation.text.BasicText
 import io.github.zapretkvn.android.masking.MaskingActions
 import io.github.zapretkvn.android.masking.MaskingTuner
 import android.content.Intent
@@ -224,7 +229,7 @@ private fun TabsScaffold(
                         selected = navigator.tab == tab,
                         onClick = { navigator.onTabClick(tab) },
                         icon = { Icon(tab.icon, contentDescription = tab.title) },
-                        label = { Text(tab.title, maxLines = 1) },
+                        label = { TabLabel(tab.title) },
                     )
                 }
             }
@@ -247,6 +252,22 @@ private fun TabsScaffold(
             }
         }
     }
+}
+
+/**
+ * A bottom-tab label that shrinks its font until the whole word fits: with six tabs on a narrow phone or a large system font the
+ * labels were cut to «Маршру», «Настрой» (owner 2026-12-13). Never wraps, never cut; the theme's label size is the upper bound.
+ */
+@Composable
+private fun TabLabel(text: String) {
+    val style = MaterialTheme.typography.labelMedium
+    BasicText(
+        text,
+        style = style.copy(color = LocalContentColor.current),
+        maxLines = 1,
+        softWrap = false,
+        autoSize = TextAutoSize.StepBased(minFontSize = 8.sp, maxFontSize = style.fontSize, stepSize = 0.5.sp),
+    )
 }
 
 /** Одинаковая шапка вкладок: заголовок сверху, отступ строки состояния уже учтён в ней. */

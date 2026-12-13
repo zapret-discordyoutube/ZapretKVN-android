@@ -43,6 +43,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.clickable
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import io.github.zapretkvn.core.designsystem.EmptyState
@@ -56,8 +61,13 @@ class ServersScreenActions(
     /** [only] — только эти серверы (страна, найденные); пусто — вся группа. */
     val onMeasure: (groupTag: String, only: List<String>) -> Unit,
     val onStopMeasure: (groupTag: String) -> Unit,
+    /** The switcher in the top bar: the sheet with all subscriptions (owner 2026-12-13: one button at the top). */
     val onOpenProfiles: () -> Unit,
     val onOpenEditor: (profileId: String) -> Unit,
+    /** ⟳ of the subscription line: refresh in one tap. */
+    val onRefreshProfile: (profileId: String) -> Unit = {},
+    /** Opens a provider page (support chat, web page). */
+    val onOpenUrl: (String) -> Unit = {},
     /** Звёздочка: сервер активного профиля в избранное или из него. */
     val onFavorite: (serverTag: String, favorite: Boolean) -> Unit,
     /** Выбрана сортировка: сохраняется в настройках и переживает перезапуск. */
@@ -125,8 +135,14 @@ fun ServersScreen(
                 },
             )
         } else {
+            val activeName = when (ui) {
+                is ServersUi.Content -> ui.header.name
+                is ServersUi.NoServers -> ui.header.name
+                else -> null
+            }
             ZapretTopBar(
                 title = "Серверы",
+                titleContent = activeName?.let { name -> { SubscriptionSwitcher(name, actions.onOpenProfiles) } },
                 actions = {
                     if (canSearch) {
                         IconButton(onClick = { searchOpen = true }, modifier = Modifier.testTag("servers-search-toggle")) {
@@ -185,7 +201,7 @@ fun ServersScreen(
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = Spacing.screen, vertical = Spacing.s),
             ) {
-                ProfileHeaderCard(ui.header, actions.onOpenProfiles)
+                ProfileHeaderCard(ui.header, actions.onOpenProfiles, { actions.onRefreshProfile(ui.profileId) }, actions.onOpenUrl)
                 EmptyState(
                     title = "В профиле нет списка серверов",
                     body = "Это свой JSON без группы серверов. Подключение идёт по его собственным " +
@@ -210,6 +226,31 @@ fun ServersScreen(
             },
             onDismiss = { groupingOpen = false },
         )
+    }
+}
+
+/**
+ * The top-bar title of the Servers tab: the active subscription's name with ▾; a tap opens the sheet of all subscriptions, where one
+ * is chosen, edited (pencil) or added. Replaces the «Сменить» button of the old profile card and the separate «Профили» screen.
+ */
+@Composable
+private fun SubscriptionSwitcher(name: String, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .clip(MaterialTheme.shapes.small)
+            .clickable(onClickLabel = "Сменить подписку", role = Role.Button, onClick = onClick)
+            .padding(vertical = Spacing.xs, horizontal = Spacing.xs)
+            .testTag("servers-subscription-switcher"),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            name,
+            style = MaterialTheme.typography.titleLarge,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false),
+        )
+        Icon(ZapretIcons.ExpandMore, contentDescription = "Сменить подписку")
     }
 }
 
@@ -353,6 +394,8 @@ private fun ServersBody(
             onToggleGroup = { tag -> toggled = if (tag in toggled) toggled - tag else toggled + tag },
             onToggleSection = { key, expand -> sections = sections.with(key, expand) },
             onChangeProfile = actions.onOpenProfiles,
+            onRefreshProfile = { actions.onRefreshProfile(content.profileId) },
+            onOpenUrl = actions.onOpenUrl,
             onFavorite = actions.onFavorite,
         )
     }

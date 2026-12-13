@@ -12,6 +12,10 @@ internal class SubscriptionSettingsController(
     private val service: ImportService,
     private val subscriptionSourceStore: SubscriptionSourceStore,
     private val settings: ProfilesSettingsPort,
+    /** Renames the profile from the edit sheet (the store and the open editor). */
+    private val rename: suspend (id: String, name: String) -> Unit = { _, _ -> },
+    /** The link was changed in the edit sheet: fetch it at once, so the person sees right away whether the new link works. */
+    private val afterLinkChanged: (profileId: String) -> Unit = {},
 ) {
     fun open(profileId: String) = operations.run {
         val subscription = subscriptionSourceStore.get(profileId)
@@ -41,13 +45,20 @@ internal class SubscriptionSettingsController(
     fun save(identity: SubscriptionIdentityInput) = operations.run {
         val current = state.value.subscriptionSettings
             ?: throw ImportException("Настройки подписки уже закрыты.")
-        val subscription = service.resolveSubscription(current.url, identity)
+        val newName = identity.name?.trim()?.takeIf { it.isNotEmpty() && it != current.profileName }
+        val typed = identity.url?.trim()?.takeIf { it.isNotEmpty() }
+        val linkChanged = typed != null && typed != current.url
+        // A wrong link is refused here with the fetcher's own words, before anything is written.
+        if (linkChanged) io.github.zapretkvn.android.importer.HttpSubscriptionFetcher.validatedUrl(typed!!)
+        if (newName != null) rename(current.profileId, newName.take(80))
+        val subscription = service.resolveSubscription(if (linkChanged) typed!! else current.url, identity)
         subscriptionSourceStore.put(current.profileId, subscription)
         state.update {
             it.copy(
                 subscriptionSettings = null,
-                message = "Настройки подписки сохранены.",
+                message = if (linkChanged) "Ссылка подписки изменена, обновляю…" else "Подписка сохранена.",
             )
         }
+        if (linkChanged) afterLinkChanged(current.profileId)
     }
 }

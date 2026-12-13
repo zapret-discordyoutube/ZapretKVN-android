@@ -62,6 +62,7 @@ class ProfilesViewModel internal constructor(
     fun importUrl(url: String, identity: SubscriptionIdentityInput = SubscriptionIdentityInput()) =
         imports.importUrl(url, identity)
     fun refreshSubscription(profileId: String) = imports.refreshSubscription(profileId)
+    fun refreshNow(profileId: String) = imports.refreshNow(profileId)
     fun confirmImport(name: String) = imports.confirmImport(name)
     fun confirmImportPerServer(baseName: String) = imports.confirmImportPerServer(baseName)
     fun confirmAppend(targetProfileId: String) = imports.confirmAppend(targetProfileId)
