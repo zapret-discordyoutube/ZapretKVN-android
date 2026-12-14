@@ -75,7 +75,7 @@ index 5e938cf6..60b47844 100644
 +}
 diff --git a/common/trafficcontrol/proxy_total_test.go b/common/trafficcontrol/proxy_total_test.go
 new file mode 100644
-index 00000000..1118fda4
+index 00000000..200ef87a
 --- /dev/null
 +++ b/common/trafficcontrol/proxy_total_test.go
 @@ -0,0 +1,67 @@
@@ -102,7 +102,7 @@ index 00000000..1118fda4
 +}
 +
 +func TestProxyTotalExcludesDirectBlockAndDNS(t *testing.T) {
-+	m := NewManager(nil)
++	m := NewManager()
 +	trackerWith(m, "hysteria2", 100, 1000)
 +	trackerWith(m, "direct", 50, 9000)
 +	trackerWith(m, "dns", 1, 1)
@@ -114,7 +114,7 @@ index 00000000..1118fda4
 +}
 +
 +func TestProxyTotalKeepsClosedProxyBytesAfterEviction(t *testing.T) {
-+	m := NewManager(nil)
++	m := NewManager()
 +	m.closedConnections.PushBack(TrackerMetadata{OutboundType: "vless", Upload: atomicOf(7), Download: atomicOf(70)})
 +	m.closedConnections.PushBack(TrackerMetadata{OutboundType: "direct", Upload: atomicOf(5), Download: atomicOf(500)})
 +	m.Clear()

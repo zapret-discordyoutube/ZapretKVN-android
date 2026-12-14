@@ -1,6 +1,6 @@
 diff --git a/common/trafficcontrol/close_flows_test.go b/common/trafficcontrol/close_flows_test.go
 new file mode 100644
-index 00000000..39c13424
+index 00000000..70d4b393
 --- /dev/null
 +++ b/common/trafficcontrol/close_flows_test.go
 @@ -0,0 +1,56 @@
@@ -23,7 +23,7 @@ index 00000000..39c13424
 +}
 +
 +func TestCloseFlowsClosesProxyFlowsOnly(t *testing.T) {
-+	m := NewManager(nil)
++	m := NewManager()
 +	proxy, proxyRemote := trackerOnPipe(t, m, "hysteria2")
 +	direct, directRemote := trackerOnPipe(t, m, "direct")
 +	defer proxyRemote.Close()
@@ -46,7 +46,7 @@ index 00000000..39c13424
 +}
 +
 +func TestCloseFlowsIgnoresUnknownIdsAndRepeats(t *testing.T) {
-+	m := NewManager(nil)
++	m := NewManager()
 +	proxy, remote := trackerOnPipe(t, m, "vless")
 +	defer remote.Close()
 +	id := proxy.metadata.ID.String()

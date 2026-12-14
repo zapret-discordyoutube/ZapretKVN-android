@@ -162,3 +162,14 @@ The hold of 0.6.84 was a stop-gap; the core was ported the same day. Record of w
 - **Freeze.** The Windows half of the pair is now `next/tools/cores` (lock, series and scripts moved there on 2026-12-02);
   `prepare-stable-core.sh` points there and reads the Windows stable from the `v0.9.N` tags of `next/`. Owner rule 2026-12-02: the
   frozen cores must be the same on both platforms.
+
+## The port to sing-box-extended v1.14.9-extended-2.7.5 (2026-12-14)
+
+Owner decision 2026-12-14: port now (after Android 0.6.101 shipped the speed check, patch 0041, on v1.14.6 with `hold_stable_core.py --patch-change`). Same method as the 1.14.6 port: the 41 patches as commits on `ec8956ae`, cherry-picked onto `4a77e8f9` (`-X patience`, go.mod/go.sum conflicts take upstream), then `0037-go-mod-for-1-14-9` rebuilt once (the series' requirements re-applied with `go mod edit`, `go mod tidy` with `third_party/xray-core` prepared, not part of the patch).
+
+- Conflicts: only `0020-ipv6-first-family-memory` (`protocol/direct/outbound.go`): upstream dropped `networkType`/`fallbackNetworkType` from `DialParallelNetwork`; `dialParallelRemembered` follows the new signature, behaviour unchanged. The Windows `address-family-memory.patch` had the same conflict and the same fix; `kvn-desync.patch` re-based by the 3-way merge.
+- Tests: upstream `trafficcontrol.NewManager()` lost its argument; the tests added by 0006/0011/0013 call `NewManager()` now. Go `-race` on the 13 packages with our tests passes; the Windows patch tests pass as `.exe` on win10.
+- sing: upstream moved to `shtorm-7/sing v0.9.7-extended-1.2.3`; `sing-udp.json` (byte-identical on both platforms) gained its entry, `sing-udp-v9.patch` applies unchanged.
+- libbox API: `PlatformInterface.underAppStore()` (Apple App Store builds; always false on Android, like upstream Linux/Windows).
+- The paired preparation (dry run on copies first) moved only sing-box (and the RU rules data on Windows); Xray, Hysteria and Amnezia stayed.
+- Disk: the port and two libbox builds need ~8 GB on CT 201; the shared Go build cache had grown to 19 GB and was cleared with the owner's word (`go clean -cache`).

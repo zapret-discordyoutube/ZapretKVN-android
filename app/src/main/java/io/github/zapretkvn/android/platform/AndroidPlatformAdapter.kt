@@ -268,6 +268,9 @@ internal class AndroidPlatformAdapter(
     }
 
     override fun underNetworkExtension(): Boolean = false
+
+    /** sing-box-extended 1.14.9: «Apple App Store build» (forbids `loopback_address` there); never true on Android, like upstream Linux/Windows. */
+    override fun underAppStore(): Boolean = false
     override fun includeAllNetworks(): Boolean = false
     override fun clearDNSCache() = Unit
     override fun readWIFIState(): WIFIState? = null

@@ -49,7 +49,7 @@ index db26e92b..518b1d67 100644
  	ServerOptions
  	UUID       string      `json:"uuid"`
 diff --git a/parser/link/vless.go b/parser/link/vless.go
-index f62d5b60..f165b932 100644
+index 33212b1c..57a4befd 100644
 --- a/parser/link/vless.go
 +++ b/parser/link/vless.go
 @@ -21,6 +21,7 @@ func parseVLESSLink(link string) (option.Outbound, error) {

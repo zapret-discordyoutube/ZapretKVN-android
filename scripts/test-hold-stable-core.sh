@@ -31,7 +31,7 @@ assert f['singbox']==o['singbox'] and f['amnezia']==o['amnezia'] and 'hold' not 
 " "$TMP/core-release-freeze.json" "$ROOT/core-release-freeze.json"
 # ...but a changed core VERSION is refused and the receipt stays as it was.
 cp "$TMP/core-release-freeze.json" "$TMP/before.json"
-sed -i 's/^CORE_TAG=.*/CORE_TAG=v1.14.9-extended-2.7.5/' "$TMP/core.properties"
+sed -i 's/^CORE_TAG=.*/CORE_TAG=v0.0.0-not-the-pin/' "$TMP/core.properties"
 if python3 "$ROOT/scripts/hold_stable_core.py" v9.9.12 --patch-change --root "$TMP" 2>/dev/null; then echo "patch-change accepted a version change" >&2; exit 1; fi
 cmp -s "$TMP/core-release-freeze.json" "$TMP/before.json" || { echo "patch-change left a changed receipt" >&2; exit 1; }
 echo "hold_stable_core.py: ok"
