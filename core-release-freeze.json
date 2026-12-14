@@ -2,9 +2,9 @@
   "schema": 1,
   "releases": {
     "windows": "0.9.26",
-    "android": "v0.6.100"
+    "android": "v0.6.101"
   },
-  "checked_at_utc": "2026-12-13T18:11:03.955025+00:00",
+  "checked_at_utc": "2026-12-14T12:29:57.353173+00:00",
   "amnezia": {
     "id": "amnezia",
     "repository": "amnezia-vpn/amneziawg-go",
@@ -43,14 +43,14 @@
       "runtime/amnezia/go.sum": "f0500c449e0dd06ea7c291bb99994b7c194899bf3173e2c8b18a814e949ebed1"
     },
     "android": {
-      "core.properties": "4b06dab1fc4cf6d80b0dd795a212f6fbd1c5aa26e5914af7663e4f542cd84a47",
-      "core-patches/series.sha256": "3c8d145bcfdf4b70db81222f49fb9991ed0358bd7ad0f6e726696dbe7da603a8",
+      "core.properties": "be0bb91abaf71d2ebe043b49fd9174410019b841b4818d5502ec4337da68245d",
+      "core-patches/series.sha256": "8403be2bb4dc170ce1cb457a6843d5e7085180c7c7200deec827155b223e9f0c",
       "core-patches/0005-official-amnezia-wg-unified.patch": "ad14bc39fdccb8a2719c6bbc87fcf95218847148755e138bb14b2940d25c8cbb"
     }
   },
-  "hold": {
-    "carried_from_android": "v0.6.99",
-    "owner_decision": "2026-12-02",
-    "reason": "upstream core moved on and the patch series is not ported yet; the verified core pair is carried over"
+  "patch_change": {
+    "carried_from_android": "v0.6.100",
+    "owner_decision": "2026-12-14",
+    "reason": "Android-only core patch added on the same core versions as Windows; the upstream port is a separate task"
   }
 }

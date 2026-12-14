@@ -12,6 +12,7 @@ set -euo pipefail
 #
 #   scripts/prepare-stable-core.sh v0.4.11
 #   scripts/prepare-stable-core.sh v0.6.84 --hold    # carry the frozen core pair over, no upstream lookup
+#   scripts/prepare-stable-core.sh v0.6.101 --patch-change    # same core versions, changed Android patch series
 
 PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 TAG="${1:-}"
@@ -28,6 +29,10 @@ fi
 # upstream (used while the patch series is not ported to the newest sing-box-extended; see scripts/hold_stable_core.py).
 if [[ "${2:-}" == "--hold" ]]; then
     exec python3 "$PROJECT_ROOT/scripts/hold_stable_core.py" "$TAG" --root "$PROJECT_ROOT"
+fi
+# Owner decision 2026-12-14: an Android-only core patch on the SAME core versions as Windows (every pin re-checked).
+if [[ "${2:-}" == "--patch-change" ]]; then
+    exec python3 "$PROJECT_ROOT/scripts/hold_stable_core.py" "$TAG" --patch-change --root "$PROJECT_ROOT"
 fi
 [[ -f "$WINDOWS_ROOT/scripts/prepare_core_release.py" ]] || {
     echo "Windows repository not found: $WINDOWS_ROOT (set ZAPRET_WINDOWS_ROOT)" >&2
