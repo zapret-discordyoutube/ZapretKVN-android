@@ -641,6 +641,8 @@ class SubscriptionSourceStore(
                 uploadBytes = long("up"), downloadBytes = long("down"), totalBytes = long("total"), expireEpochSeconds = long("expire"),
                 announce = text("announce"), supportUrl = text("support"), webPageUrl = text("web"),
                 hasUsage = (o["usage"] as? JsonPrimitive)?.contentOrNull == "true",
+                // Records written before 0.6.103 have no "traffic": they came only from lines with a counter.
+                hasTraffic = ((o["traffic"] ?: o["usage"]) as? JsonPrimitive)?.contentOrNull == "true",
                 movedNotice = text("moved"), movedAtMillis = long("moved_at"),
             )
         }.toMap()
@@ -652,6 +654,7 @@ class SubscriptionSourceStore(
                 putJsonObject(hash) {
                     if (i.hasUsage) {
                         put("usage", true); put("up", i.uploadBytes); put("down", i.downloadBytes); put("total", i.totalBytes); put("expire", i.expireEpochSeconds)
+                        put("traffic", i.hasTraffic)
                     }
                     if (i.announce.isNotEmpty()) put("announce", i.announce)
                     if (i.supportUrl.isNotEmpty()) put("support", i.supportUrl)

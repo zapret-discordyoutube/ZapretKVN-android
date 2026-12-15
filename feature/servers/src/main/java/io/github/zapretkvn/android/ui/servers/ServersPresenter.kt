@@ -643,6 +643,8 @@ data class ProfileHeaderUi(
 /** The provider's own facts about the subscription, as plain values (the app maps its store record to this). */
 data class ProviderFacts(
     val hasUsage: Boolean = false,
+    /** The line had a traffic counter; false when the provider sends only the date (our vpnbot). */
+    val hasTraffic: Boolean = hasUsage,
     val usedBytes: Long = 0,
     /** 0 = unlimited. */
     val totalBytes: Long = 0,
@@ -675,12 +677,12 @@ data class ProviderLineUi(
 /** The provider line of the header; null when the provider said nothing. Pure, tested on real header values. */
 fun providerLine(facts: ProviderFacts?, nowEpochMillis: Long): ProviderLineUi? {
     if (facts == null) return null
-    val traffic = if (facts.hasUsage) {
+    val traffic = if (facts.hasTraffic) {
         if (facts.totalBytes > 0) "${trafficBytes(facts.usedBytes)} из ${trafficBytes(facts.totalBytes)}" else "${trafficBytes(facts.usedBytes)} · без лимита"
     } else {
         null
     }
-    val share = if (facts.hasUsage && facts.totalBytes > 0) (facts.usedBytes.toDouble() / facts.totalBytes).coerceIn(0.0, 1.0).toFloat() else null
+    val share = if (facts.hasTraffic && facts.totalBytes > 0) (facts.usedBytes.toDouble() / facts.totalBytes).coerceIn(0.0, 1.0).toFloat() else null
     var warn = false
     val expires = facts.expireEpochSeconds.takeIf { facts.hasUsage && it > 0 }?.let { seconds ->
         val date = java.text.SimpleDateFormat("dd.MM.yyyy", java.util.Locale.ROOT).format(java.util.Date(seconds * 1000))

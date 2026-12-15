@@ -16,6 +16,15 @@ class ProviderLineTest {
     }
 
     @Test
+    fun `our bot sends only the date - no made-up traffic`() {
+        // vpnbot test person, 2026-12-15: subscription-userinfo «expire=1798281005», no counter.
+        val line = providerLine(ProviderFacts(hasUsage = true, hasTraffic = false, expireEpochSeconds = 1798281005), now)!!
+        assertNull(line.traffic)
+        assertNull(line.trafficShare)
+        assertEquals("до 26.12.2026", line.expires)
+    }
+
+    @Test
     fun `unlimited traffic with a date far ahead`() {
         val line = providerLine(ProviderFacts(hasUsage = true, usedBytes = 2153701362, totalBytes = 0, expireEpochSeconds = 1799841600), now)!!
         assertEquals("2,0 ГБ · без лимита", line.traffic)

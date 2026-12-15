@@ -24,6 +24,22 @@ class SubscriptionProviderInfoTest {
     }
 
     @Test
+    fun `our bot's live reply of 2026-12-15 carries the paid-until date and no traffic counter`() {
+        // A live reply of the vpnbot test person (Hysteria 2 link) on 2026-12-15, headers copied verbatim.
+        val headers = mapOf(
+            "content-type" to "text/plain; charset=utf-8",
+            "profile-update-interval" to "6",
+            "profile-title" to "base64:WmFwcmV0IFZQTiDCtyBIeXN0ZXJpYSAyIMK3INGC0LXRgdGC",
+            "subscription-userinfo" to "expire=1798281005",
+        )
+        val info = SubscriptionProviderInfo.parse(headers, "aHlzdGVyaWEy...", current)
+        assertTrue(info.hasUsage)
+        assertFalse(info.hasTraffic)
+        assertEquals(1798281005L, info.expireEpochSeconds)
+        assertEquals(0L, info.usedBytes)
+    }
+
+    @Test
     fun `the documented examples are read as the standard says`() {
         val info = SubscriptionProviderInfo.parse(
             mapOf(
@@ -36,6 +52,7 @@ class SubscriptionProviderInfoTest {
             current,
         )
         assertTrue(info.hasUsage)
+        assertTrue(info.hasTraffic)
         assertEquals(2153701362L, info.usedBytes)
         assertEquals(0L, info.totalBytes)
         assertEquals(1790951622L, info.expireEpochSeconds)

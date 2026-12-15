@@ -26,6 +26,11 @@ data class SubscriptionProviderInfo(
     val fallbackUrl: String = "",
     /** Whether the reply carried `subscription-userinfo` at all (an all-zero line still means "unlimited, never expires"). */
     val hasUsage: Boolean = false,
+    /**
+     * Whether that line carried a traffic counter (`upload`, `download` or `total`). Our vpnbot sends only `expire=` (it keeps no
+     * per-person counter, 2026-12-15): then there is a date but no traffic, and «0 Б · без лимита» would be a made-up number.
+     */
+    val hasTraffic: Boolean = hasUsage,
     /** Set by the store, not by a reply: the host the subscription moved to by itself, shown for a few days. */
     val movedNotice: String = "",
     val movedAtMillis: Long = 0,
@@ -36,6 +41,7 @@ data class SubscriptionProviderInfo(
     companion object {
         val EMPTY = SubscriptionProviderInfo()
         const val ANNOUNCE_LIMIT = 200
+        private val TRAFFIC_KEYS = listOf("upload", "download", "total", "totl")
 
         /** Header names this module reads; the transports keep only these values of a reply. */
         val HEADERS = setOf(
@@ -73,6 +79,7 @@ data class SubscriptionProviderInfo(
                 movedTo = moved(values, currentUrl),
                 fallbackUrl = values["fallback-url"]?.let(::subscriptionUrl)?.takeUnless { sameLink(it, currentUrl) }.orEmpty(),
                 hasUsage = usage != null,
+                hasTraffic = usage != null && TRAFFIC_KEYS.any(usage::containsKey),
             )
         }
 

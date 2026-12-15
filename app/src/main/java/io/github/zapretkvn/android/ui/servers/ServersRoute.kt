@@ -95,7 +95,7 @@ fun ServersRoute(deps: AppDependencies, nav: AppNavigation, padding: PaddingValu
             speeds = activeId?.let { id -> savedLatency[id].orEmpty().mapNotNull { (tag, e) -> e.speed?.let { tag to it.bytesPerSecond } }.toMap() }.orEmpty(),
             provider = activeId?.let(state.providerInfo::get)?.let { info ->
                 ProviderFacts(
-                    hasUsage = info.hasUsage, usedBytes = info.usedBytes, totalBytes = info.totalBytes,
+                    hasUsage = info.hasUsage, hasTraffic = info.hasTraffic, usedBytes = info.usedBytes, totalBytes = info.totalBytes,
                     expireEpochSeconds = info.expireEpochSeconds, announce = info.announce,
                     supportUrl = info.supportUrl, webPageUrl = info.webPageUrl, movedTo = info.movedNotice,
                 )
