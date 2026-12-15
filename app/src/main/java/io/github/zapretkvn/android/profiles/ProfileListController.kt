@@ -36,6 +36,7 @@ internal class ProfileListController(
         scope.launch {
             try {
                 val profiles = store.initialize()
+                renameGenericSubscriptions(profiles)
                 subscriptionSourceStore.retain(profiles.map(ProfileMetadata::id).toSet())
                 state.update { it.copy(refreshableProfileIds = subscriptionSourceStore.ids()) }
                 subscriptionSourceStore.refreshServiceProfileIds()
@@ -52,6 +53,17 @@ internal class ProfileListController(
                 }
             } catch (error: Exception) {
                 operations.showMessage(error.userMessage("Не удалось открыть профили."))
+            }
+        }
+    }
+
+    /** Once per profile: a link subscription imported under the generic «Подписка» gets its protocols as the name. */
+    private suspend fun renameGenericSubscriptions(profiles: List<ProfileMetadata>) {
+        profiles.forEach { profile ->
+            runCatching {
+                val name = SubscriptionNaming.renamed(profile.name, profile.source, store.read(profile.id).json) ?: return@runCatching
+                store.rename(profile.id, name, touch = false)
+                onProfileRenamed(profile.id, name)
             }
         }
     }

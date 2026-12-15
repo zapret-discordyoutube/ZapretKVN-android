@@ -1,5 +1,6 @@
 package io.github.zapretkvn.android.ui.servers
 
+import io.github.zapretkvn.core.uimodel.protocolsLabel
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue

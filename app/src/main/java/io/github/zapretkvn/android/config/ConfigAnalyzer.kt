@@ -130,6 +130,15 @@ object ConfigAnalyzer {
         }
     }
 
+    /** sing-box types of the server outbounds, one per server («hysteria2», «vless», …), in config order. */
+    fun serverOutboundTypes(raw: String): List<String> {
+        val root = ParsedConfig.parse(raw).root ?: return emptyList()
+        val outbounds = root["outbounds"] as? JsonArray ?: return emptyList()
+        return outbounds.mapNotNull { element ->
+            (element as? JsonObject)?.string("type")?.takeIf { it !in NON_SERVER_TYPES }
+        }
+    }
+
     fun outboundDescriptions(raw: String): Map<String, OutboundDescription> =
         outboundDescriptions(ParsedConfig.parse(raw))
 

@@ -25,6 +25,7 @@ import io.github.zapretkvn.core.uimodel.formatAge
 import io.github.zapretkvn.core.uimodel.formatPing
 import io.github.zapretkvn.core.uimodel.plural
 import io.github.zapretkvn.core.uimodel.protocolLabel
+import io.github.zapretkvn.core.uimodel.protocolsLabel
 import io.github.zapretkvn.core.uimodel.protocolMonogram
 
 /*
@@ -720,14 +721,6 @@ fun trafficBytes(bytes: Long): String {
     }
     val text = if (value >= 100 || value == Math.floor(value)) "%.0f".format(java.util.Locale.ROOT, value) else "%.1f".format(java.util.Locale.ROOT, value)
     return text.replace('.', ',') + " " + unit
-}
-
-/** «VLESS · Hysteria2 · Naive» from the server rows: the first three by count, the rest as «+N». */
-fun protocolsLabel(protocols: List<String>): String? {
-    val ranked = protocols.filter(String::isNotBlank).groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.map { it.key }
-    if (ranked.isEmpty()) return null
-    val shown = ranked.take(3).joinToString(" · ")
-    return if (ranked.size > 3) "$shown · +${ranked.size - 3}" else shown
 }
 
 fun profileHeader(

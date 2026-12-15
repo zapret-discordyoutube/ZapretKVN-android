@@ -180,8 +180,9 @@ internal class ImportService(
         } else {
             emptyList()
         }
+        val name = SubscriptionNaming.renamed(candidate.suggestedName, request.source, baseJson) ?: candidate.suggestedName
         return ImportPreviewState(
-            suggestedName = SecretRedactor.redactInline(candidate.suggestedName),
+            suggestedName = SecretRedactor.redactInline(name),
             sourceDescription = request.sourceDescription,
             serverCount = candidate.serverCount(),
             serverLabels = candidate.serverLabels(),

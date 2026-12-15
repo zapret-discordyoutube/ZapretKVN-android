@@ -47,4 +47,11 @@ class ServerNameTest {
         assertEquals("VL", protocolMonogram("vless"))
         assertEquals("SS", protocolMonogram("shadowsocks"))
     }
+
+    @Test
+    fun `default subscription name is its protocols`() {
+        assertEquals("Hysteria2", subscriptionDefaultName(listOf("hysteria2", "hysteria2")))
+        assertEquals("VLESS · Hysteria2", subscriptionDefaultName(listOf("vless", "hysteria2", "vless")))
+        assertEquals("Подписка", subscriptionDefaultName(emptyList()))
+    }
 }

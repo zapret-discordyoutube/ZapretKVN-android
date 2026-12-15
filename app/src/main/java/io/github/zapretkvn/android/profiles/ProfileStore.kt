@@ -170,7 +170,8 @@ class ProfileStore(
         }
     }
 
-    suspend fun rename(id: String, newName: String) = io {
+    /** [touch] false keeps «Обновлено …»: a rename by the app itself is not an update of the servers. */
+    suspend fun rename(id: String, newName: String, touch: Boolean = true) = io {
         mutex.withLock {
             val index = readIndexOrCreate()
             val position = index.indexOfFirst { it.id == id }
@@ -178,7 +179,7 @@ class ProfileStore(
             val updated = index.toMutableList().apply {
                 this[position] = this[position].copy(
                     name = normalizeName(newName),
-                    updatedAtEpochMillis = clock(),
+                    updatedAtEpochMillis = if (touch) clock() else this[position].updatedAtEpochMillis,
                 )
             }
             writeIndex(updated)

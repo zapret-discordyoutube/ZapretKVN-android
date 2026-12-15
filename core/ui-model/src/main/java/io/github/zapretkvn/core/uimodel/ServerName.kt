@@ -103,6 +103,24 @@ fun protocolMonogram(type: String): String = when (type.lowercase(Locale.ROOT)) 
     else -> type.take(2).uppercase(Locale.ROOT).ifEmpty { "?" }
 }
 
+/** «VLESS · Hysteria2 · NaiveProxy» from the protocol labels of the servers: the first three by count, the rest as «+N». */
+fun protocolsLabel(protocols: List<String>): String? {
+    val ranked = protocols.filter(String::isNotBlank).groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.map { it.key }
+    if (ranked.isEmpty()) return null
+    val shown = ranked.take(3).joinToString(" · ")
+    return if (ranked.size > 3) "$shown · +${ranked.size - 3}" else shown
+}
+
+/** The name a subscription used to get when nobody named it; such profiles are renamed after their protocols. */
+const val GENERIC_SUBSCRIPTION_NAME = "Подписка"
+
+/**
+ * The default name of a subscription: the protocols of its servers («Hysteria2», «VLESS · Hysteria2»), owner 2026-12-16
+ * («подписка просто пишется подпиской, по умолчанию давай писать название протокола»). [types] are sing-box outbound types.
+ */
+fun subscriptionDefaultName(types: List<String>): String =
+    protocolsLabel(types.map(::protocolLabel)) ?: GENERIC_SUBSCRIPTION_NAME
+
 /** Человеческое имя протокола для бейджа: «VLESS», «Hysteria2», «Shadowsocks». */
 fun protocolLabel(type: String): String = when (type.lowercase(Locale.ROOT)) {
     "vless" -> "VLESS"
