@@ -39,3 +39,4 @@ a15327dd12ddd23964225f52ad9d685060ad5b9bf58108a476c1b2e0dcca6d10  core-patches/0
 af28b4ccc1fa2b0b08352dff8f54035efe4a88c4615f4f5e6f37bbdcfb5c5898  core-patches/0039-libbox-madvdontneed.patch
 1b489e17251de03e2e302b40642942ea5d2e6aa316d1f5b5846b592319df11d0  core-patches/0040-naive-server-answered.patch
 4a7cebfb531ed44801e7a9d0847421a8dbd48aa06e0a5466b38032ba3de03770  core-patches/0041-relay-speed-probe.patch
+360e716ca35b617d760df411b8aada171b760fbae202f2ebe81ecaf197fb05b2  core-patches/0042-naive-forwarder-dial-gate.patch

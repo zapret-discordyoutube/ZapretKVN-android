@@ -1,0 +1,327 @@
+diff --git a/protocol/naivecore/dialgate.go b/protocol/naivecore/dialgate.go
+new file mode 100644
+index 00000000..1a73a400
+--- /dev/null
++++ b/protocol/naivecore/dialgate.go
+@@ -0,0 +1,99 @@
++package naivecore
++
++import (
++	"context"
++	"net"
++	"sync"
++	"time"
++)
++
++// reachableFor is how long one connected dial vouches for the server: within it the forwarder dials for every connection at
++// once, as before. Past it (or after any failed dial) the next dials go one at a time until one connects again.
++const reachableFor = 30 * time.Second
++
++// dialGate keeps the forwarder from knocking on a silent server once per connection of the stock client.
++//
++// Measured 2026-12-16 (Android emulator, the vpnbot test person's real entries): an entry that drops new connections from a
++// source (a per-source budget on the server, which CGNAT shares between many people) silenced a naive start, and the stock
++// client, which sees the loopback forwarder accept at once, opened ~38 connections in 20 s; each became a 15 s dial with its
++// SYN retransmits, which drained the same budget further and kept the entry closed for minutes, so the next start of the same
++// install failed too. With the gate a silent server sees one dial at a time: the connections that arrive meanwhile wait for
++// that dial and, when it fails, close at once without their own (the client then gets its failure sooner, not later). A server
++// that answers is untouched: one connected dial opens the gate for every connection for reachableFor.
++type dialGate struct {
++	mu       sync.Mutex
++	lastOK   time.Time
++	inflight *flight
++}
++
++type flight struct {
++	done    chan struct{}
++	err     error
++	waiters int
++}
++
++// dial runs dial through the gate. waited is how many connections waited for this dial and are closed without their own
++// because it failed (the caller logs it once per failed dial).
++func (g *dialGate) dial(ctx context.Context, dial func() (net.Conn, error)) (conn net.Conn, waited int, err error) {
++	for {
++		g.mu.Lock()
++		if !g.lastOK.IsZero() && time.Since(g.lastOK) < reachableFor {
++			g.mu.Unlock()
++			conn, err = dial()
++			g.settle(err)
++			return conn, 0, err
++		}
++		if g.inflight == nil {
++			current := &flight{done: make(chan struct{})}
++			g.inflight = current
++			g.mu.Unlock()
++			conn, err = dial()
++			g.mu.Lock()
++			g.inflight = nil
++			current.err = err
++			waited = current.waiters
++			g.mu.Unlock()
++			g.settle(err)
++			close(current.done)
++			if err != nil {
++				return nil, waited, err
++			}
++			return conn, 0, nil
++		}
++		current := g.inflight
++		current.waiters++
++		g.mu.Unlock()
++		select {
++		case <-current.done:
++		case <-ctx.Done():
++			g.mu.Lock()
++			current.waiters--
++			g.mu.Unlock()
++			return nil, 0, ctx.Err()
++		}
++		if current.err != nil {
++			return nil, 0, &waitedError{cause: current.err}
++		}
++		// The dial it waited for connected: the gate is open now, dial as usual.
++	}
++}
++
++// settle records a dial's outcome: a connected dial opens the gate, a failed one closes it.
++func (g *dialGate) settle(err error) {
++	g.mu.Lock()
++	defer g.mu.Unlock()
++	if err == nil {
++		g.lastOK = time.Now()
++	} else {
++		g.lastOK = time.Time{}
++	}
++}
++
++// waitedError: the connection did not dial, it waited for a dial of another connection that failed.
++type waitedError struct{ cause error }
++
++func (e *waitedError) Error() string {
++	return "naive: the server is silent (one dial at a time), the dial this connection waited for failed: " + e.cause.Error()
++}
++
++func (e *waitedError) Unwrap() error { return e.cause }
+diff --git a/protocol/naivecore/dialgate_test.go b/protocol/naivecore/dialgate_test.go
+new file mode 100644
+index 00000000..2c777d6d
+--- /dev/null
++++ b/protocol/naivecore/dialgate_test.go
+@@ -0,0 +1,181 @@
++package naivecore
++
++import (
++	"context"
++	"errors"
++	"net"
++	"sync"
++	"sync/atomic"
++	"testing"
++	"time"
++
++	"github.com/sagernet/sing-box/adapter"
++	"github.com/sagernet/sing-box/log"
++	M "github.com/sagernet/sing/common/metadata"
++	N "github.com/sagernet/sing/common/network"
++)
++
++// silentHost drops every packet (a real public blackhole, as in TestASilentServerNeverCountsAsAnswered).
++const silentHost = "blackhole.webpagetest.org:443"
++
++// countingDialer is the real system dialer with a production-like connect timeout that counts the dials it makes.
++type countingDialer struct {
++	timeout time.Duration
++	dials   atomic.Int32
++	open    atomic.Int32
++	maxOpen atomic.Int32
++}
++
++func (d *countingDialer) dial(ctx context.Context, address string) (net.Conn, error) {
++	d.dials.Add(1)
++	now := d.open.Add(1)
++	defer d.open.Add(-1)
++	for {
++		seen := d.maxOpen.Load()
++		if now <= seen || d.maxOpen.CompareAndSwap(seen, now) {
++			break
++		}
++	}
++	return (&net.Dialer{Timeout: d.timeout}).DialContext(ctx, "tcp", address)
++}
++
++func (d *countingDialer) DialContext(ctx context.Context, network string, destination M.Socksaddr) (net.Conn, error) {
++	return d.dial(ctx, destination.String())
++}
++
++func (d *countingDialer) ListenPacket(context.Context, M.Socksaddr) (net.PacketConn, error) {
++	return nil, errors.New("not used")
++}
++
++// skipBehindAProxy: a transparent proxy on the path (the panel's VPN point) accepts a connect to any host, so a silent host
++// cannot be told from a live one there. The test then proves nothing and is skipped; it runs on a direct path (CT 201, CI).
++func skipBehindAProxy(t *testing.T) {
++	t.Helper()
++	conn, err := net.DialTimeout("tcp", silentHost, 3*time.Second)
++	if err == nil {
++		_ = conn.Close()
++		t.Skip("this path accepts a connect to a silent host (transparent proxy): run on a direct path")
++	}
++}
++
++func TestGateDialsASilentHostOneAtATime(t *testing.T) {
++	skipBehindAProxy(t)
++	var gate dialGate
++	dialer := &countingDialer{timeout: 3 * time.Second}
++	var waitedFor, ownFailures, reported atomic.Int32
++	var group sync.WaitGroup
++	started := time.Now()
++	for i := 0; i < 10; i++ {
++		group.Add(1)
++		go func() {
++			defer group.Done()
++			conn, waited, err := gate.dial(context.Background(), func() (net.Conn, error) {
++				return dialer.dial(context.Background(), silentHost)
++			})
++			if err == nil {
++				_ = conn.Close()
++				t.Error("a dial to a silent host connected")
++				return
++			}
++			var only *waitedError
++			if errors.As(err, &only) {
++				waitedFor.Add(1)
++			} else {
++				ownFailures.Add(1)
++				reported.Add(int32(waited))
++			}
++		}()
++	}
++	group.Wait()
++	if got := dialer.dials.Load(); got != 1 {
++		t.Fatalf("10 connections to a silent host made %d dials, want 1", got)
++	}
++	if ownFailures.Load() != 1 || waitedFor.Load() != 9 || reported.Load() != 9 {
++		t.Fatalf("own failures %d, waited %d, reported waiting %d; want 1, 9, 9", ownFailures.Load(), waitedFor.Load(), reported.Load())
++	}
++	if elapsed := time.Since(started); elapsed > 5*time.Second {
++		t.Fatalf("the waiting connections took %v: they must end with the one dial (3 s)", elapsed)
++	}
++}
++
++func TestGateLetsAServerThatAnswersDialInParallel(t *testing.T) {
++	var gate dialGate
++	dialer := &countingDialer{timeout: 10 * time.Second}
++	var group sync.WaitGroup
++	var failures atomic.Int32
++	for i := 0; i < 10; i++ {
++		group.Add(1)
++		go func() {
++			defer group.Done()
++			conn, _, err := gate.dial(context.Background(), func() (net.Conn, error) {
++				return dialer.dial(context.Background(), "cp.cloudflare.com:443")
++			})
++			if err != nil {
++				failures.Add(1)
++				return
++			}
++			_ = conn.Close()
++		}()
++	}
++	group.Wait()
++	if failures.Load() != 0 || dialer.dials.Load() != 10 {
++		t.Fatalf("a live server: %d failures, %d dials; want 0 and 10 (every connection its own dial)", failures.Load(), dialer.dials.Load())
++	}
++	// Once it answered, the next dials do not wait for each other.
++	dialer.maxOpen.Store(0)
++	group = sync.WaitGroup{}
++	for i := 0; i < 5; i++ {
++		group.Add(1)
++		go func() {
++			defer group.Done()
++			conn, _, err := gate.dial(context.Background(), func() (net.Conn, error) {
++				return dialer.dial(context.Background(), "cp.cloudflare.com:443")
++			})
++			if err == nil {
++				_ = conn.Close()
++			}
++		}()
++	}
++	group.Wait()
++	if dialer.maxOpen.Load() < 2 {
++		t.Fatalf("dials to a server that answers ran one at a time (max %d at once)", dialer.maxOpen.Load())
++	}
++}
++
++// The real stock client with a real key, its server replaced by a silent host: whatever the client does while nothing
++// answers, the forwarder keeps one dial in flight (before the gate: one per client connection, ~38 in 20 s on the emulator).
++func TestStockClientKnocksOnASilentServerOnceAtATime(t *testing.T) {
++	options := realOptions(t)
++	skipBehindAProxy(t)
++	host, port, _ := net.SplitHostPort(silentHost)
++	options.Server = host
++	options.ServerPort = 443
++	_ = port
++	dialer := &countingDialer{timeout: 5 * time.Second} // sing-box's default connect timeout (C.TCPConnectTimeout), as in the app
++	outbound := newOutbound(context.Background(), log.NewNOPFactory().Logger(), "naive", options, dialer)
++	defer outbound.Close()
++	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second) // the app's start check window
++	defer cancel()
++	var group sync.WaitGroup
++	// What the app's start check asks for (three health endpoints, staggered), twice.
++	for i, target := range []string{"cp.cloudflare.com", "www.gstatic.com", "www.google.com", "cp.cloudflare.com", "www.gstatic.com", "www.google.com"} {
++		group.Add(1)
++		go func() {
++			defer group.Done()
++			time.Sleep(time.Duration(i) * time.Second)
++			conn, err := adapter.Outbound(outbound).DialContext(ctx, N.NetworkTCP, M.ParseSocksaddrHostPort(target, 443))
++			if err == nil {
++				_ = conn.Close()
++			}
++		}()
++	}
++	group.Wait()
++	<-ctx.Done()
++	if outbound.ServerAnswered() {
++		t.Fatal("a silent server was counted as answered")
++	}
++	if got := dialer.maxOpen.Load(); got != 1 {
++		t.Fatalf("%d dials to the silent server were in flight at once, want 1", got)
++	}
++	t.Logf("dials to the silent server in 20 s: %d", dialer.dials.Load())
++}
+diff --git a/protocol/naivecore/outbound.go b/protocol/naivecore/outbound.go
+index ead7ea1e..4583ceff 100644
+--- a/protocol/naivecore/outbound.go
++++ b/protocol/naivecore/outbound.go
+@@ -65,6 +65,9 @@ type Outbound struct {
+ 	// a transparent proxy on the path accepts it for a dead host too (measured: blackhole.webpagetest.org "connected").
+ 	// Read by the app through libbox (NaiveServerAnswered).
+ 	answered atomic.Bool
++
++	// gate: one dial at a time to a silent server (see dialGate).
++	gate dialGate
+ }
+ 
+ // ServerAnswered reports whether this outbound's server sent anything back to the forwarder in this run.
+@@ -360,9 +363,18 @@ func (o *Outbound) serveForwarder(listener net.Listener) {
+ 		}
+ 		go func() {
+ 			defer local.Close()
+-			upstream, err := o.dialer.DialContext(o.ctx, N.NetworkTCP, destination)
++			upstream, waited, err := o.gate.dial(o.ctx, func() (net.Conn, error) {
++				return o.dialer.DialContext(o.ctx, N.NetworkTCP, destination)
++			})
+ 			if err != nil {
+-				o.logger.Warn("naive: cannot reach the server: ", err)
++				// A connection that only waited for a failed dial is not logged: that dial's line counts it.
++				if _, onlyWaited := err.(*waitedError); !onlyWaited {
++					if waited > 0 {
++						o.logger.Warn("naive: cannot reach the server: ", err, " (one dial at a time while it is silent: ", waited, " connections waited for this dial and closed without their own)")
++					} else {
++						o.logger.Warn("naive: cannot reach the server: ", err)
++					}
++				}
+ 				return
+ 			}
+ 			defer upstream.Close()
