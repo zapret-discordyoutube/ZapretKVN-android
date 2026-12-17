@@ -618,6 +618,10 @@ The VPN bot sells NaiveProxy keys (`naive+https://<client_id>:<secret>@<host>:<p
 - Import: the importer takes `naive+https://` as a supported scheme in paste, file, QR and subscription text (no deep link; owner decision), builds `OutboundSpec.Naive`, warns above four connections (upstream advice) and honours the key's `insecure-concurrency` (1..99) as issued.
 - Tests on real data: `NaiveKeyTest` (the bot's contract vectors), `NaiveImportTest`, the Go test `TestRealKeyCarriesRealHTTPS` of the patch (real key, real stock client) and the emulator run with the real key (`NaiveLiveInstrumentedTest`).
 
+## A computer with Zapret KVN as the server (owner decision 2026-12-17)
+
+Zapret KVN for Windows can share its VPN with the phones of the home (`next/docs/design/phone-share.md`): its QR code carries `socks5://login:password@address:port#Компьютер NAME`, one login per phone. The importer reads `socks5://` and the v2rayN form `socks://base64(login:password)@…` into `OutboundSpec.Socks` (sing-box `socks`, version 5; sing-box owns SOCKS5, UDP goes through the association). The computer is an ordinary server in the list, so the phone's own routing still applies on the phone; a new code of the same computer replaces the old server (identity = type, address, port). The phone needs no subscription; the cap on phones (the tariff's `zapret-devices`, the computer counted as one) and the count sent to vpnbot are the computer's job. Proof: `SocksImportTest` (the link shape the Windows app writes) and `PcShareLiveInstrumentedTest` (the emulator connects through a real win10 share of a real key and sees the computer's VPN exit).
+
 ## Проверка простоты и скорости
 
 | Возможная «оптимизация» | Результат аудита |

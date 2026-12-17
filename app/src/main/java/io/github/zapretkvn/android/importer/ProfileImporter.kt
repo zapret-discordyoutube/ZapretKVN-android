@@ -352,7 +352,7 @@ object ImportParser {
         isWhitespace() || isISOControl() || this in LINK_BOUNDARIES
 
     private const val SUPPORTED_MESSAGE =
-        "Поддерживаются JSON, WireGuard/AWG .conf, VLESS, VMess, Trojan, Shadowsocks, Hysteria2, TUIC и NaiveProxy."
+        "Поддерживаются JSON, WireGuard/AWG .conf, VLESS, VMess, Trojan, Shadowsocks, Hysteria2, TUIC, NaiveProxy и SOCKS5 (компьютер с Zapret KVN)."
     private val SUPPORTED_SCHEME_NAMES = setOf(
         "vless",
         "vmess",
@@ -362,6 +362,8 @@ object ImportParser {
         "hy2",
         "tuic",
         "naive+https",
+        "socks5",
+        "socks",
     )
     private val NON_CONFIG_SCHEMES = setOf("http", "https", "tg")
     private val URI_SCHEME_PATTERN = Regex("(?i)\\b([a-z][a-z0-9+.-]*)://")
@@ -399,6 +401,8 @@ object ShareLinkParser {
                 link.startsWith("hy2://", ignoreCase = true) -> parseHysteria2(link, index)
             link.startsWith("tuic://", ignoreCase = true) -> parseTuic(link, index)
             link.startsWith("naive+https://", ignoreCase = true) -> parseNaive(link)
+            link.startsWith("socks5://", ignoreCase = true) ||
+                link.startsWith("socks://", ignoreCase = true) -> parseSocks(link, index)
             else -> throw ImportException("Неподдерживаемый тип ссылки.")
         }
     } catch (error: ImportException) {
@@ -639,6 +643,33 @@ object ShareLinkParser {
             method = method,
             password = password,
         ).withNotes(notes)
+    }
+
+    /**
+     * `socks5://login:password@host:port#name` from the QR code of Zapret KVN for Windows (a computer that shares its VPN with the phones of the
+     * home, owner 2026-12-17), and the v2rayN form `socks://base64(login:password)@host:port#name`. Only SOCKS5: the computer's port is SOCKS5.
+     */
+    private fun parseSocks(link: String, index: Int): ManagedServer {
+        val body = link.substringAfter("://")
+        val fragment = body.substringAfter('#', "")
+        val beforeFragment = body.substringBefore('#').substringBefore('?').trimEnd('/')
+        val credentialPart = if ('@' in beforeFragment) beforeFragment.substringBeforeLast('@') else ""
+        val serverPart = beforeFragment.substringAfterLast('@')
+        if (serverPart.isBlank()) throw ImportException("В SOCKS5 отсутствует сервер.")
+        val credentials = when {
+            credentialPart.isEmpty() -> ""
+            ':' in decode(credentialPart) -> decode(credentialPart)
+            else -> decodeBase64(credentialPart)
+        }
+        if (credentialPart.isNotEmpty() && ':' !in credentials) throw ImportException("В SOCKS5 логин и пароль записаны неверно.")
+        val serverUri = URI("socks://placeholder@$serverPart")
+        return ProtocolOutboundBuilders.socks(
+            displayName = decode(fragment).ifBlank { "SOCKS5 ${index + 1}" },
+            server = requireHost(serverUri),
+            serverPort = requirePort(serverUri, 1080),
+            username = credentials.substringBefore(':', ""),
+            password = credentials.substringAfter(':', ""),
+        )
     }
 
     private fun parseHysteria2(link: String, index: Int): ManagedServer {

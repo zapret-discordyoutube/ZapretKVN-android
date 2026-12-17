@@ -327,7 +327,7 @@ class ImportParserTest {
     fun `unsupported config scheme is reported while supported links remain importable`() {
         val input = """
             Основной: vless://11111111-1111-4111-8111-111111111111@one.example:443
-            Резерв: socks://user:password@unknown.example:1080
+            Резерв: ssr://dW5rbm93bi5leGFtcGxlOjEwODA
             SSH: ssh://user:password@ssh.example:22
         """.trimIndent()
 
@@ -335,7 +335,7 @@ class ImportParserTest {
 
         assertEquals(1, candidate.servers.size)
         assertEquals(
-            listOf("Пропущены неподдерживаемые схемы: socks://, ssh://."),
+            listOf("Пропущены неподдерживаемые схемы: ssr://, ssh://."),
             candidate.importWarnings,
         )
     }

@@ -113,6 +113,23 @@ object ProtocolOutboundBuilders {
         ).toSingBoxJson(),
     )
 
+    fun socks(
+        displayName: String,
+        server: String,
+        serverPort: Int,
+        username: String,
+        password: String,
+    ): ManagedServer = ManagedServer(
+        displayName = displayName,
+        identityKey = identity("socks", server, serverPort, null),
+        outbound = OutboundSpec.Socks(
+            server = server,
+            serverPort = serverPort,
+            username = username,
+            password = password,
+        ).toSingBoxJson(),
+    )
+
     fun hysteria2(
         displayName: String,
         server: String,

@@ -228,6 +228,28 @@ sealed interface OutboundSpec {
         }
     }
 
+    /**
+     * SOCKS5 to a computer of the home network that runs Zapret KVN for Windows and shares its VPN with the phones (owner 2026-12-17): the link
+     * comes from the computer's QR code, every phone has its own [username]/[password]. sing-box owns SOCKS5 itself (UDP through the association).
+     */
+    data class Socks(
+        val server: String,
+        val serverPort: Int,
+        val username: String,
+        val password: String,
+    ) : OutboundSpec {
+        override val section get() = Section.Outbounds
+
+        override fun toSingBoxJson(): JsonObject = buildJsonObject {
+            put("type", "socks")
+            put("server", server)
+            put("server_port", serverPort)
+            put("version", "5")
+            if (username.isNotEmpty()) put("username", username)
+            if (password.isNotEmpty()) put("password", password)
+        }
+    }
+
     /** WireGuard и AmneziaWG: в sing-box это endpoint, а не outbound. */
     data class WireGuard(
         val tag: String,
