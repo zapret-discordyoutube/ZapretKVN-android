@@ -385,8 +385,37 @@ internal class CoreSession(
             runCatching { server?.proxyFlows(RuntimeLog.flowCursor(), RuntimeLog.FLOW_LIMIT) }.getOrNull(),
         )
         slotTraffic?.onSnapshot(sample.active, sample.closed)
+        if (io.github.zapretkvn.clientreports.ReportChecks.zeroDownLive) runCatching { observeZeroDown(sample) }
         if (sample.stalledIds.isNotEmpty()) closeFlows(sample.stalledIds)
         return sample
+    }
+
+    /** Where the facts of [observeZeroDown] go (the client reporter); null = nowhere. */
+    var zeroDownSink: ((tag: String, outboundType: String?, keyFp: String, facts: List<io.github.zapretkvn.clientreports.ZeroDownFact>, aliveDests: Int) -> Unit)? = null
+    private val zeroDown = io.github.zapretkvn.clientreports.ZeroDownTracker()
+    private var zeroDownLine = ""
+
+    /**
+     * Destination networks the current line cannot reach while it reaches others (owner 2026-12-17): from the flows
+     * snapshot this sampling already took (no call of its own, I6-05). A new main server starts the tracker over.
+     */
+    private fun observeZeroDown(sample: RuntimeLog.FlowSample) {
+        val (tag, type) = FailoverPlanner.reportedServer(profileConfig, runtimeSelections(), primaryGroupTag) ?: return
+        if (tag != zeroDownLine) { zeroDown.resetLine(); zeroDownLine = tag }
+        val flows = (sample.active + sample.closed).map { f ->
+            io.github.zapretkvn.clientreports.ZeroDownFlow(
+                id = f.id, network = f.network, destination = f.destination,
+                proxied = f.outbound.isNotEmpty() && f.outbound !in NOT_THROUGH_TUNNEL && !f.outbound.startsWith("direct"),
+                createdAtMillis = f.createdAtEpochMillis, closedAtMillis = f.closedAtEpochMillis, uplink = f.uplink, downlink = f.downlink,
+            )
+        }
+        val facts = zeroDown.observe(flows, System.currentTimeMillis())
+        if (facts.isEmpty()) return
+        val keyFp = runCatching { io.github.zapretkvn.android.clientreports.KeyCredential.fingerprint(profileConfig, tag) }.getOrDefault("")
+        val alive = zeroDown.aliveDestinations(facts.first().net)
+        ZeroDownLast.facts = facts
+        RuntimeLog.app(4, "zero_down: сетей без ответа на текущем сервере ${facts.size}, другие назначения отвечают: $alive")
+        zeroDownSink?.invoke(tag, type, keyFp, facts, alive)
     }
 
     /** Закрывает потоки через прокси по идентификаторам из снимка; возвращает число закрытых. */
@@ -859,6 +888,9 @@ internal class CoreSession(
     internal companion object {
         const val STATUS_INTERVAL_NANOS = 1_000_000_000L
 
+        /** Outbounds that do not go through the line (zero_down counts only flows through the tunnel). */
+        val NOT_THROUGH_TUNNEL = setOf("block", "dns-out", "dns", "reject")
+
         /** Отсчёт «умной проверки»: окно 20 с — это 4 отсчёта. */
         const val SPEED_MONITOR_INTERVAL_NANOS = 5_000_000_000L
 
@@ -1060,4 +1092,10 @@ internal class GroupClientHandler(
         }
         controller.publishGroups(generation, onGroups(groups))
     }
+}
+
+/** The last `zero_down` facts this process found (diagnostics and the instrumented test read it; nothing else). */
+internal object ZeroDownLast {
+    @Volatile
+    var facts: List<io.github.zapretkvn.clientreports.ZeroDownFact> = emptyList()
 }

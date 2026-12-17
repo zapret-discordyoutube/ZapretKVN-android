@@ -589,6 +589,7 @@ internal class ClientReporter(
                 }
                 if (batch.isEmpty()) {
                     flushAppErrors()
+                    flushZeroDown()
                     return
                 }
                 // A refused batch is split until the refused reports stand alone: the good ones are never lost with them.
@@ -609,6 +610,65 @@ internal class ClientReporter(
      * имён приёмника. Если не ответило ни одно имя, один раз спрашивается лента имён и попытка
      * повторяется. [SendAction.TryOtherPath] — не ответил никто.
      */
+    private val zeroDown = ArrayList<io.github.zapretkvn.clientreports.ZeroDownRecord>()
+
+    /**
+     * Destination networks the current line cannot reach while it reaches others ([io.github.zapretkvn.clientreports.ZeroDownTracker],
+     * owner 2026-12-17). Only a line of our service; kept in memory (an hour-old observation is not worth a file).
+     */
+    fun onZeroDown(tag: String, outboundType: String?, keyFp: String, facts: List<io.github.zapretkvn.clientreports.ZeroDownFact>, aliveDests: Int) {
+        if (!enabled || !io.github.zapretkvn.clientreports.ReportChecks.zeroDownLive || facts.isEmpty()) return
+        scope.launch {
+            runCatching {
+                val ref = serverIds.lookup(tag, outboundType) ?: return@runCatching
+                val record = io.github.zapretkvn.clientreports.ZeroDownRecord(
+                    reportId = ClientReportContract.newReportId(), line = ref, keyFp = keyFp, observedAtMillis = now(), windowSeconds = 60,
+                    aliveDests = aliveDests.coerceIn(1, 1000), dests = facts.take(io.github.zapretkvn.clientreports.ZeroDownTracker.MAX_FACTS),
+                    appVersion = app.version, networkToken = tokens.current(networkKey(), now()),
+                )
+                if (!record.valid) return@runCatching
+                synchronized(zeroDown) { zeroDown += record; while (zeroDown.size > 32) zeroDown.removeAt(0) }
+                log("client-report: zero_down: сетей без ответа ${facts.size}, другие назначения отвечают: $aliveDests")
+                stoppedUntilNextAttempt = false
+                flush()
+            }.onFailure { log("client-report: zero_down не записан: ${it.javaClass.simpleName}") }
+        }
+    }
+
+    private fun flushZeroDown() {
+        val due = synchronized(zeroDown) { zeroDown.take(APP_ERRORS_PER_BATCH) }
+        if (due.isEmpty()) return
+        val stopped = BatchDelivery.deliver(due, { part -> sendCorrected(part, ::sendZeroDownOnce) }, { part, action ->
+            synchronized(zeroDown) { zeroDown.removeAll(part.toSet()) }
+            if (action == SendAction.Drop) log("client-report: приёмник отклонил ${part.size} zero_down, убраны")
+        })
+        if (stopped != null) stoppedUntilNextAttempt = stopped == SendAction.KeepAndStop
+    }
+
+    private fun sendZeroDownOnce(batch: List<io.github.zapretkvn.clientreports.ZeroDownRecord>): SendAction? {
+        val installId = installId()
+        for ((via, open) in listOf(ClientReportContract.SENT_DIRECT to directConnection, ClientReportContract.SENT_TUNNEL to tunnelConnection)) {
+            val offset = clock.applied()
+            val body = buildJsonObject {
+                put("reports", buildJsonArray { batch.forEach { add(it.json(installId, APP_NAME, PLATFORM, via, offset)) } })
+            }.toString().toByteArray(Charsets.UTF_8)
+            for (host in hostOrder().take(IngestHosts.TRIES_PER_PATH)) {
+                val (status, _) = post(open, host, body) ?: run {
+                    noteFailed(host)
+                    null
+                } ?: continue
+                val action = ReportSendPolicy.afterResponse(status)
+                if (action == SendAction.TryOtherPath) {
+                    noteFailed(host)
+                    continue
+                }
+                log("client-report: zero_down ${batch.size}, ${body.size} Б ($via, ${IngestHosts.domainOf(host)}) → HTTP $status")
+                return action
+            }
+        }
+        return null
+    }
+
     /** App errors after the reports, through the same names, clock and split; a stop leaves them for the next send. */
     private fun flushAppErrors() {
         while (true) {

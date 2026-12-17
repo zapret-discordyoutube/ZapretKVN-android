@@ -53,6 +53,14 @@ object ReportChecks {
      */
     @Volatile
     var v4Live = false
+
+    /**
+     * `zero_down` records (destination networks the line cannot reach while it reaches others, owner 2026-12-17): off until
+     * the intake says the receiving release is live (m0ioo, by 18.12 18:00 MSK); an unknown kind refuses the whole batch.
+     * Same flag as Windows `ReportChecks.ZeroDownLive`.
+     */
+    @Volatile
+    var zeroDownLive = false
     const val TUNNEL_C = "tunnel_c"
     const val TUNNEL_DNS = "tunnel_dns"
     /** `core_err`: the agreed closed set; vpnbot refuses any other value. */

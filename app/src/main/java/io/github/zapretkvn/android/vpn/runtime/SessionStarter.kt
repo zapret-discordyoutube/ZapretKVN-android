@@ -762,6 +762,7 @@ internal class SessionStarter(
             appsFamily = uiSettings.appsFamily,
             dnsIpv4Applied = dnsIpv4Only,
         )
+        session.zeroDownSink = container.clientReporter::onZeroDown   // destination networks the line cannot reach (zero_down, owner 2026-12-17)
         if (!sessions.registerPending(session, token)) {
             session.close()
             throw CancellationException("Запуск отменён.")
