@@ -52,6 +52,9 @@ data class UnderlyingNetworkState(
     val privateDnsServerName: String? = null,
     val dnsServers: List<String> = emptyList(),
     val wifiSsid: String? = null,
+    /** The IPv4 networks of the interface («192.168.1.0/24» form: address/prefix of each link address). A server with a private
+     *  address (a computer of the home sharing its VPN) is reachable only when it lies inside one of them. */
+    val ipv4Prefixes: List<String> = emptyList(),
 ) {
     val identity: String?
         get() = network?.let { "${it.networkHandle}:${interfaceName.orEmpty()}" }
@@ -380,6 +383,11 @@ class UnderlyingNetworkMonitor(context: Context) : AutoCloseable {
                     .sorted(),
                 wifiSsid = wifiSsid(capabilities)
                     ?.let(::normalizeWifiSsid),
+                ipv4Prefixes = linkProperties.linkAddresses
+                    .filter { it.address is java.net.Inet4Address }
+                    .mapNotNull { link -> link.address.hostAddress?.let { "$it/${link.prefixLength}" } }
+                    .distinct()
+                    .sorted(),
             ),
             score = candidateScore(capabilities),
         )

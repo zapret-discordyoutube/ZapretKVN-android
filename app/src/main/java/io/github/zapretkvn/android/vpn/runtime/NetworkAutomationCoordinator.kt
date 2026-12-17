@@ -50,6 +50,8 @@ internal class NetworkAutomationCoordinator(
     private val readWifiSsid: () -> String?,
     private val postToActor: (() -> Unit) -> Unit,
     private val clock: () -> Long,
+    /** The profile a restart after a network change runs (the home computer is left or returned to, see [HomeLanPolicy]). */
+    private val chooseProfile: (suspend (currentProfileId: String, network: UnderlyingNetworkState) -> String)? = null,
 ) {
     private data class PausedSession(
         val profileId: String,
@@ -139,12 +141,32 @@ internal class NetworkAutomationCoordinator(
         ) {
             return
         }
+        val choose = chooseProfile
+        if (choose == null) {
+            restartAfterNetworkChange(session, session.profileId)
+            return
+        }
+        val network = monitor().current
+        scope.launch {
+            val chosen = runCatching { choose(session.profileId, network) }
+                .onFailure { io.github.zapretkvn.android.diagnostics.RuntimeLog.app(5, "Выбор профиля после смены сети не удался: ${it.javaClass.simpleName}") }
+                .getOrDefault(session.profileId)
+            postToActor {
+                if (sessions.active() === session && session.generation == controller.currentGeneration()) {
+                    restartAfterNetworkChange(session, chosen)
+                }
+            }
+        }
+    }
+
+    private fun restartAfterNetworkChange(session: CoreSession, profileId: String) {
         ops.restart(
-            profileId = session.profileId,
-            reason = "Смена сети Android",
+            profileId = profileId,
+            reason = if (profileId == session.profileId) "Смена сети Android" else RestartTriggers.HOME_NETWORK_REASON,
             startId = 0,
             updaterRouting = null,
             expectedGeneration = session.generation,
+            switchProfile = profileId != session.profileId,
         )
     }
 

@@ -27,6 +27,8 @@ internal interface RuntimeActorOps {
         expectedGeneration: Long? = null,
         noCacheLookup: Boolean = false,
         resetRecovery: Boolean = true,
+        /** Run [profileId] even when a session of another profile is active (the home computer is left or returned to). */
+        switchProfile: Boolean = false,
     )
 }
 

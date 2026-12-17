@@ -72,6 +72,7 @@ internal class VpnRuntime(
     private val controller get() = container.vpnController
     private val sessions = SessionSlot { controller.currentGeneration() }
     private val switcher = ServerSwitcher(container.profileStore, container.vpnController)
+    private val homeLan = HomeLanTracker(container.profileStore, container.uiSettingsStore) { line -> RuntimeLog.app(4, line) }
     private val wifiSsidReader by lazy { CurrentWifiSsidReader(service) }
 
     // ---- Состояние актора: читается и меняется только в handle(). ----
@@ -97,6 +98,7 @@ internal class VpnRuntime(
         readWifiSsid = { wifiSsidReader.read() },
         postToActor = ::postCall,
         clock = { monotonicNow() },
+        chooseProfile = { current, network -> homeLan.chooseFor(current, network) },
     )
     private val recovery = RecoveryCoordinator(
         scope = scope,
@@ -317,6 +319,7 @@ internal class VpnRuntime(
             val updaterRouting: Boolean?,
             val resetRecovery: Boolean = true,
             val expectedGeneration: Long? = null,
+            val switchProfile: Boolean = false,
         ) : Message
         data class Stop(
             val startId: Int,
@@ -434,6 +437,8 @@ internal class VpnRuntime(
         supervisor.reset()
         terminalError = false
         controller.beginConnectionDiagnostic(token, "user_start", message.profileId)
+        // The person's own start: an ordinary profile is where the app goes when the home computer is out of reach.
+        scope.launch { runCatching { homeLan.onConnected(message.profileId) } }
         controller.startConnectionDiagnosticStage(token, "profile", "Профиль и область приложений")
         controller.publish(
             token,
@@ -465,7 +470,7 @@ internal class VpnRuntime(
             forgetAutomaticReplacement()
         }
         val active = sessions.active()
-        val profileId = active?.profileId ?: message.profileId
+        val profileId = if (message.switchProfile && message.profileId.isNotBlank()) message.profileId else active?.profileId ?: message.profileId
         val updaterRouting = message.updaterRouting ?: active?.updaterRouting ?: false
         if (profileId.isBlank()) {
             controller.publishMessage("VPN выключен; перезапуск не требуется.")
@@ -638,6 +643,7 @@ internal class VpnRuntime(
             phase = RuntimePhase.Running
             recovery.resetCounters()
             automation.resetChangeWindow()
+            homeLan.onConnected(message.profileId)
             startupReplacement = null
             startupReplacementUsed = false
             // Супервизор сброшен при старте попытки: подсказка, пришедшая между
@@ -1042,6 +1048,7 @@ internal class VpnRuntime(
             expectedGeneration: Long?,
             noCacheLookup: Boolean,
             resetRecovery: Boolean,
+            switchProfile: Boolean,
         ) = onRestart(
             Message.Restart(
                 profileId = profileId,
@@ -1051,6 +1058,7 @@ internal class VpnRuntime(
                 updaterRouting = updaterRouting,
                 resetRecovery = resetRecovery,
                 expectedGeneration = expectedGeneration,
+                switchProfile = switchProfile,
             ),
         )
 

@@ -44,6 +44,7 @@ internal object RestartTriggers {
         "Завершение маршрута updater" to "updater_route_off",
         // Автоматика.
         "Смена сети Android" to "network_change",
+        HOME_NETWORK_REASON to "home_network",
         "Автоматическое переподключение" to "auto_recovery",
         "Подключение до смены сети" to "network_resume_manual",
         "Автоматическое подключение по сети" to "network_resume_auto",
@@ -52,4 +53,7 @@ internal object RestartTriggers {
     )
 
     fun fromReason(reason: String): String = KNOWN[reason] ?: GENERIC
+
+    /** The home computer was left or returned to after a network change (owner 2026-12-17, [HomeLanPolicy]). */
+    const val HOME_NETWORK_REASON = "Смена сети Android: другой профиль (домашний компьютер)"
 }

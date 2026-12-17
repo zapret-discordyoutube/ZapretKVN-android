@@ -131,6 +131,23 @@ class UiSettingsStore(
         }
     }
 
+    /**
+     * The way back home (owner 2026-12-17): the computer profile the app left by itself when the phone left the home network
+     * («id|address»), and the last ordinary profile the person connected (where the app goes when the computer is out of reach).
+     */
+    suspend fun homeLanState(): Pair<String?, String?> =
+        dataStore.data.first().let { it[HOME_LAN_PROFILE] to it[LAST_ORDINARY_PROFILE] }
+
+    suspend fun setHomeLanProfile(value: String?) {
+        dataStore.edit { preferences ->
+            if (value == null) preferences.remove(HOME_LAN_PROFILE) else preferences[HOME_LAN_PROFILE] = value
+        }
+    }
+
+    suspend fun setLastOrdinaryProfile(id: String) {
+        dataStore.edit { it[LAST_ORDINARY_PROFILE] = id }
+    }
+
     suspend fun setRawEditorLineWrap(enabled: Boolean) {
         dataStore.edit { it[RAW_EDITOR_LINE_WRAP] = enabled }
     }
@@ -342,6 +359,8 @@ class UiSettingsStore(
     }
 
     private companion object {
+        val HOME_LAN_PROFILE = stringPreferencesKey("home_lan_profile")
+        val LAST_ORDINARY_PROFILE = stringPreferencesKey("last_ordinary_profile")
         val THEME_MODE = stringPreferencesKey("theme_mode")
         val SERVER_SORT = stringPreferencesKey("server_sort")
         val SERVER_GROUPING = stringPreferencesKey("server_grouping")
