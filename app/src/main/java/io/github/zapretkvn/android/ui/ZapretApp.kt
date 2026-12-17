@@ -40,6 +40,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.border
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontFamily
@@ -145,7 +148,6 @@ internal fun RawEditorScreen(
                 }
             }
 
-            val horizontalScroll = rememberScrollState()
             val editorTextVisible = !hideServerAddresses || addressesRevealed
             val displayedText = remember(editor.text, editorTextVisible) {
                 if (editorTextVisible) {
@@ -154,31 +156,27 @@ internal fun RawEditorScreen(
                     ScreenshotPrivacy.redactServerAddressesInJson(editor.text)
                 }
             }
-            Box(
+            Text(
+                if (editorTextVisible) "sing-box JSON" else "sing-box JSON · адреса скрыты",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            // A plain Android field, not a Compose one: a big profile froze the Compose field and crashed the app through
+            // autofill (see JsonEditText).
+            val textColor = MaterialTheme.colorScheme.onSurface.toArgb()
+            AndroidView(
+                factory = { context ->
+                    JsonEditText.create(context) { value -> if (value != editor.text) viewModel.updateEditorText(value) }
+                },
+                update = { field ->
+                    field.setTextColor(textColor)
+                    JsonEditText.show(field, displayedText, editable = editorTextVisible, wrap = lineWrap)
+                },
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .then(if (lineWrap) Modifier else Modifier.horizontalScroll(horizontalScroll)),
-            ) {
-                OutlinedTextField(
-                    value = displayedText,
-                    onValueChange = if (editorTextVisible) {
-                        // IME/автозаполнение могут повторно прислать тот же текст; такой вызов не
-                        // должен сбрасывать результат проверки.
-                        { value -> if (value != editor.text) viewModel.updateEditorText(value) }
-                    } else {
-                        { _ -> }
-                    },
-                    textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-                    label = {
-                        Text(if (editorTextVisible) "sing-box JSON" else "sing-box JSON · адреса скрыты")
-                    },
-                    readOnly = !editorTextVisible,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .then(if (lineWrap) Modifier else Modifier.widthIn(min = 1200.dp)),
-                )
-            }
+                    .border(1.dp, MaterialTheme.colorScheme.outline, MaterialTheme.shapes.extraSmall),
+            )
 
             editor.validationMessage?.let { message ->
                 Text(

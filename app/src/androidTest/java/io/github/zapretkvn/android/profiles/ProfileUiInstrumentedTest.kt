@@ -110,17 +110,17 @@ class ProfileUiInstrumentedTest {
         composeRule.onNodeWithText("Профиль готов").assertDoesNotExist()
         // Вкладка «Серверы»: шапка активного профиля с кнопкой «Сменить».
         composeRule.onNodeWithText("Профиль из буфера").assertExists()
-        composeRule.onNodeWithText("Сменить").performClick()
+        composeRule.onNodeWithContentDescription("Сменить подписку").performClick()
         composeRule.waitForIdle()
         // Экран «Профили»: карточка с источником, меню ⋮ → «Исходный JSON».
         composeRule.onNodeWithText("Профиль из буфера").assertExists()
         composeRule.onNodeWithText("Буфер обмена", substring = true).assertExists()
         openRawJsonOf("Профиль из буфера")
         composeRule.onNodeWithText("Показать адреса и разрешить редактирование").performClick()
-        composeRule.waitUntil(timeoutMillis = UI_TIMEOUT_MILLIS) {
-            composeRule.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().size >= 2
-        }
-        composeRule.onAllNodes(hasSetTextAction())[1].performTextReplacement(UPDATED_DIRECT)
+        // The JSON field is a plain Android EditText since 2026-12-17 (a big profile crashed the Compose field), not a semantics node.
+        composeRule.waitUntil(timeoutMillis = UI_TIMEOUT_MILLIS) { jsonField() != null }
+        composeRule.runOnUiThread { jsonField()!!.setText(UPDATED_DIRECT) }
+        composeRule.waitForIdle()
         composeRule.onNodeWithText("Validate").performClick()
         // Проверка выполняется асинхронно в ядре — ждём сообщение.
         composeRule.waitUntil(timeoutMillis = UI_TIMEOUT_MILLIS) {
@@ -142,7 +142,8 @@ class ProfileUiInstrumentedTest {
         composeRule.onNodeWithText("Профиль из буфера").assertExists()
         openRawJsonOf("Профиль из буфера")
         composeRule.onNodeWithText("Показать адреса и разрешить редактирование").performClick()
-        composeRule.onAllNodes(hasSetTextAction())[1].assertTextContains(UPDATED_DIRECT)
+        composeRule.waitUntil(timeoutMillis = UI_TIMEOUT_MILLIS) { jsonField() != null }
+        composeRule.runOnIdle { assertEquals(UPDATED_DIRECT, jsonField()!!.text.toString()) }
     }
 
     @Test
@@ -220,7 +221,7 @@ class ProfileUiInstrumentedTest {
         composeRule.waitUntil(timeoutMillis = UI_TIMEOUT_MILLIS) {
             composeRule.onAllNodesWithText("Сменить").fetchSemanticsNodes().isNotEmpty()
         }
-        composeRule.onNodeWithText("Сменить").performClick()
+        composeRule.onNodeWithContentDescription("Сменить подписку").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("profiles-list").performScrollToNode(hasText("first"))
         composeRule.onNodeWithText("first").assertExists()
@@ -424,6 +425,17 @@ class ProfileUiInstrumentedTest {
         next.forEach { title ->
             composeRule.onNodeWithText(title).performClick()
         }
+    }
+
+    /** The editor's JSON field (an Android EditText found by its accessibility description), or null while it is not shown. */
+    private fun jsonField(): android.widget.EditText? {
+        var found: android.widget.EditText? = null
+        composeRule.runOnUiThread {
+            val views = ArrayList<android.view.View>()
+            composeRule.activity.window.decorView.findViewsWithText(views, io.github.zapretkvn.android.ui.JsonEditText.DESCRIPTION, android.view.View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION)
+            found = views.filterIsInstance<android.widget.EditText>().firstOrNull()
+        }
+        return found
     }
 
     /** Меню ⋮ карточки профиля → «Исходный JSON». */
