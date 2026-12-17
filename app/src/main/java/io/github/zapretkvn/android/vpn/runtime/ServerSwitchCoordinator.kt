@@ -94,6 +94,8 @@ internal class ServerSwitchCoordinator(
      * 2026-11-30: manual pick, slots, and the startup fallback of 0.6.81 first).
      */
     private val epochClock: () -> Long = { System.currentTimeMillis() },
+    /** The way back to the home computer (HomeLanTracker.returnIfHomeAnswers): on the sampling step, only while the screen is on. */
+    private val homeReturnTick: (suspend (CoreSession) -> Unit)? = null,
 ) {
     private enum class Operation { Select, Probe, Failover, Smart }
 
@@ -904,6 +906,7 @@ internal class ServerSwitchCoordinator(
                 if (verdict != null) postToActor { onVideoVerdict(session, verdict) }
                 // The way back to the person's own server looks at its plan on the same step: no timer of its own, only while the screen is on.
                 postToActor { failbackTick(session) }
+                homeReturnTick?.let { tick -> withContext(Dispatchers.IO) { runCatching { tick(session) } } }
             }
         }
     }

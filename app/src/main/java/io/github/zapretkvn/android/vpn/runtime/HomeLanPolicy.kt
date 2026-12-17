@@ -18,7 +18,7 @@ import kotlinx.serialization.json.jsonPrimitive
  * - Nothing else changes: no remembered ordinary profile means stay (the person sees the usual «server does not answer»).
  */
 object HomeLanPolicy {
-    data class HomeServer(val profileId: String, val address: String)
+    data class HomeServer(val profileId: String, val address: String, val port: Int = 0)
 
     sealed interface Choice {
         data object Keep : Choice
@@ -66,9 +66,9 @@ object HomeLanPolicy {
             val type = outbound["type"]?.jsonPrimitive?.contentOrNull
             val server = outbound["server"]?.jsonPrimitive?.contentOrNull.orEmpty()
             if (type != "socks" || !isPrivateIpv4(server)) return null
-            server
+            server to (outbound["server_port"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: 0)
         }
-        return HomeServer(profileId, addresses.first())
+        return HomeServer(profileId, addresses.first().first, addresses.first().second)
     }
 
     fun isPrivateIpv4(address: String): Boolean {

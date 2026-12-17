@@ -20,7 +20,7 @@ class HomeLanPolicyTest {
     private val pcProfileJson = ManagedProfileFactory.subscription(
         (ImportParser.parse(pcLink, ProfileSource.Link) as ImportCandidate.Managed).servers,
     )
-    private val home = HomeLanPolicy.HomeServer("pc", "192.168.1.2")
+    private val home = HomeLanPolicy.HomeServer("pc", "192.168.1.2", 1392)
     private val homeWifi = listOf("192.168.1.37/24")
     private val mobile = listOf("10.183.71.22/30")
     private val friendsWifi = listOf("192.168.0.104/24")

@@ -121,6 +121,16 @@ internal class VpnRuntime(
         onExitChanged = { session -> starter.onExitChanged(session) },
         postToActor = ::postCall,
         clock = { monotonicNow() },
+        homeReturnTick = { session ->
+            homeLan.returnIfHomeAnswers(session.profileId, monitor().current, System.currentTimeMillis())?.let { home ->
+                post(
+                    Message.Restart(
+                        profileId = home, reason = RestartTriggers.HOME_NETWORK_REASON, startId = 0, noCacheLookup = false,
+                        updaterRouting = null, expectedGeneration = session.generation, switchProfile = true,
+                    ),
+                )
+            }
+        },
     )
 
     private val networkMonitorLock = Any()
@@ -717,6 +727,21 @@ internal class VpnRuntime(
         } else if (!baseFailure.code.startsWith("NET-")) {
             // No server was chosen, or the code is the app's own: not a server report but an app error (vpnbot «app_error live» 2026-11-20).
             io.github.zapretkvn.android.clientreports.AppErrorFacts.start(baseFailure.code)?.let(container.clientReporter::onAppError)
+        }
+
+        // The home computer does not answer (its VPN is off, it sleeps, the phone is elsewhere): the ordinary subscription
+        // takes over, the computer is remembered for the way back (owner 2026-12-18, HomeLanTracker).
+        if (!networkLost) {
+            val ordinary = runCatching { homeLan.fallbackFromSilentHome(profileId) }.getOrNull()
+            if (ordinary != null) {
+                onRestart(
+                    Message.Restart(
+                        profileId = ordinary, reason = RestartTriggers.HOME_NETWORK_REASON, startId = startId, noCacheLookup = false,
+                        updaterRouting = updaterRouting, switchProfile = true,
+                    ),
+                )
+                return
+            }
         }
 
         val failedReplacement = startupReplacement?.takeIf { it.profileId == profileId }
