@@ -55,8 +55,8 @@ object ReportChecks {
     var v4Live = false
 
     /**
-     * `zero_down` records (destination networks the line cannot reach while it reaches others, owner 2026-12-17): off until
-     * the intake says the receiving release is live (m0ioo, by 18.12 18:00 MSK); an unknown kind refuses the whole batch.
+     * `zero_down` records (destination networks the line cannot reach while it reaches others, owner 2026-12-17): the intake
+     * took them live 18.12 00:46 MSK (656c0d43); the app container turns this on with v4Live. An unknown kind refuses the whole batch.
      * Same flag as Windows `ReportChecks.ZeroDownLive`.
      */
     @Volatile

@@ -636,7 +636,8 @@ internal class ClientReporter(
     }
 
     private fun flushZeroDown() {
-        val due = synchronized(zeroDown) { zeroDown.take(APP_ERRORS_PER_BATCH) }
+        // a record older than the intake takes (7 days) would refuse the whole batch: dropped here, with margin
+        val due = synchronized(zeroDown) { zeroDown.removeAll { now() - it.observedAtMillis > 6L * 24 * 3600 * 1000 }; zeroDown.take(APP_ERRORS_PER_BATCH) }
         if (due.isEmpty()) return
         val stopped = BatchDelivery.deliver(due, { part -> sendCorrected(part, ::sendZeroDownOnce) }, { part, action ->
             synchronized(zeroDown) { zeroDown.removeAll(part.toSet()) }

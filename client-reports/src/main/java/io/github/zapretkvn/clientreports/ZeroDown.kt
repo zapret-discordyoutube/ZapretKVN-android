@@ -115,11 +115,28 @@ class ZeroDownTracker(
             if (address.isEmpty() || !address.all { it.isDigit() || it in "abcdefABCDEF.:" }) return ""
             val ip = runCatching { InetAddress.getByName(address) }.getOrNull() ?: return ""
             val bytes = ip.address
+            if (!isGlobal(bytes)) return ""   // the intake refuses the WHOLE batch for a private or special network (m0ioo 18.12)
             return when {
                 ip is Inet4Address -> { bytes[3] = 0; InetAddress.getByAddress(bytes).hostAddress + "/24" }
                 ip is Inet6Address -> { for (i in 6 until 16) bytes[i] = 0; compactV6(InetAddress.getByAddress(bytes).hostAddress.orEmpty()) + "/48" }
                 else -> ""
             }
+        }
+
+        /** A globally routed address, the same set as Windows `ZeroDownTracker.IsGlobal`. */
+        fun isGlobal(b: ByteArray): Boolean {
+            if (b.size == 4) {
+                val a = b[0].toInt() and 0xFF; val c = b[1].toInt() and 0xFF; val d = b[2].toInt() and 0xFF
+                return !(a == 0 || a == 10 || a == 127 || a >= 224 || (a == 100 && c in 64..127) || (a == 169 && c == 254) || (a == 172 && c in 16..31) ||
+                    (a == 192 && c == 168) || (a == 192 && c == 0 && (d == 0 || d == 2)) || (a == 198 && (c == 18 || c == 19)) ||
+                    (a == 198 && c == 51 && d == 100) || (a == 203 && c == 0 && d == 113) || (a == 192 && c == 88 && d == 99))
+            }
+            if (b.size == 16) {
+                val first = b[0].toInt() and 0xFF
+                val doc = first == 0x20 && (b[1].toInt() and 0xFF) == 0x01 && (b[2].toInt() and 0xFF) == 0x0d && (b[3].toInt() and 0xFF) == 0xb8
+                return (first and 0xE0) == 0x20 && !doc && !(first == 0x20 && (b[1].toInt() and 0xFF) == 0x02)
+            }
+            return false
         }
 
         /** Java prints `2001:db8:1:0:0:0:0:0`; the contract's form is the short one, the same as Windows: `2001:db8:1::`. */

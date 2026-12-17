@@ -8,8 +8,11 @@ import org.junit.Test
 class ZeroDownTest {
     @Test
     fun `only the network leaves the device`() {
-        assertEquals("203.0.113.0/24", ZeroDownTracker.netOf("203.0.113.77"))
-        assertEquals("2001:db8:1::/48", ZeroDownTracker.netOf("2001:db8:1:2::5"))
+        assertEquals("8.8.8.0/24", ZeroDownTracker.netOf("8.8.8.8"))
+        assertEquals("2001:4860:4860::/48", ZeroDownTracker.netOf("2001:4860:4860::8888"))
+        // the intake refuses the whole batch for these: never reported
+        for (special in listOf("203.0.113.77", "192.0.2.10", "10.1.2.3", "192.168.1.2", "172.20.0.1", "100.68.221.46", "127.0.0.1", "169.254.1.1", "198.18.0.1", "224.0.0.1", "2001:db8:1:2::5", "fd00::1", "fe80::1", "::1"))
+            assertEquals(special, "", ZeroDownTracker.netOf(special))
         assertEquals("", ZeroDownTracker.netOf("fra.download.datapacket.com"))
         assertEquals("", ZeroDownTracker.netOf(""))
     }

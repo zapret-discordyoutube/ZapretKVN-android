@@ -325,6 +325,7 @@ class AppContainer(
         // Reports v4 fields in schema 4: vpnbot's ingest admits them since 6f6fa000fbce (2026-12-03 23:31Z). The library default stays
         // off so the JVM contract tests keep their schema 3 shape; the app turns them on once, before the reporter exists.
         io.github.zapretkvn.clientreports.ReportChecks.v4Live = true
+        io.github.zapretkvn.clientreports.ReportChecks.zeroDownLive = true   // zero_down intake live 18.12 00:46 MSK (656c0d43)
     }
 
     internal val clientReporter = io.github.zapretkvn.android.clientreports.ClientReporter(
