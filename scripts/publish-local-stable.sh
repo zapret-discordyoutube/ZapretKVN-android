@@ -272,7 +272,8 @@ if [[ "$ZAPRET_RELEASE_CHANNEL" != stable || "$ZAPRET_PRERELEASE" != false ]]; t
 fi
 
 latest_tag="$(forgejo_api "$FORGEJO_URL/api/v1/repos/$RELEASE_REPOSITORY/releases/latest" 2>/dev/null | jq -r '.tag_name // empty' || true)"
-if [[ -n "$latest_tag" ]]; then
+# A resumed release (published, F-Droid or Telegram left to do) is itself the latest one: that is not a downgrade.
+if [[ -n "$latest_tag" && "$latest_tag" != "$TAG" ]]; then
     latest_version_code="$(
         "$PROJECT_ROOT/scripts/derive-release-version.sh" "$latest_tag" \
             | sed -n 's/^ZAPRET_VERSION_CODE=//p'
