@@ -44,6 +44,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.foundation.focusGroup
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -220,12 +225,17 @@ private fun TabsScaffold(
     snackbarHostState: SnackbarHostState,
     content: @Composable (AppTab, PaddingValues) -> Unit,
 ) {
+    // Android TV (owner 2026-12-18): «Вверх» on the remote from a bottom tab found nothing above it (the tab's content lies under the bar
+    // and the default search never entered it), so after a tab switch the content could not be reached. «Вверх» now goes into the
+    // content explicitly, to what was focused there before or to its first control.
+    val contentFocus = remember { FocusRequester() }
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         bottomBar = {
             NavigationBar {
                 AppTab.entries.forEach { tab ->
                     NavigationBarItem(
+                        modifier = Modifier.focusProperties { up = contentFocus },
                         selected = navigator.tab == tab,
                         onClick = { navigator.onTabClick(tab) },
                         icon = { Icon(tab.icon, contentDescription = tab.title) },
@@ -235,7 +245,7 @@ private fun TabsScaffold(
             }
         },
     ) { padding ->
-        Box(Modifier.fillMaxSize()) {
+        Box(Modifier.fillMaxSize().focusRequester(contentFocus).focusRestorer().focusGroup()) {
             AnimatedContent(
                 targetState = navigator.tab,
                 transitionSpec = {
