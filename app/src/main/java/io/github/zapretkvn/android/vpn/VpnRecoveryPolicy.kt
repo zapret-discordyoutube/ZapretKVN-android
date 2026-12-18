@@ -49,6 +49,11 @@ internal object VpnRecoveryPolicy {
         "NET-101", // Android не предоставил доступную физическую сеть
     )
 
+    /** Отказы, которые снимает только человек: ожидание сети их не лечит. */
+    private val USER_ACTION_CODES = setOf(
+        "NET-110", // captive portal: вход через браузер
+    )
+
     /** Транзиентный отказ на уже живой сети. */
     private val RETRY_CODES = setOf(
         "NET-102", // сеть менялась во время bootstrap
@@ -67,16 +72,24 @@ internal object VpnRecoveryPolicy {
      * [networkChangedDuringAttempt] — страховка для отказов без стабильного кода:
      * если физическая сеть сменилась под работающей попыткой, её результат ничего
      * не говорит о профиле и не должен становиться финальной ошибкой.
+     *
+     * [networkWithoutInternet] — сеть есть, но Android сам не подтвердил в ней
+     * интернет (нет VALIDATED, не captive portal). Отказ в такой сети говорит о сети,
+     * а не о сервере: ждём, пока Android её подтвердит (решение владельца 2026-12-19:
+     * после неудачного подключения без интернета подключаться самому, когда сеть
+     * вернётся). Ожидание ограничено тем же числом попыток.
      */
     fun decide(
         failureCode: String,
         attempt: Int,
         totalAttempts: Int = attempt,
         networkChangedDuringAttempt: Boolean = false,
+        networkWithoutInternet: Boolean = false,
     ): VpnRecoveryDecision = when {
         attempt >= MAX_ATTEMPTS || totalAttempts >= MAX_TOTAL_ATTEMPTS ->
             VpnRecoveryDecision.Terminal
         failureCode in AWAIT_NETWORK_CODES -> VpnRecoveryDecision.AwaitNetwork
+        networkWithoutInternet && failureCode !in USER_ACTION_CODES -> VpnRecoveryDecision.AwaitNetwork
         failureCode in RETRY_CODES || (failureCode.isBlank() && networkChangedDuringAttempt) ->
             VpnRecoveryDecision.RetryAfter(backoffMillis(attempt))
         else -> VpnRecoveryDecision.Terminal

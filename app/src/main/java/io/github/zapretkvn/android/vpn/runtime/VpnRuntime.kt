@@ -767,7 +767,8 @@ internal class VpnRuntime(
             null
         }
         val failure = textCode?.let { baseFailure.copy(code = it.name) } ?: baseFailure
-        if (textCode != null && textCode in PathSupervisor.SWITCHABLE_FAILURES) {
+        // a network without internet fails every server the same way: no other server is tried, the recovery waits for the network
+        if (textCode != null && textCode in PathSupervisor.SWITCHABLE_FAILURES && !recovery.networkWithoutInternet()) {
             if (failedReplacement == null &&
                 scheduleStartupReplacement(token, profileId, updaterRouting, failure, textCode)
             ) {

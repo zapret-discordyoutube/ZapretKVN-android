@@ -53,14 +53,22 @@ internal class RecoveryCoordinator(
         job = null
     }
 
+    /**
+     * Сеть есть, но Android не подтвердил в ней интернет: отказ в ней — не вина сервера,
+     * поэтому ни замена сервера, ни финальная ошибка (решение владельца 2026-12-19).
+     */
+    fun networkWithoutInternet(): Boolean = monitor().current.let { it.network != null && !it.validated && !it.captivePortal }
+
     fun decide(profileId: String, failure: VpnConnectionState.Error): VpnRecoveryDecision {
         if (ops.stopInProgress || profileId.isBlank()) return VpnRecoveryDecision.Terminal
         val startedOn = attemptNetworkIdentity
+        val now = monitor().current
         return VpnRecoveryPolicy.decide(
             failureCode = failure.code,
             attempt = attempt,
             totalAttempts = totalAttempts,
-            networkChangedDuringAttempt = startedOn != null && startedOn != monitor().current.identity,
+            networkChangedDuringAttempt = startedOn != null && startedOn != now.identity,
+            networkWithoutInternet = now.network != null && !now.validated && !now.captivePortal,   // = networkWithoutInternet(), read once with the identity
         )
     }
 

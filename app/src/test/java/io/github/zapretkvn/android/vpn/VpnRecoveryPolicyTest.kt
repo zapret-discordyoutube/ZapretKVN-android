@@ -18,6 +18,24 @@ class VpnRecoveryPolicyTest {
     }
 
     @Test
+    fun `a failure on a network without internet waits for Android to confirm the network instead of failing`() {
+        // owner 2026-12-19: the connect failed because the network had no internet (a timeout, not NET-101): the app connects by itself once the network works
+        assertEquals(
+            VpnRecoveryDecision.AwaitNetwork,
+            VpnRecoveryPolicy.decide(failureCode = "VPN-120", attempt = 0, networkWithoutInternet = true),
+        )
+        assertEquals(VpnRecoveryDecision.Terminal, VpnRecoveryPolicy.decide(failureCode = "VPN-120", attempt = 0))   // with internet it is the server's failure
+        assertEquals(   // bounded like every other wait
+            VpnRecoveryDecision.Terminal,
+            VpnRecoveryPolicy.decide(failureCode = "VPN-120", attempt = VpnRecoveryPolicy.MAX_ATTEMPTS, networkWithoutInternet = true),
+        )
+        assertEquals(   // the portal needs the person
+            VpnRecoveryDecision.Terminal,
+            VpnRecoveryPolicy.decide(failureCode = "NET-110", attempt = 0, networkWithoutInternet = true),
+        )
+    }
+
+    @Test
     fun `captive portal stays terminal because only the user can clear it`() {
         assertEquals(
             VpnRecoveryDecision.Terminal,
