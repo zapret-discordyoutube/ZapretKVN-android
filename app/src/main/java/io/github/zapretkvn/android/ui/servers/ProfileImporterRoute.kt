@@ -43,6 +43,7 @@ internal fun rememberProfileImporter(
     var qrSourceDialogOpen by rememberSaveable { mutableStateOf(false) }
     var cameraDenied by rememberSaveable { mutableStateOf(false) }
     var pickerMissing by rememberSaveable { mutableStateOf(false) }
+    var phoneDialogOpen by rememberSaveable { mutableStateOf(false) }
     val context = LocalContext.current
 
     val fileLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -132,6 +133,13 @@ internal fun rememberProfileImporter(
         )
     }
 
+    if (phoneDialogOpen) {
+        PhoneSendDialog(
+            onDismiss = { phoneDialogOpen = false },
+            onText = { text -> phoneDialogOpen = false; viewModel.importFromPhone(text) },
+        )
+    }
+
     if (pickerMissing) {
         AlertDialog(
             onDismissRequest = { pickerMissing = false },
@@ -149,6 +157,7 @@ internal fun rememberProfileImporter(
             pasteClipboard = viewModel::importClipboard,
             askUrl = { urlDialogOpen = true },
             askQr = { qrSourceDialogOpen = true },
+            askPhone = { phoneDialogOpen = true },
         )
     }
 }

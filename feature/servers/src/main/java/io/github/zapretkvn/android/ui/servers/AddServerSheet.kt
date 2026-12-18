@@ -138,6 +138,7 @@ fun AddServerSheet(
             QuickSource("Из буфера", enabled) { onChosen(); importer.pasteClipboard() }
             QuickSource("QR", enabled) { onChosen(); importer.askQr() }
             QuickSource("Файл", enabled) { onChosen(); importer.pickFile() }
+            QuickSource("С телефона", enabled) { onChosen(); importer.askPhone() }
         }
         Text(
             "Или выберите протокол",

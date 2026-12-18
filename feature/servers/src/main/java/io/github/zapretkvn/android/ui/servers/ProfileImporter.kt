@@ -22,9 +22,11 @@ class ProfileImporter(
     val pasteClipboard: () -> Unit,
     val askUrl: () -> Unit,
     val askQr: () -> Unit,
+    /** «С телефона»: the device shows a QR code of a page on the home network where a phone sends the link (Android TV, 2026-12-18). */
+    val askPhone: () -> Unit = {},
 )
 
-/** Четыре крупные кнопки источников: «Файл», «Буфер», «Ссылка», «QR». */
+/** Крупные кнопки источников: «Файл», «Буфер», «Ссылка», «QR» и «С телефона» (страница в домашней сети для телевизора). */
 @Composable
 fun ImportSourceButtons(importer: ProfileImporter, enabled: Boolean, modifier: Modifier = Modifier) {
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Spacing.s)) {
@@ -43,6 +45,9 @@ fun ImportSourceButtons(importer: ProfileImporter, enabled: Boolean, modifier: M
             OutlinedButton(onClick = importer.askQr, enabled = enabled, modifier = Modifier.weight(1f)) {
                 Text("QR")
             }
+        }
+        OutlinedButton(onClick = importer.askPhone, enabled = enabled, modifier = Modifier.fillMaxWidth()) {
+            Text("С телефона (для телевизора)")
         }
     }
 }

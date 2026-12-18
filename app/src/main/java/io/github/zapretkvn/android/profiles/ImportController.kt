@@ -54,6 +54,11 @@ internal class ImportController(
         handleQrContents(contents, "QR-код")
     }
 
+    /** A link sent from a phone through the page of «С телефона» (Android TV): handled like a scanned code. */
+    fun importFromPhone(contents: String) = operations.run {
+        handleQrContents(contents, "С телефона")
+    }
+
     fun importQrImage(uri: Uri) = operations.run {
         handleQrContents(service.qrImageContents(uri), "QR-код из галереи")
     }

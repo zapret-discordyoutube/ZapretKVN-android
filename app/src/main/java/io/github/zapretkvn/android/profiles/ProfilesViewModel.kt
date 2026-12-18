@@ -56,6 +56,7 @@ class ProfilesViewModel internal constructor(
     fun importLink(contents: String) = imports.importLink(contents)
     fun importQr(contents: String) = imports.importQr(contents)
     fun importQrImage(uri: Uri) = imports.importQrImage(uri)
+    fun importFromPhone(contents: String) = imports.importFromPhone(contents)
     fun closeSubscriptionLinkPrompt() = imports.closeSubscriptionLinkPrompt()
     fun importPromptedSubscription(url: String, identity: SubscriptionIdentityInput) =
         imports.importPromptedSubscription(url, identity)
