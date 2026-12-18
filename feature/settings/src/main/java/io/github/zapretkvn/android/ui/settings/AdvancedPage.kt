@@ -180,7 +180,7 @@ fun AdvancedScreen(
                 SwitchRow(
                     title = "Раздавать прокси в домашнюю сеть",
                     subtitle = "Другие устройства той же Wi-Fi-сети (компьютер, приставка, телевизор) могут ходить через этот VPN: " +
-                        "SOCKS5 или HTTP-прокси на адресе устройства, только с логином и паролем. Действует со следующего подключения.",
+                        "SOCKS5 или HTTP-прокси на адресе устройства, только с логином и паролем. Включение перезапускает VPN.",
                     icon = ZapretIcons.Shield,
                     checked = lanShare,
                     onCheckedChange = onLanShareChange,
