@@ -75,6 +75,12 @@ class ProfileSettingsActions internal constructor(
     fun setServiceSlots(enabled: Boolean) =
         apply("Смена раздельных серверов") { settingsStore.setServiceSlots(enabled) }
 
+    fun setLanShare(enabled: Boolean) =
+        apply("Раздача прокси в домашнюю сеть") { settingsStore.setLanShare(enabled) }
+
+    fun renewLanShareLogin() =
+        apply("Новый логин раздачи прокси") { settingsStore.renewLanShareLogin() }
+
     fun setBlockQuic(enabled: Boolean) =
         apply("Смена блокировки QUIC") { settingsStore.setBlockQuic(enabled) }
 

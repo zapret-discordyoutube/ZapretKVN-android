@@ -42,6 +42,11 @@ fun AdvancedScreen(
     onResetStalledFlowsChange: (Boolean) -> Unit,
     onYoutubeSwitchChange: (Boolean) -> Unit,
     onServiceSlotsChange: (Boolean) -> Unit,
+    /** Раздача прокси в домашнюю сеть: [lanShareText] — адрес и логин для других устройств (или почему адреса нет). */
+    lanShare: Boolean = false,
+    lanShareText: String = "",
+    onLanShareChange: (Boolean) -> Unit = {},
+    onLanShareRenew: () -> Unit = {},
     /** Подсказка с карточки ошибки подключения: прокрутить к строке WARP и подсветить её (владелец 2026-11-26). */
     highlightWarp: Boolean = false,
     onWarpHighlightHandled: () -> Unit = {},
@@ -168,6 +173,28 @@ fun AdvancedScreen(
                     onCheckedChange = onServiceSlotsChange,
                     switchDescription = "Раздельные серверы",
                 )
+            }
+        }
+        item(key = "lan-share", contentType = "rows") {
+            RowsCard {
+                SwitchRow(
+                    title = "Раздавать прокси в домашнюю сеть",
+                    subtitle = "Другие устройства той же Wi-Fi-сети (компьютер, приставка, телевизор) могут ходить через этот VPN: " +
+                        "SOCKS5 или HTTP-прокси на адресе устройства, только с логином и паролем. Действует со следующего подключения.",
+                    icon = ZapretIcons.Shield,
+                    checked = lanShare,
+                    onCheckedChange = onLanShareChange,
+                    switchDescription = "Раздавать прокси в домашнюю сеть",
+                )
+                if (lanShare) {
+                    RowDivider()
+                    SettingsRow(
+                        title = "Как подключить",
+                        subtitle = lanShareText,
+                        icon = ZapretIcons.Code,
+                        onClick = onLanShareRenew,
+                    )
+                }
             }
         }
         item(key = "editor", contentType = "rows") {

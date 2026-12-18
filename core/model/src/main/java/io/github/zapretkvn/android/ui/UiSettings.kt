@@ -64,6 +64,11 @@ data class UiSettings(
     val serviceSlots: Boolean = false,
     /** Серверы, закреплённые за слотами (id слота -> тег сервера); слот без записи выбирает сервер сам. */
     val slotPins: Map<String, String> = emptyMap(),
+    /** Раздача прокси в домашнюю сеть (владелец 2026-12-18): SOCKS5/HTTP на адресе устройства, только с логином. Выключено по умолчанию. */
+    val lanShare: Boolean = false,
+    val lanSharePort: Int = 10808,
+    val lanShareUser: String = "",
+    val lanSharePassword: String = "",
     val dnsOverride: DnsOverride = DnsOverride(),
     val updateChannel: UpdateChannel = UpdateChannel.Stable,
     val vpnHiding: VpnHidingOptions = VpnHidingOptions(),

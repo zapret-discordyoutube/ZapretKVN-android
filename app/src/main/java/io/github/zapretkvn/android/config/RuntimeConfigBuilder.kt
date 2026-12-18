@@ -13,6 +13,8 @@ import io.github.zapretkvn.masking.merge.MaskingSettings
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.add
+import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
@@ -143,7 +145,17 @@ data class RuntimeConfigOptions(
      * нет; профиль с naive-сервером тогда не запускается с понятной причиной.
      */
     val naiveExecutablePath: String? = null,
+    /**
+     * Раздача прокси в домашнюю сеть (владелец 2026-12-18: «можно ли настроить вручную раздачу прокси по локалке»): SOCKS5/HTTP
+     * на адресе устройства в домашней сети, только с логином и паролем. Null выключает. Только runtime-копия.
+     */
+    val lanShare: LanShareOptions? = null,
 )
+
+/** A `mixed` inbound on the device's home-network address with one login; other devices of the network use the VPN through it. */
+data class LanShareOptions(val listen: String, val port: Int, val username: String, val password: String) {
+    companion object { const val TAG = "lan-share-in" }
+}
 
 /** [profilePath] закрытый файл аккаунта WARP в каталоге приложения: перезапуск берёт его, а не регистрирует устройство заново. */
 data class EntryHopOptions(val profilePath: String, val extraEdges: List<kotlinx.serialization.json.JsonObject> = emptyList())
@@ -297,7 +309,7 @@ object RuntimeConfigBuilder {
         val runtimeTun = JsonObject(tun.filterKeys { it !in PACKAGE_FIELDS })
         val runtimeInbounds = JsonArray(inbounds.mapIndexed { index, value ->
             if (index == tunIndex) runtimeTun else value
-        })
+        } + listOfNotNull(options.lanShare?.let(::lanShareInbound)))
         val storedOutbounds = root["outbounds"] as? JsonArray
         val managed = storedOutbounds?.any { element ->
             val outbound = element as? JsonObject
@@ -1509,4 +1521,13 @@ object RuntimeConfigBuilder {
         "domain_keyword",
         "domain_regex",
     )
+}
+
+/** The runtime inbound of [LanShareOptions]: SOCKS5 and HTTP on one port, the login is required. */
+internal fun lanShareInbound(share: LanShareOptions): JsonObject = buildJsonObject {
+    put("type", "mixed")
+    put("tag", LanShareOptions.TAG)
+    put("listen", share.listen)
+    put("listen_port", share.port)
+    put("users", buildJsonArray { add(buildJsonObject { put("username", share.username); put("password", share.password) }) })
 }

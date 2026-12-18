@@ -677,6 +677,7 @@ internal class SessionStarter(
                     extraOutbounds = foreignServers.map { it.outbound },
                     masking = masking,
                     maskingServerKeys = maskingKeys,
+                    lanShare = lanShareOptions(uiSettings),
                 ),
             )
         ) {
@@ -1249,4 +1250,11 @@ internal class SessionStarter(
         /** Bootstrap переживает две смены сети: переход Wi-Fi ↔ cellular не атомарен. */
         const val BOOTSTRAP_MAX_NETWORK_CHANGES = 2
     }
+}
+
+/** The LAN share of this start: on, with a login, and the device has a home-network address (none on mobile data only). */
+internal fun lanShareOptions(settings: io.github.zapretkvn.android.ui.UiSettings): io.github.zapretkvn.android.config.LanShareOptions? {
+    if (!settings.lanShare || settings.lanSharePassword.isEmpty()) return null
+    val address = io.github.zapretkvn.android.importer.PhoneSendServer.localAddress()?.hostAddress ?: return null
+    return io.github.zapretkvn.android.config.LanShareOptions(address, settings.lanSharePort, settings.lanShareUser, settings.lanSharePassword)
 }

@@ -205,6 +205,10 @@ internal fun AdvancedRoute(deps: AppDependencies, nav: AppNavigation, padding: P
         onResetStalledFlowsChange = deps.profiles.settings::setResetStalledFlows,
         onYoutubeSwitchChange = deps.profiles.settings::setYoutubeSwitch,
         onServiceSlotsChange = deps.profiles.settings::setServiceSlots,
+        lanShare = settings.lanShare,
+        lanShareText = lanShareText(settings),
+        onLanShareChange = deps.profiles.settings::setLanShare,
+        onLanShareRenew = deps.profiles.settings::renewLanShareLogin,
         highlightWarp = warpSpotlight,
         onWarpHighlightHandled = io.github.zapretkvn.android.ui.home.WarpOfferSpotlight::clear,
     )
@@ -244,4 +248,13 @@ internal fun MaskingRoute(deps: AppDependencies, padding: PaddingValues) {
             onDismiss = deps.maskingTuner::dismiss,
         ),
     )
+}
+
+/** What another device of the home network types in: the address of this device, the port and the login (owner 2026-12-18). */
+internal fun lanShareText(settings: io.github.zapretkvn.android.ui.UiSettings): String {
+    if (settings.lanSharePassword.isEmpty()) return "Логин появится после включения"
+    val address = io.github.zapretkvn.android.importer.PhoneSendServer.localAddress()?.hostAddress
+        ?: return "Устройство сейчас не в домашней сети (Wi-Fi или кабель): раздавать некуда"
+    return "Прокси SOCKS5 или HTTP: $address, порт ${settings.lanSharePort}\nЛогин: ${settings.lanShareUser}\nПароль: ${settings.lanSharePassword}\n" +
+        "Ссылка: socks5://${settings.lanShareUser}:${settings.lanSharePassword}@$address:${settings.lanSharePort}\nНажмите, чтобы сменить логин и пароль."
 }

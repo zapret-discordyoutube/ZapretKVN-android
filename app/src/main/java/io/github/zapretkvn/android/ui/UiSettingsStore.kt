@@ -69,6 +69,10 @@ class UiSettingsStore(
                 returnToPick = preferences[RETURN_TO_PICK] ?: true,
                 serviceSlots = preferences[SERVICE_SLOTS] ?: false,
                 slotPins = SlotPins.decode(preferences[SLOT_PINS]),
+                lanShare = preferences[LAN_SHARE] ?: false,
+                lanSharePort = preferences[LAN_SHARE_PORT] ?: 10808,
+                lanShareUser = preferences[LAN_SHARE_USER] ?: "",
+                lanSharePassword = preferences[LAN_SHARE_PASSWORD] ?: "",
                 dnsOverride = DnsOverride(
                     enabled = preferences[DNS_OVERRIDE_ENABLED] ?: true,
                     hostname = preferences[DNS_OVERRIDE_HOSTNAME] ?: DnsOverride.DEFAULT_HOSTNAME,
@@ -231,6 +235,27 @@ class UiSettingsStore(
         }
     }
 
+    /** Turning the LAN share on makes its login the first time (and [renewLanShareLogin] on request): a random user and password. */
+    suspend fun setLanShare(enabled: Boolean) {
+        dataStore.edit { preferences ->
+            preferences[LAN_SHARE] = enabled
+            if (enabled && preferences[LAN_SHARE_PASSWORD].isNullOrEmpty()) { preferences[LAN_SHARE_USER] = randomWord(8); preferences[LAN_SHARE_PASSWORD] = randomWord(16) }
+        }
+    }
+
+    suspend fun renewLanShareLogin() {
+        dataStore.edit { preferences -> preferences[LAN_SHARE_USER] = randomWord(8); preferences[LAN_SHARE_PASSWORD] = randomWord(16) }
+    }
+
+    suspend fun setLanSharePort(port: Int) {
+        if (port in 1024..65535) dataStore.edit { it[LAN_SHARE_PORT] = port }
+    }
+
+    private fun randomWord(length: Int): String {
+        val alphabet = "abcdefghijkmnpqrstuvwxyz23456789"; val random = java.security.SecureRandom()
+        return (1..length).map { alphabet[random.nextInt(alphabet.length)] }.joinToString("")
+    }
+
     suspend fun setServiceSlots(enabled: Boolean) {
         dataStore.edit { it[SERVICE_SLOTS] = enabled }
     }
@@ -380,6 +405,10 @@ class UiSettingsStore(
         val YOUTUBE_SWITCH = booleanPreferencesKey("youtube_switch")
         val RETURN_TO_PICK = booleanPreferencesKey("return_to_pick")
         val SERVICE_SLOTS = booleanPreferencesKey("service_slots")
+        val LAN_SHARE = booleanPreferencesKey("lan_share")
+        val LAN_SHARE_PORT = intPreferencesKey("lan_share_port")
+        val LAN_SHARE_USER = stringPreferencesKey("lan_share_user")
+        val LAN_SHARE_PASSWORD = stringPreferencesKey("lan_share_password")
         val SLOT_PINS = stringPreferencesKey("slot_pins")
         val DNS_OVERRIDE_ENABLED = booleanPreferencesKey("dns_override_enabled")
         val DNS_OVERRIDE_HOSTNAME = stringPreferencesKey("dns_override_hostname")
