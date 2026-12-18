@@ -71,6 +71,27 @@ object HomeLanPolicy {
         return HomeServer(profileId, addresses.first().first, addresses.first().second)
     }
 
+    /** The phone's login on the computer (the first SOCKS5 server of the profile): what [HomeComputerProbe] logs in with. */
+    fun socksLoginOf(profileJson: String): Pair<String, String>? {
+        val root = runCatching { Json.parseToJsonElement(profileJson) as? JsonObject }.getOrNull() ?: return null
+        val socks = (root["outbounds"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
+            .firstOrNull { it["type"]?.jsonPrimitive?.contentOrNull == "socks" } ?: return null
+        val user = socks["username"]?.jsonPrimitive?.contentOrNull.orEmpty()
+        return if (user.isEmpty()) null else user to socks["password"]?.jsonPrimitive?.contentOrNull.orEmpty()
+    }
+
+    /**
+     * How long to wait before the next return check after a return that did not hold (the phone went back and the computer
+     * failed again within [HELD_MILLIS]): 1, 2, 4 … 30 minutes. A return that held, or a change of network, starts over.
+     */
+    fun nextReturnInterval(current: Long, returnedAt: Long, failedAt: Long): Long =
+        if (returnedAt > 0 && failedAt - returnedAt in 0 until HELD_MILLIS) (current * 2).coerceAtMost(MAX_RETURN_INTERVAL_MILLIS)
+        else MIN_RETURN_INTERVAL_MILLIS
+
+    const val MIN_RETURN_INTERVAL_MILLIS = 60_000L
+    const val MAX_RETURN_INTERVAL_MILLIS = 30 * 60_000L
+    const val HELD_MILLIS = 5 * 60_000L
+
     fun isPrivateIpv4(address: String): Boolean {
         val ip = ipv4(address) ?: return false
         val a = (ip shr 24).toInt()

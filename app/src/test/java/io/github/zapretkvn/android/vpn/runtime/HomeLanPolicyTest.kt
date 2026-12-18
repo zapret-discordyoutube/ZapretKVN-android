@@ -60,4 +60,22 @@ class HomeLanPolicyTest {
         assertFalse(HomeLanPolicy.reachable("not-an-ip", homeWifi))
         assertTrue(HomeLanPolicy.isPrivateIpv4("172.20.1.1")); assertFalse(HomeLanPolicy.isPrivateIpv4("172.32.1.1"))
     }
+
+    @Test
+    fun `the phone's login is read from the computer's profile`() {
+        assertEquals("phone-Ab3dEf" to "Q2w3E4r5T6y7U8i9P2a3", HomeLanPolicy.socksLoginOf(pcProfileJson))
+        assertNull(HomeLanPolicy.socksLoginOf("{}"))
+    }
+
+    @Test
+    fun `returns that do not hold wait longer and a return that held starts over`() {
+        val min = HomeLanPolicy.MIN_RETURN_INTERVAL_MILLIS
+        // the owner's 18.12 phone: back on the computer at 13:16:49, fallen off again 19 s later, every minute
+        var interval = min
+        val seen = mutableListOf<Long>()
+        repeat(7) { interval = HomeLanPolicy.nextReturnInterval(interval, returnedAt = 1_000_000L, failedAt = 1_019_069L); seen += interval / 60_000 }
+        assertEquals(listOf(2L, 4L, 8L, 16L, 30L, 30L, 30L), seen)
+        assertEquals(min, HomeLanPolicy.nextReturnInterval(16 * min, returnedAt = 1_000_000L, failedAt = 1_000_000L + 6 * 60_000L))   // it held 6 min
+        assertEquals(min, HomeLanPolicy.nextReturnInterval(16 * min, returnedAt = 0L, failedAt = 1_000_000L))   // the person started it
+    }
 }

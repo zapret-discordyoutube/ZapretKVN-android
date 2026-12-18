@@ -13,6 +13,9 @@ internal class HomeLanTracker(
     private val profiles: ProfileStore,
     private val settings: UiSettingsStore,
     private val log: (String) -> Unit,
+    private val clock: () -> Long = System::currentTimeMillis,
+    private val probe: (java.net.Socket, String, Int, String, String) -> String? = HomeComputerProbe::failure,
+    private val socketOutsideVpn: () -> java.net.Socket = HomeComputerProbe::outsideVpnSocket,
 ) {
     private suspend fun homeOf(profileId: String): HomeLanPolicy.HomeServer? =
         runCatching { HomeLanPolicy.homeServerOf(profileId, profiles.read(profileId).json) }
@@ -42,12 +45,14 @@ internal class HomeLanTracker(
             is HomeLanPolicy.Choice.Leave -> {
                 settings.setHomeLanProfile(encode(choice.home))
                 settings.setActiveProfile(choice.profileId)
+                returnInterval = HomeLanPolicy.MIN_RETURN_INTERVAL_MILLIS; lastReturnAt = 0L   // another network: the way back starts over
                 log("Вне домашней сети: компьютер недоступен, подключение через обычную подписку")
                 choice.profileId
             }
             is HomeLanPolicy.Choice.Return -> {
                 settings.setHomeLanProfile(null)
                 settings.setActiveProfile(choice.profileId)
+                lastReturnAt = clock()
                 log("Снова дома: подключение через компьютер")
                 choice.profileId
             }
@@ -70,33 +75,40 @@ internal class HomeLanTracker(
         val ordinary = settings.homeLanState().second?.takeIf { id -> id != profileId && profiles.profiles.value.any { it.id == id } } ?: return null
         settings.setHomeLanProfile(encode(home))
         settings.setActiveProfile(ordinary)
-        log("Компьютер не отвечает: подключение через обычную подписку, возврат, когда он ответит")
+        val now = clock()
+        returnInterval = HomeLanPolicy.nextReturnInterval(returnInterval, lastReturnAt, now)
+        lastReturnAt = 0L
+        lastReturnCheck = now
+        log("Компьютер не отвечает: подключение через обычную подписку, следующая проверка компьютера через ${returnInterval / 60_000} мин")
         return ordinary
     }
 
     @Volatile private var lastReturnCheck = 0L
+    @Volatile private var lastReturnAt = 0L
+    @Volatile private var returnInterval = HomeLanPolicy.MIN_RETURN_INTERVAL_MILLIS
 
     /**
-     * While the ordinary subscription stands in for the remembered computer and the phone is inside its network: one TCP
-     * connect to the computer's port at most once a minute (called from the sampling loop that runs only while the screen
-     * is on, no timer of its own). The port answers = the computer shares again: run it (the remembered home is used up).
+     * While the ordinary subscription stands in for the remembered computer and the phone is inside its network: at most once
+     * per [returnInterval] (a minute, longer after returns that did not hold), called from the sampling loop that runs only
+     * while the screen is on, no timer of its own. The computer must carry a real request ([HomeComputerProbe], over a
+     * socket protected from the phone's own VPN, never through it): then run it (the remembered home is used up).
      */
     suspend fun returnIfHomeAnswers(currentProfileId: String, network: UnderlyingNetworkState, nowMillis: Long): String? {
-        if (nowMillis - lastReturnCheck < RETURN_CHECK_MILLIS) return null
+        if (nowMillis - lastReturnCheck < returnInterval) return null
         val home = remembered(settings.homeLanState().first) ?: return null
         if (home.profileId == currentProfileId || home.port <= 0 || !HomeLanPolicy.reachable(home.address, network.ipv4Prefixes)) return null
         lastReturnCheck = nowMillis
-        val answers = runCatching {
-            java.net.Socket().use { it.connect(java.net.InetSocketAddress(home.address, home.port), 1_500); true }
-        }.getOrDefault(false)
-        if (!answers) return null
+        val login = runCatching { HomeLanPolicy.socksLoginOf(profiles.read(home.profileId).json) }.getOrNull() ?: return null
+        val failure = runCatching { probe(socketOutsideVpn(), home.address, home.port, login.first, login.second) }.getOrElse { it.javaClass.simpleName }
+        if (failure != null) {
+            log("Компьютер пока не пропускает запросы ($failure), следующая проверка через ${returnInterval / 60_000} мин")
+            return null
+        }
         settings.setHomeLanProfile(null)
         settings.setActiveProfile(home.profileId)
-        log("Компьютер снова отвечает: подключение через компьютер")
+        lastReturnAt = nowMillis
+        log("Компьютер снова пропускает запросы: подключение через компьютер")
         return home.profileId
     }
 
-    private companion object {
-        const val RETURN_CHECK_MILLIS = 60_000L
-    }
 }

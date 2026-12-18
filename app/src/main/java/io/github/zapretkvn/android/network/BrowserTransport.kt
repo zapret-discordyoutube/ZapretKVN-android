@@ -155,6 +155,9 @@ internal object BrowserTransport {
         }
 
         override fun protect(fd: Int): Boolean = service?.protect(fd) ?: true
+
+        /** The same for a plain socket of the app (the home computer check): bound first, so it has a descriptor to protect. */
+        fun protect(socket: java.net.Socket): Boolean = service?.protect(socket) ?: true
     }
 }
 

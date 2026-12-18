@@ -72,7 +72,7 @@ internal class VpnRuntime(
     private val controller get() = container.vpnController
     private val sessions = SessionSlot { controller.currentGeneration() }
     private val switcher = ServerSwitcher(container.profileStore, container.vpnController)
-    private val homeLan = HomeLanTracker(container.profileStore, container.uiSettingsStore) { line -> RuntimeLog.app(4, line) }
+    private val homeLan = HomeLanTracker(container.profileStore, container.uiSettingsStore, log = { line -> RuntimeLog.app(4, line) })
     private val wifiSsidReader by lazy { CurrentWifiSsidReader(service) }
 
     // ---- Состояние актора: читается и меняется только в handle(). ----
