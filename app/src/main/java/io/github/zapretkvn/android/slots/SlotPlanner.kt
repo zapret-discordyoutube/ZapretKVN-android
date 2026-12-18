@@ -12,6 +12,8 @@ internal data class SlotPlan(
     val pinnedSkipped: Int = 0,
     /** Tag to its machine's host keys (SlotServerAssigner): fixed for the session, read again by the YouTube switch. */
     val machines: Map<String, Set<String>> = emptyMap(),
+    /** The slot definitions this plan was made from (the services on their own servers, with pins and country pools). */
+    val definitions: List<SlotDefinition> = emptyList(),
 )
 
 /**
@@ -59,6 +61,6 @@ internal object SlotPlanner {
                 ipv4Only = members.any { it in ipv4OnlyServers },
             )
         }
-        return SlotPlan(specs, assignments, machines = machines)
+        return SlotPlan(specs, assignments, machines = machines, definitions = slots)
     }
 }

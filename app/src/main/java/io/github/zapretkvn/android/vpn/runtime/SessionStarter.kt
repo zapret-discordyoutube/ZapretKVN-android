@@ -522,17 +522,27 @@ internal class SessionStarter(
         // Раздельные серверы (docs/SERVICE_SLOTS.md): по слоту на selector. Нужен управляемый профиль минимум с двумя
         // серверами; иначе слоты молча не создаются и работает один общий selector, как раньше.
         // Пул слота: серверы активного профиля и серверы остальных профилей (решение владельца 2026-11-14).
-        val foreignServers = if (uiSettings.serviceSlots && SlotRoutes.managedServers(effectiveConfig.root) != null) {
+        // The services of the «Сервисы» tab (owner 2026-12-18, «как на виндовс»): those on a server of their own become slots, those on the
+        // main server or past the tunnel become plain route rules ([appRoutes]).
+        val serviceModes = io.github.zapretkvn.android.slots.ServiceModes.decode(uiSettings.serviceModes, uiSettings.serviceSlots)
+        val ownServices = io.github.zapretkvn.android.slots.ServiceModes.own(serviceModes)
+        val slotsOn = ownServices.isNotEmpty()
+        val foreignServers = if (slotsOn && SlotRoutes.managedServers(effectiveConfig.root) != null) {
             loadForeignServers(profileId, profile.metadata.name, effectiveConfig, uiSettings.slotPins.values.mapNotNullTo(mutableSetOf(), ServerRef::parse))
         } else {
             emptyList()
         }
-        val slotPlan = if (uiSettings.serviceSlots) {
+        val slotPlan = if (slotsOn) {
             SlotRoutes.managedServers(effectiveConfig.root)?.let { managed ->
                 val pins = ForeignServers.runtimePins(uiSettings.slotPins, profileId, foreignServers)
                 val health = slotHealth(profileId, managed.tags, foreignServers)
+                // A country for a service (owner 2026-12-18): its pool is the servers whose name carries that flag; none such = any.
+                val allTags = managed.tags + foreignServers.map { it.runtimeTag }
+                val pools = uiSettings.slotCountries.mapNotNull { (service, flag) ->
+                    allTags.filter { io.github.zapretkvn.core.uimodel.ServerName.parse(it).flag == flag }.takeIf { it.isNotEmpty() }?.let { service to it }
+                }.toMap()
                 SlotPlanner.plan(
-                    SlotCatalog.withPins(pins),
+                    SlotCatalog.forServices(ownServices, pins, pools),
                     managed.tags + foreignServers.map { it.runtimeTag },
                     managed.selected,
                     selectedPackages,
@@ -558,7 +568,7 @@ internal class SessionStarter(
         } else {
             null
         }
-        if (uiSettings.serviceSlots) {
+        if (slotsOn) {
             RuntimeLog.app(
                 4,
                 if (slotPlan == null || slotPlan.specs.isEmpty()) {
@@ -678,6 +688,7 @@ internal class SessionStarter(
                     masking = masking,
                     maskingServerKeys = maskingKeys,
                     lanShare = lanShareOptions(uiSettings),
+                    appRoutes = io.github.zapretkvn.android.config.AppRouteSpec.of(serviceModes, selectedPackages),
                 ),
             )
         ) {

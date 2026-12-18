@@ -45,16 +45,18 @@ import io.github.zapretkvn.core.designsystem.ZapretIcons
 private const val SEARCH_THRESHOLD = 8
 
 /**
- * The «Сервисы» tab (owner decision 2026-11-14): one compact row per service with where it leaves now, and a tap
- * opens the choice in place: «Авто», or a server from any profile (profiles collapsed, search on a long list). The
- * main server for everything else is chosen on the «Серверы» tab.
+ * The «Сервисы» tab (owner 2026-12-18: «сделаем отдельные сервисы для ИИ и на андроид как на виндовс»): ready-made settings per service,
+ * grouped. A switch turns a service on with its own default; then it goes through the main server, a server of its own (with «Авто»,
+ * a pinned server and a country «Авто» picks from) or straight past the tunnel. The main server is chosen on the «Серверы» tab.
  */
 @Composable
 fun ServicesScreen(
     ui: ServicesUi,
     contentPadding: PaddingValues,
     onPin: (serviceId: String, ref: String?) -> Unit,
-    onEnabledChange: (Boolean) -> Unit,
+    onEnabledChange: (Boolean) -> Unit = {},
+    onMode: (serviceId: String, mode: String) -> Unit = { _, _ -> },
+    onCountry: (serviceId: String, flag: String?) -> Unit = { _, _ -> },
 ) {
     var expandedId by rememberSaveable { mutableStateOf<String?>(null) }
     Column(
@@ -68,43 +70,49 @@ fun ServicesScreen(
             contentPadding = PaddingValues(horizontal = Spacing.l, vertical = Spacing.s),
             verticalArrangement = Arrangement.spacedBy(Spacing.s),
         ) {
-            item(key = "switch") {
-                ZapretCard {
-                    SwitchRow(
-                        title = "Раздельные серверы (бета)",
-                        checked = ui.enabled,
-                        onCheckedChange = onEnabledChange,
-                        subtitle = "YouTube, Telegram и ИИ-приложения ходят через свои серверы. Применяется после переподключения.",
-                        switchTestTag = "services-enabled",
-                        switchDescription = "Раздельные серверы",
-                    )
-                }
+            item(key = "intro") {
+                Text(
+                    "Готовые настройки для приложений и сайтов: каждый сервис может идти через основной сервер, через свой отдельный сервер " +
+                        "или напрямую, мимо VPN. Всё, что здесь не включено, идёт как обычно. Изменение перезапускает VPN.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
-            if (ui.enabled) {
-                items(ui.services, key = { it.id }) { service ->
+            ui.services.groupBy { it.group }.forEach { (group, services) ->
+                if (group.isNotEmpty()) {
+                    item(key = "group-$group") {
+                        Text(group, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = Spacing.s))
+                    }
+                }
+                items(services, key = { it.id }) { service ->
                     ServiceCard(
                         service = service,
                         connected = ui.connected,
                         expanded = expandedId == service.id,
                         onToggle = { expandedId = if (expandedId == service.id) null else service.id },
                         onPin = { ref -> onPin(service.id, ref) },
+                        onMode = { mode -> onMode(service.id, mode) },
+                        onCountry = { flag -> onCountry(service.id, flag) },
                     )
                 }
-                item(key = "rest") {
-                    ZapretCard {
-                        Text("Остальные приложения", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
-                        Text(
-                            (ui.mainServerTitle?.let { "Через $it. " }.orEmpty()) + "Сервер для них выбирается на вкладке «Серверы».",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
+            }
+            item(key = "rest") {
+                ZapretCard {
+                    Text("Остальные приложения", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        (ui.mainServerTitle?.let { "Через $it. " }.orEmpty()) + "Сервер для них выбирается на вкладке «Серверы».",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
             }
         }
     }
 }
 
+private val MODES = listOf("main" to "Основной", "own" to "Свой сервер", "direct" to "Напрямую")
+
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 private fun ServiceCard(
     service: ServiceUi,
@@ -112,15 +120,46 @@ private fun ServiceCard(
     expanded: Boolean,
     onToggle: () -> Unit,
     onPin: (String?) -> Unit,
+    onMode: (String) -> Unit,
+    onCountry: (String?) -> Unit,
 ) {
+    val on = service.mode != "off"
     ZapretCard(verticalSpacing = Spacing.s, modifier = Modifier.testTag("service-${service.id}")) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.m)) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(service.title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
+                if (service.covers.isNotEmpty()) {
+                    Text(service.covers, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            androidx.compose.material3.Switch(
+                checked = on,
+                onCheckedChange = { onMode(if (it) service.defaultMode else "off") },
+                modifier = Modifier.testTag("service-switch-${service.id}").semantics { contentDescription = service.title },
+            )
+        }
+        if (!on) return@ZapretCard
+        androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
+            MODES.forEach { (id, label) ->
+                androidx.compose.material3.FilterChip(
+                    selected = service.mode == id,
+                    onClick = { if (service.mode != id) onMode(id) },
+                    label = { Text(label) },
+                    modifier = Modifier.testTag("service-mode-${service.id}-$id"),
+                )
+            }
+        }
+        if (service.note.isNotEmpty()) {
+            Text(service.note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        if (service.mode != "own") return@ZapretCard
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = 48.dp)
                 .selectable(selected = expanded, role = Role.Button, onClick = onToggle)
                 .semantics {
-                    contentDescription = service.title
+                    contentDescription = "Сервер для «${service.title}»"
                     stateDescription = if (expanded) "Развёрнуто" else "Свёрнуто"
                 },
             verticalAlignment = Alignment.CenterVertically,
@@ -132,26 +171,30 @@ private fun ServiceCard(
                 }
             }
             Column(modifier = Modifier.weight(1f)) {
-                Text(service.title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
                 Text(
                     listOfNotNull(
                         service.serverTitle ?: if (connected) null else "Сервер виден при подключении",
                         service.profileName,
                     ).joinToString(" · "),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodyMedium,
                 )
             }
-            Text(
-                service.modeLabel,
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Icon(
-                if (expanded) ZapretIcons.ExpandLess else ZapretIcons.ExpandMore,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            Text(service.modeLabel, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Icon(if (expanded) ZapretIcons.ExpandLess else ZapretIcons.ExpandMore, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        if (service.countries.size > 1) {
+            Text("Страна для «Авто»", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
+                androidx.compose.material3.FilterChip(selected = service.country == null, onClick = { onCountry(null) }, label = { Text("Любая") })
+                service.countries.forEach { flag ->
+                    androidx.compose.material3.FilterChip(
+                        selected = service.country == flag,
+                        onClick = { onCountry(if (service.country == flag) null else flag) },
+                        label = { FlagBadge(flag, size = 20.dp) },
+                        modifier = Modifier.semantics { contentDescription = "Страна $flag" },
+                    )
+                }
+            }
         }
         if (expanded) {
             Chooser(service, onPin)

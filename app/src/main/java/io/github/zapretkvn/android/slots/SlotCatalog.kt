@@ -10,6 +10,16 @@ internal object SlotCatalog {
     fun withPins(pins: Map<String, String>): List<SlotDefinition> =
         builtIn().map { slot -> slot.copy(pinned = SlotPins.forSlots(pins)[slot.id]) }
 
+    /**
+     * The slots of the services on a server of their own ([ownIds], owner 2026-12-18), in catalog order, with pins and country pools
+     * applied; `default` last. This is what a session runs; [builtIn] stays the slot list of 0.6.4-0.6.116 for the old tests.
+     */
+    fun forServices(ownIds: Collection<String>, pins: Map<String, String>, pools: Map<String, List<String>> = emptyMap()): List<SlotDefinition> {
+        val pinned = SlotPins.forSlots(pins)
+        return ServiceCatalog.all.filter { it.id in ownIds }.map { ServiceCatalog.definition(it, pinned[it.id], pools[it.id]) } +
+            SlotDefinition(SlotIds.DEFAULT, "Everything else")
+    }
+
     /** Built-in slots in match order; `default` is last and matches whatever is left. */
     fun builtIn(): List<SlotDefinition> = listOf(
         AiSlot.definition,

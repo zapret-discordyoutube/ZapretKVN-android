@@ -26,6 +26,7 @@ fun ServicesRoute(deps: AppDependencies, padding: PaddingValues) {
     val ui = remember(
         state.settings.serviceSlots, connected, slotStates, state.profiles, state.serverSummaries,
         state.settings.activeProfileId, state.settings.slotPins, hide, mainTag, hostCountries,
+        state.settings.serviceModes, state.settings.slotCountries,
     ) {
         buildServicesUi(
             enabled = state.settings.serviceSlots,
@@ -41,6 +42,11 @@ fun ServicesRoute(deps: AppDependencies, padding: PaddingValues) {
                 if (masked != tag) masked else ServerName.parse(tag).title
             },
             hostCountriesFor = { profileId -> state.hostCountriesFor(profileId, hostCountries) },
+            catalog = io.github.zapretkvn.android.slots.ServiceCatalog.all.map {
+                io.github.zapretkvn.android.ui.services.ServiceInfo(it.id, it.title, it.covers, it.group, it.note, it.defaultMode.id)
+            },
+            modes = io.github.zapretkvn.android.slots.ServiceModes.decode(state.settings.serviceModes, state.settings.serviceSlots).mapValues { it.value.id },
+            countries = state.settings.slotCountries,
         )
     }
     ServicesScreen(
@@ -48,5 +54,7 @@ fun ServicesRoute(deps: AppDependencies, padding: PaddingValues) {
         contentPadding = padding,
         onPin = deps.profiles.settings::setSlotPin,
         onEnabledChange = deps.profiles.settings::setServiceSlots,
+        onMode = { id, mode -> deps.profiles.settings.setServiceMode(id, io.github.zapretkvn.android.slots.ServiceMode.of(mode)) },
+        onCountry = deps.profiles.settings::setSlotCountry,
     )
 }

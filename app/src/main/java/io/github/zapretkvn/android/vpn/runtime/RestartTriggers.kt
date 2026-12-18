@@ -33,6 +33,8 @@ internal object RestartTriggers {
         "Аккаунт WARP зарегистрирован" to "warp_account_registered",
         "Смена раздельных серверов" to "service_slots_change",
         "Раздача прокси в домашнюю сеть" to "lan_share_change",
+        "Смена режима сервиса" to "service_mode_change",
+        "Смена страны сервиса" to "service_country_change",
         "Новый логин раздачи прокси" to "lan_share_login",
         "Смена DNS-переопределения" to "dns_override_change",
         "Смена защиты от localhost-чекеров" to "endpoint_policy_change",

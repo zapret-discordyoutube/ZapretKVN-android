@@ -162,17 +162,7 @@ fun AdvancedScreen(
                     onCheckedChange = onYoutubeSwitchChange,
                     switchDescription = "Менять сервер при медленном YouTube",
                 )
-                RowDivider()
-                SwitchRow(
-                    title = "Раздельные серверы (бета)",
-                    subtitle = "У YouTube, Telegram и ИИ-приложений (ChatGPT, Claude, Gemini) свой сервер из профиля, " +
-                        "остальные приложения идут через основной. Приложения вне VPN остаются напрямую. " +
-                        "Включение перезапускает VPN. Выключено — один общий сервер, как раньше.",
-                    icon = ZapretIcons.Shield,
-                    checked = serviceSlots,
-                    onCheckedChange = onServiceSlotsChange,
-                    switchDescription = "Раздельные серверы",
-                )
+
             }
         }
         item(key = "lan-share", contentType = "rows") {

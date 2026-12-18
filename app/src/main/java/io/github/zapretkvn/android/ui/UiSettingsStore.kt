@@ -68,7 +68,9 @@ class UiSettingsStore(
                 youtubeSwitch = preferences[YOUTUBE_SWITCH] ?: false,
                 returnToPick = preferences[RETURN_TO_PICK] ?: true,
                 serviceSlots = preferences[SERVICE_SLOTS] ?: false,
-                slotPins = SlotPins.decode(preferences[SLOT_PINS]),
+                slotPins = io.github.zapretkvn.android.slots.ServiceModes.migratePins(SlotPins.decode(preferences[SLOT_PINS])),
+                serviceModes = preferences[SERVICE_MODES],
+                slotCountries = SlotPins.decode(preferences[SLOT_COUNTRIES]),
                 lanShare = preferences[LAN_SHARE] ?: false,
                 lanSharePort = preferences[LAN_SHARE_PORT] ?: 10808,
                 lanShareUser = preferences[LAN_SHARE_USER] ?: "",
@@ -233,6 +235,21 @@ class UiSettingsStore(
         dataStore.edit { preferences ->
             preferences[SLOT_PINS] = SlotPins.encode(SlotPins.with(SlotPins.decode(preferences[SLOT_PINS]), slotId, tag))
         }
+    }
+
+    /** One service's mode on the «Сервисы» tab (the first write carries the migrated modes of the old switch along). */
+    suspend fun setServiceMode(serviceId: String, mode: io.github.zapretkvn.android.slots.ServiceMode) {
+        dataStore.edit { preferences ->
+            val now = io.github.zapretkvn.android.slots.ServiceModes.decode(preferences[SERVICE_MODES], preferences[SERVICE_SLOTS] ?: false).toMutableMap()
+            if (mode == io.github.zapretkvn.android.slots.ServiceMode.Off) now.remove(serviceId) else now[serviceId] = mode
+            preferences[SERVICE_MODES] = io.github.zapretkvn.android.slots.ServiceModes.encode(now)
+            preferences[SLOT_PINS] = SlotPins.encode(io.github.zapretkvn.android.slots.ServiceModes.migratePins(SlotPins.decode(preferences[SLOT_PINS])))
+        }
+    }
+
+    /** The country of a service's own server (a flag), or null for any country. */
+    suspend fun setSlotCountry(serviceId: String, flag: String?) {
+        dataStore.edit { preferences -> preferences[SLOT_COUNTRIES] = SlotPins.encode(SlotPins.with(SlotPins.decode(preferences[SLOT_COUNTRIES]), serviceId, flag)) }
     }
 
     /** Turning the LAN share on makes its login the first time (and [renewLanShareLogin] on request): a random user and password. */
@@ -405,6 +422,8 @@ class UiSettingsStore(
         val YOUTUBE_SWITCH = booleanPreferencesKey("youtube_switch")
         val RETURN_TO_PICK = booleanPreferencesKey("return_to_pick")
         val SERVICE_SLOTS = booleanPreferencesKey("service_slots")
+        val SERVICE_MODES = stringPreferencesKey("service_modes")
+        val SLOT_COUNTRIES = stringPreferencesKey("slot_countries")
         val LAN_SHARE = booleanPreferencesKey("lan_share")
         val LAN_SHARE_PORT = intPreferencesKey("lan_share_port")
         val LAN_SHARE_USER = stringPreferencesKey("lan_share_user")

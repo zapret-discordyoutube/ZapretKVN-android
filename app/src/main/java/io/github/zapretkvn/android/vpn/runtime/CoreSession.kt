@@ -368,7 +368,7 @@ internal class CoreSession(
     fun naiveServerAnswered(): Boolean = runCatching { server?.naiveServerAnswered() }.getOrNull() == true
 
     /** Трафик слотов кроме `default` (docs/SERVICE_SLOTS.md); null — слотов нет. */
-    private val slotTraffic: SlotTraffic? = slotPlan?.let { SlotTraffic(ServiceSlotRouter(SlotCatalog.builtIn())) }
+    private val slotTraffic: SlotTraffic? = slotPlan?.let { plan -> SlotTraffic(ServiceSlotRouter(plan.definitions.ifEmpty { SlotCatalog.builtIn() })) }
 
     /** Сколько загрузки и открытых потоков приходится на слоты кроме основного; null — слотов нет. */
     fun slotTrafficOutsideDefault(): Pair<Long, Int>? =

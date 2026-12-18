@@ -64,6 +64,13 @@ data class UiSettings(
     val serviceSlots: Boolean = false,
     /** Серверы, закреплённые за слотами (id слота -> тег сервера); слот без записи выбирает сервер сам. */
     val slotPins: Map<String, String> = emptyMap(),
+    /**
+     * Сервисы вкладки «Сервисы» (владелец 2026-12-18: «как на виндовс»): `id=режим;…` (main / own / direct), null — ещё не сохранено
+     * (тогда действует перенос со старого переключателя [serviceSlots]). Разбирает `ServiceModes`.
+     */
+    val serviceModes: String? = null,
+    /** Страна сервиса со своим сервером (id сервиса -> флаг страны): «Авто» выбирает только серверы этой страны. */
+    val slotCountries: Map<String, String> = emptyMap(),
     /** Раздача прокси в домашнюю сеть (владелец 2026-12-18): SOCKS5/HTTP на адресе устройства, только с логином. Выключено по умолчанию. */
     val lanShare: Boolean = false,
     val lanSharePort: Int = 10808,

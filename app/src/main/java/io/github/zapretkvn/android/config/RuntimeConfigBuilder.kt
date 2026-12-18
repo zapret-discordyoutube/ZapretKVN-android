@@ -150,7 +150,35 @@ data class RuntimeConfigOptions(
      * на адресе устройства в домашней сети, только с логином и паролем. Null выключает. Только runtime-копия.
      */
     val lanShare: LanShareOptions? = null,
+    /** Services on the main server or past the tunnel (owner 2026-12-18, the «Сервисы» tab like Windows): plain route rules. */
+    val appRoutes: List<AppRouteSpec> = emptyList(),
 )
+
+/**
+ * A service of the «Сервисы» tab that goes through the main server ([viaMain]) or straight past the tunnel: its apps, names and
+ * addresses get route rules to the managed selector or to `direct`, next to the slot rules (apps first, then names, then addresses).
+ */
+data class AppRouteSpec(val serviceId: String, val viaMain: Boolean, val packages: List<String>, val domainSuffixes: List<String>, val cidrs: List<String>) {
+    companion object {
+        fun of(modes: Map<String, io.github.zapretkvn.android.slots.ServiceMode>, installed: Collection<String>): List<AppRouteSpec> =
+            io.github.zapretkvn.android.slots.ServiceCatalog.all.mapNotNull { spec ->
+                val mode = modes[spec.id] ?: return@mapNotNull null
+                if (mode != io.github.zapretkvn.android.slots.ServiceMode.Main && mode != io.github.zapretkvn.android.slots.ServiceMode.Direct) return@mapNotNull null
+                val packages = (spec.packages + installed.filter { name -> spec.packagePrefixes.any(name::startsWith) }).sorted()
+                AppRouteSpec(spec.id, mode == io.github.zapretkvn.android.slots.ServiceMode.Main, packages, spec.domainSuffixes.sorted(), spec.cidrs.sorted())
+            }
+
+        fun rules(specs: List<AppRouteSpec>, mainTag: String?): List<JsonObject> = buildList {
+            fun target(spec: AppRouteSpec): String? = if (spec.viaMain) mainTag else "direct"
+            for ((field, pick) in listOf<Pair<String, (AppRouteSpec) -> List<String>>>("package_name" to { it.packages }, "domain_suffix" to { it.domainSuffixes }, "ip_cidr" to { it.cidrs })) {
+                specs.forEach { spec ->
+                    val values = pick(spec); val out = target(spec) ?: return@forEach
+                    if (values.isNotEmpty()) add(buildJsonObject { put(field, JsonArray(values.map(::JsonPrimitive))); put("action", "route"); put("outbound", out) })
+                }
+            }
+        }
+    }
+}
 
 /** A `mixed` inbound on the device's home-network address with one login; other devices of the network use the VPN through it. */
 data class LanShareOptions(val listen: String, val port: Int, val username: String, val password: String) {
@@ -464,6 +492,7 @@ object RuntimeConfigBuilder {
             ipv6Reject = options.ipv6Reject,
             ownFetchHosts = options.ownFetchHosts,
             slotRoutes = slotRoutes,
+            appRoutes = options.appRoutes,
         )
         if (dnsOverlay is RuntimeConfigResult.Invalid) return dnsOverlay
         val ready = dnsOverlay as RuntimeConfigResult.Ready
@@ -551,6 +580,7 @@ object RuntimeConfigBuilder {
         ipv6Reject: Boolean = false,
         ownFetchHosts: List<String> = emptyList(),
         slotRoutes: List<SlotRouteSpec> = emptyList(),
+        appRoutes: List<AppRouteSpec> = emptyList(),
     ): RuntimeConfigResult {
         // «DNS Android» с выбранным proxy отправляет проксируемые имена к DNS узла;
         // без proxy (или с отключённым флагом) все имена остаются на системном DNS.
@@ -741,6 +771,8 @@ object RuntimeConfigBuilder {
                 // Слоты (приложения, затем имена, затем адреса) стоят выше общего правила имён и выше пользовательских:
                 // выбранное приложение уходит на сервер своего слота. Само общее правило остаётся запасным.
                 addAll(SlotRoutes.rules(slotRoutes))
+                // Services on the main server or past the tunnel (the «Сервисы» tab): after the slots, before the forced names.
+                addAll(AppRouteSpec.rules(appRoutes, selectedProxyTag))
                 selectedProxyTag?.let { proxyTag ->
                     // Имена, которые блокируются и с российским адресом, идут через VPN раньше RU-direct.
                     add(ForcedProxyDomains.rule(proxyTag))

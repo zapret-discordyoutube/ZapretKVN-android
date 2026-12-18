@@ -4,6 +4,7 @@ import io.github.zapretkvn.android.engines.failover.SlowSwitchSnapshot
 import io.github.zapretkvn.android.slots.ForeignServers
 import io.github.zapretkvn.android.slots.SlotCandidates
 import io.github.zapretkvn.android.slots.SlotCatalog
+import io.github.zapretkvn.android.slots.SlotPins
 import io.github.zapretkvn.android.slots.SlotFailoverDecision
 import io.github.zapretkvn.android.slots.SlotFailoverPolicy
 import io.github.zapretkvn.android.slots.SlotIds
@@ -60,7 +61,8 @@ internal class SlotCoordinator(
             val initial = plan.assignments.mapNotNull { a -> a.serverId?.let { a.slotId to it } }.toMap()
             val servers = plan.specs.flatMap { it.members }.distinct()
             SlotFailoverPolicy(
-                SlotCatalog.withPins(runtimePins(session)),
+                plan.definitions.takeIf { it.isNotEmpty() }?.let { defs -> val p = SlotPins.forSlots(runtimePins(session)); defs.map { it.copy(pinned = p[it.id]) } }
+                    ?: SlotCatalog.withPins(runtimePins(session)),
                 servers,
                 initial,
                 recentlyFailed = { host.slotServerHealth(session).failed },
@@ -193,7 +195,7 @@ internal class SlotCoordinator(
     }
 
     private fun title(slotId: String): String =
-        SlotCatalog.builtIn().firstOrNull { it.id == slotId }?.title ?: slotId
+        io.github.zapretkvn.android.slots.ServiceCatalog.byId(slotId)?.title ?: SlotCatalog.builtIn().firstOrNull { it.id == slotId }?.title ?: slotId
 
     /** The doorway of a slot's switching episode (YouTube) into the runtime state; every call goes through the actor. */
     fun switchContext(main: (CoreSession) -> String?): SlotSwitchContext =

@@ -75,6 +75,12 @@ class ProfileSettingsActions internal constructor(
     fun setServiceSlots(enabled: Boolean) =
         apply("Смена раздельных серверов") { settingsStore.setServiceSlots(enabled) }
 
+    fun setServiceMode(serviceId: String, mode: io.github.zapretkvn.android.slots.ServiceMode) =
+        apply("Смена режима сервиса") { settingsStore.setServiceMode(serviceId, mode) }
+
+    fun setSlotCountry(serviceId: String, flag: String?) =
+        apply("Смена страны сервиса") { settingsStore.setSlotCountry(serviceId, flag) }
+
     fun setLanShare(enabled: Boolean) =
         apply("Раздача прокси в домашнюю сеть") { settingsStore.setLanShare(enabled) }
 

@@ -32,10 +32,22 @@ data class ServiceProfileUi(
     val servers: List<ServiceServerUi>,
 )
 
+/** A built-in service as the app's catalog describes it (`ServiceCatalog`), handed to the pure builder. Modes: off / main / own / direct. */
+data class ServiceInfo(val id: String, val title: String, val covers: String, val group: String, val note: String, val defaultMode: String)
+
 /** One row of the «Сервисы» tab. */
 data class ServiceUi(
     val id: String,
     val title: String,
+    val covers: String = "",
+    val group: String = "",
+    val note: String = "",
+    /** off / main / own / direct (owner 2026-12-18: like Windows). */
+    val mode: String = "own",
+    val defaultMode: String = "own",
+    /** The country «Авто» picks from (a flag), null for any; [countries] are the flags of the servers there are. */
+    val country: String? = null,
+    val countries: List<String> = emptyList(),
     /** Where the service leaves now; null while the VPN is off. */
     val serverTitle: String?,
     val flag: String?,
@@ -57,8 +69,10 @@ data class ServicesUi(
     val mainServerTitle: String?,
 )
 
-/** The services the tab lists, in this order; the titles are the ones the user knows. */
-private val SERVICE_ORDER = listOf("youtube" to "YouTube", "telegram" to "Telegram", "ai" to "ИИ-приложения")
+/** The services of 0.6.4-0.6.116, for a caller that gives no catalog. */
+private val LEGACY_SERVICES = listOf(
+    ServiceInfo("youtube", "YouTube", "", "", "", "own"), ServiceInfo("telegram", "Telegram", "", "", "", "own"), ServiceInfo("ai", "ИИ-приложения", "", "", "", "own"),
+)
 
 /**
  * What the «Сервисы» tab shows. Pure: the route only supplies state. The servers to choose from are the plain servers of
@@ -77,6 +91,10 @@ fun buildServicesUi(
     mainServerTitle: String?,
     /** Host → country table of a profile (the same guess as the «Серверы» tab), so a server without a flag in its name still gets one (owner 2026-12-11: «flags must be everywhere»). */
     hostCountriesFor: (String) -> Map<String, String> = { emptyMap() },
+    catalog: List<ServiceInfo> = LEGACY_SERVICES,
+    /** Service id -> mode id; a service missing is off. Null: the old single switch decides ([enabled] = all own). */
+    modes: Map<String, String>? = null,
+    countries: Map<String, String> = emptyMap(),
 ): ServicesUi {
     fun normalized(pin: String): String? = ServerRef.parse(pin)?.encode() ?: activeProfileId?.let { ServerRef(it, pin).encode() }
     val orderedProfiles = profiles.sortedByDescending { it.id == activeProfileId }
@@ -97,7 +115,7 @@ fun buildServicesUi(
         )
     }
 
-    val services = SERVICE_ORDER.map { (id, title) ->
+    val services = catalog.map { info -> val id = info.id; val title = info.title
         val slot = slots.firstOrNull { it.slotId == id }
         val pinned = pins[id]?.let(::normalized)
         val groups = orderedProfiles.mapNotNull { profile ->
@@ -118,6 +136,13 @@ fun buildServicesUi(
         ServiceUi(
             id = id,
             title = title,
+            covers = info.covers,
+            group = info.group,
+            note = info.note,
+            mode = modes?.get(id) ?: if (enabled) "own" else "off",
+            defaultMode = info.defaultMode,
+            country = countries[id],
+            countries = groups.flatMap { profile -> profile.servers.mapNotNull { it.flag } }.distinct(),
             serverTitle = slot?.let {
                 val masked = ScreenshotPrivacy.serverLabel(it.serverName, hide)
                 if (masked != it.serverName) masked else parsed?.title
