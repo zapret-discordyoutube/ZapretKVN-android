@@ -101,5 +101,6 @@ class ZeroDownLiveInstrumentedTest {
         assertEquals(443, fact.port)
         assertTrue("flows ${fact.flows}", fact.flows >= 3)
         assertTrue("silent ${fact.silentSeconds}", fact.silentSeconds in 10..60)
+        assertTrue("seen ${fact.seenFlows} flows ${fact.flows}", fact.seenFlows >= fact.flows)
     }
 }

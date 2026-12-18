@@ -14,8 +14,12 @@ import kotlinx.serialization.json.put
  * while other sites worked). Raw facts for vpnbot, which judges the exit (owner 2026-11-19). Intake contract `zero_down`
  * schema 1 (m0ioo, 2026-12-17): only the network leaves the device, IPv4 cut to /24 and IPv6 to /48 — a name or a whole
  * address next to the key would be the person's browsing history. Same rules as Windows `Kvn.Services.Reports.ZeroDown`.
+ *
+ * [seenFlows] (optional `seen_flows`, m0ioo 2026-12-18): every flow to the network seen in the same window, answered or
+ * not, so the judge weighs the SHARE of silent flows: Telegram's 149.154.167.0/24 showed 3+ silent flows on 28 installs
+ * while ~0.1% of its flows go unanswered (the exits got res_pq 24/24), background noise rather than an unreachable network.
  */
-data class ZeroDownFact(val net: String, val port: Int, val flows: Int, val silentSeconds: Int)
+data class ZeroDownFact(val net: String, val port: Int, val flows: Int, val silentSeconds: Int, val seenFlows: Int = 0)
 
 /** One flow of the core's proxy-flows snapshot (patch 0011), the fields the tracker needs. [closedAtMillis] 0 = still open. */
 data class ZeroDownFlow(
@@ -54,10 +58,11 @@ class ZeroDownTracker(
     private val alive = HashMap<String, MutableList<Pair<Long, Long>>>()
     private val reported = HashMap<String, Long>()
     private val ports = HashMap<String, Int>()
+    private val seenFlows = HashMap<String, HashMap<String, Long>>()   // destination -> flow id -> when it was last in a snapshot
 
     @Synchronized
     fun resetLine() {
-        flows.clear(); silent.clear(); alive.clear(); reported.clear(); ports.clear()
+        flows.clear(); silent.clear(); alive.clear(); reported.clear(); ports.clear(); seenFlows.clear()
     }
 
     @Synchronized
@@ -69,6 +74,7 @@ class ZeroDownTracker(
             val net = netOf(host)
             val dest = net.ifEmpty { host }.takeIf { it.isNotEmpty() } ?: continue
             val seen = flows.getOrPut(flow.id) { Seen(dest) }
+            seenFlows.getOrPut(dest) { HashMap() }[flow.id] = nowMillis
             if (flow.downlink > seen.down) alive.getOrPut(dest) { mutableListOf() }.add(nowMillis to (flow.downlink - seen.down))
             seen.down = flow.downlink
             val life = (if (flow.closedAtMillis > 0) flow.closedAtMillis else nowMillis) - flow.createdAtMillis
@@ -87,7 +93,8 @@ class ZeroDownTracker(
             val last = reported[dest]
             if (last != null && nowMillis - last < repeatMillis) continue
             if (aliveDestinations(dest) == 0) continue
-            facts += ZeroDownFact(dest, ports[dest] ?: 0, ids.size, ((entries.maxOf { it.third } + 500) / 1000).toInt().coerceAtLeast(1))
+            val seenNow = maxOf(ids.size, seenFlows[dest]?.size ?: 0)
+            facts += ZeroDownFact(dest, ports[dest] ?: 0, ids.size, ((entries.maxOf { it.third } + 500) / 1000).toInt().coerceAtLeast(1), seenNow)
             reported[dest] = nowMillis
             if (facts.size == MAX_FACTS) break
         }
@@ -105,6 +112,8 @@ class ZeroDownTracker(
         silent.entries.removeAll { it.value.isEmpty() }
         alive.values.forEach { list -> list.removeAll { nowMillis - it.first > windowMillis } }
         alive.entries.removeAll { it.value.isEmpty() }
+        seenFlows.values.forEach { map -> map.entries.removeAll { nowMillis - it.value > windowMillis } }
+        seenFlows.entries.removeAll { it.value.isEmpty() }
     }
 
     companion object {
@@ -168,7 +177,8 @@ data class ZeroDownRecord(
 ) {
     val valid: Boolean
         get() = dests.size in 1..ZeroDownTracker.MAX_FACTS && aliveDests in 1..1000 && windowSeconds in 10..600 && reportId.length == 32 &&
-            dests.all { it.net.isNotEmpty() && it.port in 1..65535 && it.flows in 1..1000 && it.silentSeconds in 1..86400 }
+            dests.all { it.net.isNotEmpty() && it.port in 1..65535 && it.flows in 1..1000 && it.silentSeconds in 1..86400 &&
+                (it.seenFlows == 0 || it.seenFlows in it.flows..100_000) }
 
     fun json(installId: String, appName: String, platform: String, sentVia: String, clockOffsetMillis: Long): JsonObject = buildJsonObject {
         put("kind", KIND)
@@ -186,7 +196,12 @@ data class ZeroDownRecord(
         put("window_s", windowSeconds)
         put("alive_dests", aliveDests)
         put("dests", buildJsonArray {
-            dests.forEach { d -> add(buildJsonObject { put("net", d.net); put("port", d.port); put("flows", d.flows); put("silent_s", d.silentSeconds) }) }
+            dests.forEach { d ->
+                add(buildJsonObject {
+                    put("net", d.net); put("port", d.port); put("flows", d.flows); put("silent_s", d.silentSeconds)
+                    if (d.seenFlows > 0) put("seen_flows", d.seenFlows)
+                })
+            }
         })
     }
 
