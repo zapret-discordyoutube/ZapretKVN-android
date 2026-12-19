@@ -144,7 +144,7 @@ fun ServersScreen(
             }
             ZapretTopBar(
                 title = "Серверы",
-                titleContent = activeName?.let { name -> { SubscriptionSwitcher(name, actions.onOpenProfiles) } },
+                titleContent = activeName?.let { name -> { ServersTitle(name, actions.onOpenProfiles) } },
                 actions = {
                     if (canSearch) {
                         IconButton(onClick = { searchOpen = true }, modifier = Modifier.testTag("servers-search-toggle")) {
@@ -190,12 +190,12 @@ fun ServersScreen(
                 }
             }
             ServersUi.NoActive -> EmptyState(
-                title = "Профиль не выбран",
-                body = "Выберите профиль, чтобы увидеть его серверы.",
+                title = "Подписка не выбрана",
+                body = "Выберите подписку на вкладке «Подписки», чтобы увидеть её серверы.",
                 icon = ZapretIcons.Servers,
                 modifier = Modifier.verticalScroll(rememberScrollState()),
             ) {
-                Button(onClick = actions.onOpenProfiles) { Text("Выбрать профиль") }
+                Button(onClick = actions.onOpenProfiles) { Text("Открыть подписки") }
             }
             is ServersUi.NoServers -> Column(
                 modifier = Modifier
@@ -203,7 +203,6 @@ fun ServersScreen(
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = Spacing.screen, vertical = Spacing.s),
             ) {
-                ProfileHeaderCard(ui.header, actions.onOpenProfiles, { actions.onRefreshProfile(ui.profileId) }, actions.onOpenUrl)
                 EmptyState(
                     title = "В профиле нет списка серверов",
                     body = "Это свой JSON без группы серверов. Подключение идёт по его собственным " +
@@ -232,27 +231,26 @@ fun ServersScreen(
 }
 
 /**
- * The top-bar title of the Servers tab: the active subscription's name with ▾; a tap opens the sheet of all subscriptions, where one
- * is chosen, edited (pencil) or added. Replaces the «Сменить» button of the old profile card and the separate «Профили» screen.
+ * The top-bar title of the Servers tab: «Серверы» and, small and muted under it, whose servers these are (owner 2026-12-19: subscriptions
+ * have a tab of their own and are not mixed with servers). A tap opens «Подписки», where a subscription is chosen, refreshed or edited.
  */
 @Composable
-private fun SubscriptionSwitcher(name: String, onClick: () -> Unit) {
-    Row(
+private fun ServersTitle(subscription: String, onOpenSubscriptions: () -> Unit) {
+    Column(
         modifier = Modifier
             .clip(MaterialTheme.shapes.small)
-            .clickable(onClickLabel = "Сменить подписку", role = Role.Button, onClick = onClick)
-            .padding(vertical = Spacing.xs, horizontal = Spacing.xs)
-            .testTag("servers-subscription-switcher"),
-        verticalAlignment = Alignment.CenterVertically,
+            .clickable(onClickLabel = "Открыть подписки", role = Role.Button, onClick = onOpenSubscriptions)
+            .padding(vertical = 2.dp, horizontal = Spacing.xs)
+            .testTag("servers-subscription-name"),
     ) {
+        Text("Серверы", style = MaterialTheme.typography.titleLarge, maxLines = 1)
         Text(
-            name,
-            style = MaterialTheme.typography.titleLarge,
+            subscription,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f, fill = false),
         )
-        Icon(ZapretIcons.ExpandMore, contentDescription = "Сменить подписку")
     }
 }
 
@@ -369,7 +367,8 @@ private fun ServersBody(
     val chips = remember(content.groups) { serverChips(content.groups) }
     val model = remember(content.groups, content.header, filter, order, toggled, sections, sort, pinned, levels) {
         buildServerList(
-            content.groups, content.header, filter, order, toggled,
+            // Owner 2026-12-19: subscriptions are not mixed into the server list; their line (traffic, paid-until, ⟳) lives on «Подписки».
+            content.groups, null, filter, order, toggled,
             sections = sections, sort = sort, pinnedTags = pinned, grouping = levels,
         )
     }

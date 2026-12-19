@@ -147,7 +147,7 @@ the user has, from any profile or subscription. How it works (code in `slots/`):
 
 ## The «Сервисы» tab (owner decision 2026-11-14)
 
-A bottom tab, third after «Серверы» (bar: Главная, Серверы, Сервисы, Маршруты, Настройки, О нас). It replaces the bottom
+A bottom tab, right after «Серверы» (bar since 2026-12-19: Главная, Подписки, Серверы, Сервисы, Маршруты, Настройки; «О нас» is a tile at the end of Home). It replaces the bottom
 sheet of Home. A switch «Раздельные серверы (бета)» on top; with it on, one compact row per service (YouTube, Telegram,
 ИИ-приложения): the service, where it leaves now (and the profile when it is not the active one), and the mode
 («Авто», «Закреплён», «Закреплённый сервер не отвечал»). A tap expands the row in place: «Автоматически», then the

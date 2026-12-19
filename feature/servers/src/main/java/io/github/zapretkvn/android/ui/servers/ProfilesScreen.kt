@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -23,6 +24,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -52,9 +54,17 @@ class ProfileActions(
     val onSubscriptionSettings: (id: String) -> Unit,
     val onRawJson: (id: String) -> Unit,
     val onDelete: (ProfileCardUi) -> Unit,
+    /** The ⟳ on a card: refresh and apply at once (the menu item «Обновить (без кэша)» shows the preview first). */
+    val onRefreshNow: (id: String) -> Unit = onRefresh,
+    /** The provider's support or web page from the subscription line. */
+    val onOpenUrl: (String) -> Unit = {},
 )
 
-/** Экран «Профили»: секции карточек; пустое состояние — те же четыре источника. */
+/**
+ * The «Подписки» tab (owner 2026-12-19: subscriptions got a tab of their own, not mixed with the servers): sections of cards, the
+ * active one marked; each subscription shows what its provider said (traffic, paid-until, notice, support) and refreshes in one tap.
+ * The empty state offers the same four sources.
+ */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun ProfilesScreen(
@@ -63,6 +73,8 @@ fun ProfilesScreen(
     importer: ProfileImporter,
     actions: ProfileActions,
     contentPadding: PaddingValues,
+    /** The provider line of each profile by id (only subscriptions whose provider sent something). */
+    providers: Map<String, ProviderLineUi> = emptyMap(),
 ) {
     Column(modifier = Modifier.fillMaxSize().padding(contentPadding)) {
         if (busy) {
@@ -80,8 +92,8 @@ fun ProfilesScreen(
                     .testTag("profiles-empty"),
             ) {
                 EmptyState(
-                    title = "Профилей пока нет",
-                    body = "Добавьте подписку, файл или ссылку. Серверы появятся на вкладке «Серверы».",
+                    title = "Подписок пока нет",
+                    body = "Добавьте подписку, файл или ссылку. Её серверы появятся на вкладке «Серверы».",
                     icon = ZapretIcons.Servers,
                 ) {
                     ImportSourceButtons(importer, enabled = !busy)
@@ -103,13 +115,16 @@ fun ProfilesScreen(
             verticalArrangement = Arrangement.spacedBy(Spacing.cardGap),
         ) {
             sections.forEach { section ->
-                stickyHeader(key = "section-${section.title}", contentType = "section") {
-                    Box(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface)) {
-                        SectionHeader(section.title)
+                // One section only: its title would repeat the tab's («Подписки» under «Подписки»).
+                if (sections.size > 1) {
+                    stickyHeader(key = "section-${section.title}", contentType = "section") {
+                        Box(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface)) {
+                            SectionHeader(section.title)
+                        }
                     }
                 }
                 items(section.cards, key = { it.id }, contentType = { "profile" }) { card ->
-                    ProfileCard(card, busy, actions)
+                    ProfileCard(card, busy, actions, providers[card.id])
                 }
             }
         }
@@ -119,7 +134,7 @@ fun ProfilesScreen(
 private val FAB_CLEARANCE = 88.dp
 
 @Composable
-private fun ProfileCard(card: ProfileCardUi, busy: Boolean, actions: ProfileActions) {
+private fun ProfileCard(card: ProfileCardUi, busy: Boolean, actions: ProfileActions, provider: ProviderLineUi?) {
     ZapretCard(
         modifier = Modifier.semantics {
             contentDescription = card.a11y
@@ -127,6 +142,7 @@ private fun ProfileCard(card: ProfileCardUi, busy: Boolean, actions: ProfileActi
         },
         onClick = { if (!busy) actions.onSelect(card.id) },
         contentPadding = PaddingValues(start = Spacing.s, top = Spacing.xs, bottom = Spacing.xs, end = Spacing.xs),
+        verticalSpacing = 0.dp,
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             // Радио-отметка только показывает активный профиль; нажатие обрабатывает карточка.
@@ -142,11 +158,36 @@ private fun ProfileCard(card: ProfileCardUi, busy: Boolean, actions: ProfileActi
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                provider?.let { ProviderBlock(it, actions.onOpenUrl) }
             }
             ProfileMenu(card, busy, actions)
         }
+        // Labelled buttons under the text, not icons beside it: three icons squeezed the name and the date into a narrow column.
+        val support = provider?.supportUrl
+        if (support != null || card.refreshable) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(start = RADIO_COLUMN),
+                horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
+            ) {
+                if (card.refreshable) {
+                    TextButton(onClick = { actions.onRefreshNow(card.id) }, enabled = !busy, modifier = Modifier.testTag("subscriptions-refresh-${card.id}")) {
+                        Icon(ZapretIcons.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Text("Обновить", modifier = Modifier.padding(start = Spacing.xs))
+                    }
+                }
+                support?.let { url ->
+                    TextButton(onClick = { actions.onOpenUrl(url) }, modifier = Modifier.testTag("subscriptions-support-${card.id}")) {
+                        Icon(ZapretIcons.Chat, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Text("Поддержка", modifier = Modifier.padding(start = Spacing.xs))
+                    }
+                }
+            }
+        }
     }
 }
+
+/** The radio mark (24 dp + 12 dp each side) less a text button's own 12 dp: the button icons line up with the card's text. */
+private val RADIO_COLUMN = 36.dp
 
 @Composable
 private fun ProfileMenu(card: ProfileCardUi, busy: Boolean, actions: ProfileActions) {

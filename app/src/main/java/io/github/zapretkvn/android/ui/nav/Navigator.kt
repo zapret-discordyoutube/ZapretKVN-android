@@ -14,20 +14,21 @@ import io.github.zapretkvn.core.designsystem.ZapretIcons
 
 enum class AppTab(val title: String, val icon: ImageVector) {
     Home("Главная", ZapretIcons.Power),
+    /** Owner 2026-12-19: subscriptions have a tab of their own, before «Серверы», and are no longer mixed into the server list. */
+    Subscriptions("Подписки", ZapretIcons.Subscriptions),
     Servers("Серверы", ZapretIcons.Servers),
     /** Третья, сразу после серверов: свой сервер для YouTube, Telegram и ИИ-приложений. */
     Services("Сервисы", ZapretIcons.Apps),
     Routing("Маршруты", ZapretIcons.Route),
     Settings("Настройки", ZapretIcons.Tune),
-    /** Всегда последняя, справа: бот с покупкой подписки и Telegram-каналы. */
-    AboutUs("О нас", ZapretIcons.Chat),
 }
 
 /** Экраны поверх вкладок. Вкладка — корень стека, остальное кладётся сверху. */
 @Immutable
 sealed interface Route {
     data class Tab(val tab: AppTab) : Route
-    data object Profiles : Route
+    /** «О нас»: opened from the tile at the bottom of Home (owner 2026-12-19: no longer a bottom tab). */
+    data object AboutUs : Route
     data class AppPicker(val mode: AppPickerMode) : Route
     data class SettingsPage(val page: String) : Route
 }
@@ -92,7 +93,7 @@ class Navigator internal constructor(private val stack: SnapshotStateList<Route>
     companion object {
         internal fun encode(route: Route): String = when (route) {
             is Route.Tab -> "tab:${route.tab.name}"
-            Route.Profiles -> "profiles"
+            Route.AboutUs -> "about"
             is Route.AppPicker -> "apps:${route.mode.name}"
             is Route.SettingsPage -> "settings:${route.page}"
         }
@@ -101,7 +102,7 @@ class Navigator internal constructor(private val stack: SnapshotStateList<Route>
             val (kind, arg) = value.split(':', limit = 2).let { it[0] to it.getOrNull(1) }
             return when (kind) {
                 "tab" -> AppTab.entries.firstOrNull { it.name == arg }?.let(Route::Tab)
-                "profiles" -> Route.Profiles
+                "about" -> Route.AboutUs
                 "apps" -> AppPickerMode.entries.firstOrNull { it.name == arg }?.let(Route::AppPicker)
                 "settings" -> arg?.let(Route::SettingsPage)
                 else -> null

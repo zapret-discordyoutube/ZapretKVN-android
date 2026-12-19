@@ -108,11 +108,11 @@ class ProfileUiInstrumentedTest {
             container.profileStore.profiles.value.isNotEmpty()
         }
         composeRule.onNodeWithText("Профиль готов").assertDoesNotExist()
-        // Вкладка «Серверы»: шапка активного профиля с кнопкой «Сменить».
+        // Вкладка «Серверы»: под заголовком мелко имя активной подписки (owner 2026-12-19: подписки — своя вкладка).
         composeRule.onNodeWithText("Профиль из буфера").assertExists()
-        composeRule.onNodeWithContentDescription("Сменить подписку").performClick()
+        composeRule.onNode(hasText("Подписки") and hasClickAction()).performClick()
         composeRule.waitForIdle()
-        // Экран «Профили»: карточка с источником, меню ⋮ → «Исходный JSON».
+        // Вкладка «Подписки»: карточка с источником, меню ⋮ → «Исходный JSON».
         composeRule.onNodeWithText("Профиль из буфера").assertExists()
         composeRule.onNodeWithText("Буфер обмена", substring = true).assertExists()
         openRawJsonOf("Профиль из буфера")
@@ -136,14 +136,20 @@ class ProfileUiInstrumentedTest {
         }
         composeRule.onNodeWithContentDescription("Назад").performClick()
 
-        // Стек навигации переживает пересоздание Activity: снова экран «Профили».
+        // Стек навигации переживает пересоздание Activity: снова вкладка «Подписки».
         composeRule.activityRule.scenario.recreate()
         composeRule.waitForIdle()
         composeRule.onNodeWithText("Профиль из буфера").assertExists()
         openRawJsonOf("Профиль из буфера")
         composeRule.onNodeWithText("Показать адреса и разрешить редактирование").performClick()
         composeRule.waitUntil(timeoutMillis = UI_TIMEOUT_MILLIS) { jsonField() != null }
-        composeRule.runOnIdle { assertEquals(UPDATED_DIRECT, jsonField()!!.text.toString()) }
+        // The editor shows the saved JSON pretty-printed: compare the content, not the spacing.
+        composeRule.runOnIdle {
+            assertEquals(
+                org.json.JSONObject(UPDATED_DIRECT).toString(),
+                org.json.JSONObject(jsonField()!!.text.toString()).toString(),
+            )
+        }
     }
 
     @Test
@@ -172,9 +178,8 @@ class ProfileUiInstrumentedTest {
                 composeRule.onNodeWithTag("profile-servers-sheet").fetchSemanticsNode()
             }.isSuccess
         }
-        assertTrue(
-            composeRule.onAllNodesWithText("2 сервера").fetchSemanticsNodes().isNotEmpty(),
-        )
+        // Both servers of the subscription are rows of the list (the «2 сервера» line moved to «Подписки» on 2026-12-19).
+        composeRule.onNodeWithText("first").assertExists()
         composeRule.onNodeWithText("second").performClick()
         composeRule.waitUntil(timeoutMillis = UI_TIMEOUT_MILLIS) {
             runBlocking {
@@ -217,11 +222,8 @@ class ProfileUiInstrumentedTest {
             }
         }
         assertTrue("Каждый профиль должен содержать ровно один сервер", singleServerProfiles)
-        // Активный профиль — первый; список всех профилей открывается кнопкой «Сменить».
-        composeRule.waitUntil(timeoutMillis = UI_TIMEOUT_MILLIS) {
-            composeRule.onAllNodesWithText("Сменить").fetchSemanticsNodes().isNotEmpty()
-        }
-        composeRule.onNodeWithContentDescription("Сменить подписку").performClick()
+        // Все профили — на вкладке «Подписки».
+        composeRule.onNode(hasText("Подписки") and hasClickAction()).performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("profiles-list").performScrollToNode(hasText("first"))
         composeRule.onNodeWithText("first").assertExists()
@@ -361,8 +363,14 @@ class ProfileUiInstrumentedTest {
     }
 
     @Test
-    fun aboutUsIsTheLastTabWithBotChannelsAndResources() {
-        composeRule.onNode(hasText("О нас") and hasClickAction()).performClick()
+    fun aboutUsOpensFromTheBottomOfHomeWithBotChannelsAndResources() {
+        // Owner 2026-12-19: «О нас» left the bottom bar for a tile at the end of Home.
+        composeRule.onAllNodes(hasText("О нас") and hasClickAction()).fetchSemanticsNodes().let { nodes ->
+            assertEquals("only the Home tile opens «О нас»", 1, nodes.size)
+        }
+        // Scroll to the version line below the tile: scrolled only to the tile itself, it sat under the bottom bar and the tap hit the bar.
+        composeRule.onNodeWithTag("home-list").performScrollToNode(hasText("Версия приложения", substring = true))
+        composeRule.onNodeWithTag("home-about-us").performClick()
         composeRule.onNodeWithTag("about-us-screen").assertExists()
         composeRule.onNodeWithText("Zapret VPN bot").assertExists()
         composeRule.onNodeWithText("Zapret KVN").assertExists()
@@ -371,6 +379,9 @@ class ProfileUiInstrumentedTest {
         composeRule.onNodeWithTag("about-us-screen").performScrollToNode(hasText("Zastogram"))
         composeRule.onNodeWithTag("about-us-screen").performScrollToNode(hasText("Вики"))
         composeRule.onNodeWithTag("about-us-screen").performScrollToNode(hasText("Ещё один резервный список"))
+        // «О нас» is a screen over the tabs: «Назад» returns to Home with the bottom bar.
+        composeRule.onNodeWithContentDescription("Назад").performClick()
+        composeRule.onNodeWithTag("home-list").assertExists()
         // Страница «Сообщество» из настроек переехала сюда и больше не открывается оттуда.
         composeRule.onNode(hasText("Настройки") and hasClickAction()).performClick()
         composeRule.onNodeWithTag("settings-list").assertExists()

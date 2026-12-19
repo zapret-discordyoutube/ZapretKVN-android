@@ -75,6 +75,16 @@ object ZapretIcons {
         }
     }
 
+    /** Стопка карточек: подписки (своя вкладка с 2026-12-19). */
+    val Subscriptions: ImageVector by lazy {
+        outline("Subscriptions") {
+            moveTo(7f, 4f); lineTo(17f, 4f)
+            moveTo(5f, 7.5f); lineTo(19f, 7.5f)
+            roundRect(3f, 11f, 21f, 20.5f)
+            moveTo(7f, 15.75f); lineTo(13f, 15.75f)
+        }
+    }
+
     /** Развилка: часть трафика идёт прямо, часть — в сторону. */
     val Route: ImageVector by lazy {
         outline("Route") {

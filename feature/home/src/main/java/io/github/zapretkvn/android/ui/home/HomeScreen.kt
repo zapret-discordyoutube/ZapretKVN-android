@@ -4,14 +4,7 @@ import android.content.Intent
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -65,14 +58,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -209,6 +200,8 @@ class HomeCallbacks(
     val onOpenWarpSetting: () -> Unit = {},
     /** Кнопка подсказки об IPv6: включает «IPv6 к серверу первым» и переподключает (только по нажатию). */
     val onEnableIpv6First: () -> Unit = {},
+    /** «О нас» at the bottom of Home (owner 2026-12-19: moved out of the bottom bar). */
+    val onOpenAboutUs: () -> Unit = {},
 )
 
 /**
@@ -283,6 +276,18 @@ fun HomeScreen(
         }
         item(key = "shortcuts", contentType = "shortcuts") {
             Shortcuts(ui, callbacks, modifier = Modifier.animateItem())
+        }
+        // Owner 2026-12-19: «О нас» left the bottom bar (its place went to «Подписки») and lives here, at the end of Home.
+        item(key = "about", contentType = "shortcuts") {
+            ShortcutTile(
+                title = "О нас",
+                value = "Бот и наши каналы",
+                detail = "Подписка в боте, каналы, вики и резервные адреса",
+                icon = ZapretIcons.Chat,
+                color = ZapretColors.accent.heroStart,
+                onClick = callbacks.onOpenAboutUs,
+                modifier = Modifier.fillMaxWidth().animateItem().testTag("home-about-us"),
+            )
         }
         item(key = "version", contentType = "footer") {
             Text(
@@ -496,175 +501,6 @@ private fun StatusPill(label: String, tone: Tone) {
                 .background(color, CircleShape),
         )
         Text(label, style = MaterialTheme.typography.labelLarge, color = color, fontWeight = FontWeight.SemiBold)
-    }
-}
-
-/**
- * Сфера подключения. Подключено — заливка фирменным градиентом и ровное
- * свечение; подключение — бегущая янтарная дуга и «дыхание» свечения;
- * выключено — спокойный тон с градиентным контуром. Все анимированные
- * значения читаются в фазе рисования — перекомпозиции нет.
- */
-@Composable
-private fun PowerOrb(
-    stage: HomeStage,
-    action: HomeAction,
-    onClick: () -> Unit,
-) {
-    val accent = ZapretColors.accent
-    val scheme = MaterialTheme.colorScheme
-    val busy = stage == HomeStage.Starting || stage == HomeStage.Reconnecting || stage == HomeStage.Stopping
-    val on = stage == HomeStage.Connected
-    val fillStart by animateColorAsState(
-        when {
-            on -> accent.heroStart
-            busy -> accent.connecting.copy(alpha = 0.30f)
-            stage == HomeStage.Error -> scheme.errorContainer
-            else -> scheme.surfaceContainerHighest
-        },
-        tween(Motion.EMPHASIS),
-        label = "orbStart",
-    )
-    val fillEnd by animateColorAsState(
-        when {
-            on -> accent.heroEnd
-            busy -> accent.connecting.copy(alpha = 0.18f)
-            stage == HomeStage.Error -> scheme.errorContainer
-            else -> scheme.surfaceContainerHigh
-        },
-        tween(Motion.EMPHASIS),
-        label = "orbEnd",
-    )
-    val iconTint by animateColorAsState(
-        when {
-            on -> Color.White
-            busy -> accent.connecting
-            stage == HomeStage.Error -> scheme.onErrorContainer
-            else -> scheme.primary
-        },
-        tween(Motion.EMPHASIS),
-        label = "orbIcon",
-    )
-    val halo by animateColorAsState(
-        when {
-            on -> accent.heroEnd
-            busy -> accent.connecting
-            stage == HomeStage.Error -> scheme.error
-            else -> accent.heroStart
-        },
-        tween(Motion.EMPHASIS),
-        label = "orbHalo",
-    )
-    val ringStart = accent.heroStart
-    val ringEnd = accent.heroEnd
-    val pulse = remember { Animatable(1f) }
-    LaunchedEffect(stage) {
-        if (on) {
-            pulse.animateTo(1.08f, spring(stiffness = 500f))
-            pulse.animateTo(1f, spring(dampingRatio = 0.45f, stiffness = 260f))
-        }
-    }
-    val icon: ImageVector = when (action) {
-        HomeAction.AddProfile -> ZapretIcons.Add
-        HomeAction.SelectApps, HomeAction.SelectDirectApps -> ZapretIcons.Apps
-        else -> ZapretIcons.Power
-    }
-    Column(
-        modifier = Modifier
-            .clip(RoundedCornerShape(32.dp))
-            .clickable(role = Role.Button, onClick = onClick)
-            .padding(Spacing.s)
-            .semantics(mergeDescendants = true) { role = Role.Button },
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(Spacing.s),
-    ) {
-        Box(
-            modifier = Modifier
-                .size(184.dp)
-                .then(if (busy) Modifier.breathingHalo(halo) else Modifier.staticHalo(halo, if (on) 0.38f else 0.16f))
-                .then(if (busy) Modifier.spinningArc(accent.connecting) else Modifier),
-            contentAlignment = Alignment.Center,
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(132.dp)
-                    .graphicsLayer {
-                        scaleX = pulse.value
-                        scaleY = pulse.value
-                    }
-                    .drawBehind {
-                        drawCircle(Brush.linearGradient(listOf(fillStart, fillEnd)))
-                        if (!on && !busy) {
-                            // Контур-градиент подсказывает, что сферу можно нажать.
-                            drawCircle(
-                                Brush.sweepGradient(listOf(ringStart, ringEnd, ringStart)),
-                                radius = size.minDimension / 2 - 1.5.dp.toPx(),
-                                style = Stroke(3.dp.toPx()),
-                            )
-                        }
-                    },
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(icon, contentDescription = null, tint = iconTint, modifier = Modifier.size(52.dp))
-            }
-        }
-        if (action != HomeAction.None) {
-            Text(
-                action.label,
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.primary,
-                fontWeight = FontWeight.SemiBold,
-                textAlign = TextAlign.Center,
-            )
-        }
-    }
-}
-
-private fun Modifier.staticHalo(color: Color, alpha: Float): Modifier = drawBehind {
-    drawCircle(
-        Brush.radialGradient(listOf(color.copy(alpha = alpha), Color.Transparent)),
-        radius = size.minDimension / 2,
-    )
-}
-
-@Composable
-private fun Modifier.breathingHalo(color: Color): Modifier {
-    val transition = rememberInfiniteTransition(label = "halo")
-    val alpha by transition.animateFloat(
-        initialValue = 0.12f,
-        targetValue = 0.42f,
-        animationSpec = infiniteRepeatable(tween(1_100), RepeatMode.Reverse),
-        label = "haloAlpha",
-    )
-    return drawBehind {
-        drawCircle(
-            Brush.radialGradient(listOf(color.copy(alpha = alpha), Color.Transparent)),
-            radius = size.minDimension / 2,
-        )
-    }
-}
-
-@Composable
-private fun Modifier.spinningArc(color: Color): Modifier {
-    val transition = rememberInfiniteTransition(label = "arc")
-    val angle by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(tween(1_200, easing = LinearEasing), RepeatMode.Restart),
-        label = "arcAngle",
-    )
-    return drawBehind {
-        val stroke = 4.dp.toPx()
-        val inset = size.minDimension * 0.12f
-        drawArc(
-            color = color,
-            startAngle = angle,
-            sweepAngle = 110f,
-            useCenter = false,
-            topLeft = Offset(inset, inset),
-            size = Size(size.width - inset * 2, size.height - inset * 2),
-            style = Stroke(stroke, cap = StrokeCap.Round),
-        )
     }
 }
 

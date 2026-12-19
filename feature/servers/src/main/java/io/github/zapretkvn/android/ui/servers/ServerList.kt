@@ -226,7 +226,7 @@ fun ProfileHeaderCard(
 }
 
 @Composable
-private fun ProviderBlock(provider: ProviderLineUi, onOpenUrl: ((String) -> Unit)?) {
+internal fun ProviderBlock(provider: ProviderLineUi, onOpenUrl: ((String) -> Unit)?) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     provider.moved?.let {
         Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.testTag("servers-moved"))

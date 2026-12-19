@@ -120,7 +120,7 @@ fun HomeRoute(deps: AppDependencies, nav: AppNavigation, padding: PaddingValues)
         HomeCallbacks(
             onAction = { action ->
                 when (action) {
-                    HomeAction.AddProfile -> nav.switchTab(AppTab.Servers)
+                    HomeAction.AddProfile -> nav.switchTab(AppTab.Subscriptions)
                     HomeAction.SelectApps -> nav.openAppPicker(AppPickerMode.VpnScope)
                     HomeAction.SelectDirectApps -> nav.openAppPicker(AppPickerMode.VpnScope)
                     HomeAction.Connect -> deps.profiles.state.value.settings.activeProfileId
@@ -143,6 +143,7 @@ fun HomeRoute(deps: AppDependencies, nav: AppNavigation, padding: PaddingValues)
             onRequestExternalIp = deps.vpn::requestExternalIp,
             onSlowServerSwitchChange = deps.profiles.settings::setSlowServerSwitch,
             onOpenServices = { nav.switchTab(AppTab.Services) },
+            onOpenAboutUs = { nav.navigator.push(io.github.zapretkvn.android.ui.nav.Route.AboutUs) },
             onSendReport = deps.sendFailureReport,
             onEnableIpv6First = { deps.profiles.settings.setServerIpv6First(true) },
             onOpenWarpSetting = {

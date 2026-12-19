@@ -61,7 +61,7 @@ import io.github.zapretkvn.android.ui.nav.Route
 import io.github.zapretkvn.android.ui.nav.rememberNavigator
 import io.github.zapretkvn.android.ui.routing.RoutingRoute
 import io.github.zapretkvn.android.ui.servers.ImportPreviewDialog
-import io.github.zapretkvn.android.ui.servers.ProfilesRoute
+import io.github.zapretkvn.android.ui.servers.SubscriptionsRoute
 import io.github.zapretkvn.android.ui.servers.ServersRoute
 import io.github.zapretkvn.android.ui.services.ServicesRoute
 import io.github.zapretkvn.android.ui.aboutus.AboutUsScreen
@@ -144,7 +144,8 @@ fun ZapretRoot(deps: AppDependencies) {
                 deps.apps.refresh()
                 navigator.push(Route.AppPicker(mode))
             },
-            openProfiles = { navigator.push(Route.Profiles) },
+            // Owner 2026-12-19: subscriptions are a tab of their own; every «choose a subscription» lands there.
+            openProfiles = { navigator.switchTab(AppTab.Subscriptions) },
             openSettingsPage = { page -> navigator.push(Route.SettingsPage(page)) },
             switchTab = navigator::switchTab,
             back = { navigator.back() },
@@ -191,14 +192,16 @@ fun ZapretRoot(deps: AppDependencies) {
                     is Route.Tab -> TabsScaffold(navigator, snackbarHostState) { tab, padding ->
                         when (tab) {
                             AppTab.Home -> HomeWithUpdateBanner(deps, nav, padding)
+                            AppTab.Subscriptions -> SubscriptionsRoute(deps, nav, padding)
                             AppTab.Servers -> ServersRoute(deps, nav, padding)
                             AppTab.Services -> ServicesRoute(deps, padding)
                             AppTab.Routing -> RoutingRoute(deps, nav, padding)
                             AppTab.Settings -> SettingsRoute(deps, nav, padding)
-                            AppTab.AboutUs -> AboutUsScreen(padding)
                         }
                     }
-                    Route.Profiles -> ProfilesRoute(deps, nav)
+                    Route.AboutUs -> Scaffold(topBar = { ZapretTopBar(title = "О нас", onBack = nav.back) }) { padding ->
+                        AboutUsScreen(padding)
+                    }
                     is Route.AppPicker -> AppPickerRoute(deps, route.mode, onBack = nav.back)
                     is Route.SettingsPage -> SettingsPageRoute(deps, nav, route.page)
                 }

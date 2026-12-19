@@ -154,9 +154,6 @@ fun ServersRoute(deps: AppDependencies, nav: AppNavigation, padding: PaddingValu
         subscriptionLinkPrompt = state.subscriptionLinkPrompt,
         hideServerAddresses = state.settings.hideServerAddresses,
     )
-    var subscriptionsOpen by remember { mutableStateOf(false) }
-    var deleteTarget by remember { mutableStateOf<ProfileCardUi?>(null) }
-    var renameTarget by remember { mutableStateOf<ProfileCardUi?>(null) }
     val uriHandler = LocalUriHandler.current
     val actions = remember(deps, nav) {
         ServersScreenActions(
@@ -164,8 +161,8 @@ fun ServersRoute(deps: AppDependencies, nav: AppNavigation, padding: PaddingValu
             onMeasure = deps.vpn::measureGroup,
             onStopMeasure = deps.vpn::stopMeasuring,
             onMeasureSpeed = deps.vpn::measureSpeed,
-            // One switcher at the top (owner 2026-12-13): the sheet of subscriptions instead of the «Профили» screen.
-            onOpenProfiles = { subscriptionsOpen = true },
+            // Owner 2026-12-19: subscriptions have their own tab; the small name in the top bar opens it.
+            onOpenProfiles = nav.openProfiles,
             onRefreshProfile = deps.profiles::refreshNow,
             onOpenUrl = { url -> runCatching { uriHandler.openUri(url) } },
             onOpenEditor = deps.profiles::openEditor,
@@ -220,9 +217,32 @@ fun ServersRoute(deps: AppDependencies, nav: AppNavigation, padding: PaddingValu
             )
         }
     }
-    val hostCountriesAll by deps.profiles.serverCountries.collectAsStateWithLifecycle()
+}
+
+/**
+ * The «Подписки» tab (owner 2026-12-19: subscriptions have a tab of their own before «Серверы» and are not mixed into the server list).
+ * Choose, refresh, rename, set up or delete a subscription here; what its provider said (traffic, paid-until, notice, support) is on
+ * its card. The tab title comes from the tabs scaffold.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SubscriptionsRoute(deps: AppDependencies, nav: AppNavigation, padding: PaddingValues) {
+    val state by deps.profiles.state.collectAsStateWithLifecycle()
+    val importer = rememberProfileImporter(
+        viewModel = deps.profiles,
+        subscriptionLinkPrompt = state.subscriptionLinkPrompt,
+        hideServerAddresses = state.settings.hideServerAddresses,
+    )
+    var deleteTarget by remember { mutableStateOf<ProfileCardUi?>(null) }
+    var renameTarget by remember { mutableStateOf<ProfileCardUi?>(null) }
+    var addSheetOpen by remember { mutableStateOf(false) }
+    val uriHandler = LocalUriHandler.current
+
+    val activeId = state.settings.activeProfileId
+    val hostCountries by deps.profiles.serverCountries.collectAsStateWithLifecycle()
     val sections = remember(
-        state.profiles, state.serverSummaries, activeId, state.refreshableProfileIds, hostCountriesAll, state.serviceProfileIds,
+        state.profiles, state.serverSummaries, activeId, state.refreshableProfileIds, hostCountries,
+        state.serviceProfileIds,
     ) {
         profileSections(
             profiles = state.profiles,
@@ -230,30 +250,74 @@ fun ServersRoute(deps: AppDependencies, nav: AppNavigation, padding: PaddingValu
             activeProfileId = activeId,
             refreshableIds = state.refreshableProfileIds,
             nowEpochMillis = System.currentTimeMillis(),
-            hostCountries = hostCountriesAll,
+            hostCountries = hostCountries,
             serviceIds = state.serviceProfileIds,
         )
     }
-    if (subscriptionsOpen) {
+    val providers = remember(state.providerInfo) {
+        val now = System.currentTimeMillis()
+        state.providerInfo.mapNotNull { (id, info) ->
+            providerLine(
+                ProviderFacts(
+                    hasUsage = info.hasUsage, hasTraffic = info.hasTraffic, usedBytes = info.usedBytes, totalBytes = info.totalBytes,
+                    expireEpochSeconds = info.expireEpochSeconds, announce = info.announce,
+                    supportUrl = info.supportUrl, webPageUrl = info.webPageUrl, movedTo = info.movedNotice,
+                ),
+                now,
+            )?.let { id to it }
+        }.toMap()
+    }
+    val latestActive by rememberUpdatedState(activeId)
+    val actions = remember(deps, nav) {
+        ProfileActions(
+            onSelect = { id -> if (id != latestActive) deps.profiles.selectProfile(id) },
+            onServers = { id ->
+                if (id != latestActive) deps.profiles.selectProfile(id)
+                nav.switchTab(AppTab.Servers)
+            },
+            onRefresh = deps.profiles::refreshSubscription,
+            onRename = { renameTarget = it },
+            onSubscriptionSettings = deps.profiles::openSubscriptionSettings,
+            onRawJson = deps.profiles::openEditor,
+            onDelete = { deleteTarget = it },
+            onOpenUrl = { url -> runCatching { uriHandler.openUri(url) } },
+            onRefreshNow = deps.profiles::refreshNow,
+        )
+    }
+
+    Box(Modifier.fillMaxSize()) {
+        ProfilesScreen(
+            sections = sections,
+            busy = state.busy,
+            importer = importer,
+            actions = actions,
+            contentPadding = padding,
+            providers = providers,
+        )
+        if (sections.isNotEmpty()) {
+            ExtendedFloatingActionButton(
+                onClick = { addSheetOpen = true },
+                icon = { Icon(ZapretIcons.Add, contentDescription = null) },
+                text = { Text("Добавить") },
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(padding)
+                    .padding(Spacing.l)
+                    .testTag("subscriptions-add"),
+            )
+        }
+    }
+
+    if (addSheetOpen) {
         ModalBottomSheet(
-            onDismissRequest = { subscriptionsOpen = false },
+            onDismissRequest = { addSheetOpen = false },
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         ) {
-            SubscriptionsSheet(
-                sections = sections,
-                busy = state.busy,
-                onSelect = { id ->
-                    subscriptionsOpen = false
-                    if (id != activeId) deps.profiles.selectProfile(id)
-                },
-                onEdit = { card ->
-                    subscriptionsOpen = false
-                    if (card.refreshable) deps.profiles.openSubscriptionSettings(card.id) else renameTarget = card
-                },
-                onAdd = {
-                    subscriptionsOpen = false
-                    addSheetOpen = true
-                },
+            AddServerSheet(
+                enabled = !state.busy,
+                importer = importer,
+                onLink = deps.profiles::importLink,
+                onChosen = { addSheetOpen = false },
             )
         }
     }
@@ -309,121 +373,3 @@ fun ServersRoute(deps: AppDependencies, nav: AppNavigation, padding: PaddingValu
         )
     }
 }
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun ProfilesRoute(deps: AppDependencies, nav: AppNavigation) {
-    val state by deps.profiles.state.collectAsStateWithLifecycle()
-    val importer = rememberProfileImporter(
-        viewModel = deps.profiles,
-        subscriptionLinkPrompt = state.subscriptionLinkPrompt,
-        hideServerAddresses = state.settings.hideServerAddresses,
-    )
-    var deleteTarget by remember { mutableStateOf<ProfileCardUi?>(null) }
-    var renameTarget by remember { mutableStateOf<ProfileCardUi?>(null) }
-    var addSheetOpen by remember { mutableStateOf(false) }
-
-    val activeId = state.settings.activeProfileId
-    val hostCountries by deps.profiles.serverCountries.collectAsStateWithLifecycle()
-    val sections = remember(
-        state.profiles, state.serverSummaries, activeId, state.refreshableProfileIds, hostCountries,
-        state.serviceProfileIds,
-    ) {
-        profileSections(
-            profiles = state.profiles,
-            summaries = state.serverSummaries,
-            activeProfileId = activeId,
-            refreshableIds = state.refreshableProfileIds,
-            nowEpochMillis = System.currentTimeMillis(),
-            hostCountries = hostCountries,
-            serviceIds = state.serviceProfileIds,
-        )
-    }
-    val latestActive by rememberUpdatedState(activeId)
-    val actions = remember(deps, nav) {
-        ProfileActions(
-            onSelect = { id -> if (id != latestActive) deps.profiles.selectProfile(id) },
-            onServers = { id ->
-                if (id != latestActive) deps.profiles.selectProfile(id)
-                nav.switchTab(AppTab.Servers)
-            },
-            onRefresh = deps.profiles::refreshSubscription,
-            onRename = { renameTarget = it },
-            onSubscriptionSettings = deps.profiles::openSubscriptionSettings,
-            onRawJson = deps.profiles::openEditor,
-            onDelete = { deleteTarget = it },
-        )
-    }
-
-    Scaffold(
-        topBar = { ZapretTopBar(title = "Профили", onBack = nav.back) },
-        floatingActionButton = {
-            if (sections.isNotEmpty()) {
-                ExtendedFloatingActionButton(
-                    onClick = { addSheetOpen = true },
-                    icon = { Icon(ZapretIcons.Add, contentDescription = null) },
-                    text = { Text("Добавить") },
-                )
-            }
-        },
-    ) { padding ->
-        ProfilesScreen(
-            sections = sections,
-            busy = state.busy,
-            importer = importer,
-            actions = actions,
-            contentPadding = padding,
-        )
-    }
-
-    if (addSheetOpen) {
-        ModalBottomSheet(
-            onDismissRequest = { addSheetOpen = false },
-            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        ) {
-            AddServerSheet(
-                enabled = !state.busy,
-                importer = importer,
-                onLink = deps.profiles::importLink,
-                onChosen = { addSheetOpen = false },
-            )
-        }
-    }
-
-    deleteTarget?.let { profile ->
-        AlertDialog(
-            onDismissRequest = { deleteTarget = null },
-            title = { Text("Удалить профиль?") },
-            text = { Text("${profile.name} и его backup будут удалены безвозвратно.") },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        deps.profiles.deleteProfile(profile.id)
-                        deleteTarget = null
-                    },
-                ) { Text("Удалить", color = MaterialTheme.colorScheme.error) }
-            },
-            dismissButton = { TextButton(onClick = { deleteTarget = null }) { Text("Отмена") } },
-        )
-    }
-    renameTarget?.let { profile ->
-        RenameDialog(
-            initialName = profile.name,
-            onDismiss = { renameTarget = null },
-            onRename = { name ->
-                deps.profiles.renameProfile(profile.id, name)
-                renameTarget = null
-            },
-        )
-    }
-    state.subscriptionSettings?.let { settings ->
-        SubscriptionSettingsDialog(
-            settings = settings,
-            hideServerAddresses = state.settings.hideServerAddresses,
-            busy = state.busy,
-            onDismiss = deps.profiles::closeSubscriptionSettings,
-            onSave = deps.profiles::saveSubscriptionSettings,
-        )
-    }
-}
-
