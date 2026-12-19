@@ -335,6 +335,11 @@ outbounds x 5 core starts, one Xray per outbound at every core start, no respawn
 - `silenceHint` (server list): at least 3 servers that answered before are silent now and they outnumber the answering ones: the
   list says that the server or the provider probably limited requests from this address, or the network is gone, instead of a
   bare empty list.
+- Server-name DNS answers (2026-12-20): the core asks the app's DNS transport for a server name whenever its own 60 s cache lapses, and every
+  question for a name of the group goes to a public DoH resolver through the Chromium stack. `DnsAnswerCache` (network-bootstrap) keeps a positive
+  answer for 5 minutes (A and AAAA apart, the asker's transaction id put back, emptied by `ServerNameRegistry.replace`); the runtime log says
+  «имена серверов: запросов к DoH N, из кэша M» every 100 lookups that reached DoH. Reason: during a 580-server check on the Pixel the Chromium
+  network thread used 42 s of CPU (the whole app 156 s); that the DoH requests were the cause is a hypothesis until the log line shows the numbers.
 - Parallel rounds (owner 2026-12-19 «сделай пинг серверов параллельным», «быстрее», 0.6.120): the core still walks a request
   one server at a time with a 10-20 s gap (patch 0002), so a round of 158 servers took 42 minutes. `LatencyProbeCoordinator`
   now sends ONE-server requests (no gap in the core) with up to 8 in flight (`ParallelProbePlan.IN_FLIGHT`; 0.6.120 ran 4, measured on the Pixel 2026-12-19: about

@@ -5,10 +5,13 @@ import android.net.DnsResolver
 import android.net.Network
 import android.os.Build
 import android.os.CancellationSignal
+import android.os.SystemClock
 import android.system.ErrnoException
 import android.system.OsConstants
+import io.github.zapretkvn.android.diagnostics.RuntimeLog
 import io.github.zapretkvn.android.diagnostics.VpnTestHooks
 import io.github.zapretkvn.networkbootstrap.AndroidBootstrapDnsResolver
+import io.github.zapretkvn.networkbootstrap.DnsAnswerCache
 import io.github.zapretkvn.networkbootstrap.DnsResponseClassifier
 import io.github.zapretkvn.networkbootstrap.DnsWire
 import io.github.zapretkvn.networkbootstrap.HedgedQuery
@@ -139,10 +142,14 @@ internal class AndroidLocalDnsTransport(
             // Серверы группы ядро разрешает этим транспортом. Их имена идут
             // сначала доверенным путём: системный резолвер на заблокированное
             // имя отвечает «домена нет». Обычные прямые домены сюда не попадают.
-            val answer = runCatching { trusted.exchangeRaw(underlying, message) }.getOrNull()
+            val now = SystemClock.elapsedRealtime()
+            val cached = DnsAnswerCache.shared.get(message, now)
+            val answer = cached ?: runCatching { trusted.exchangeRaw(underlying, message) }.getOrNull()
+            if (cached == null) noteServerNameLookup()
             if (answer != null) {
                 val rcode = DnsWire.rcode(answer) ?: DnsResponseClassifier.RCODE_SERVER_FAILURE
                 if (rcode == DnsResponseClassifier.RCODE_SUCCESS) {
+                    if (cached == null) DnsAnswerCache.shared.put(message, answer, now)
                     rememberServerAnswer(question, answer)
                     context.rawSuccess(answer)
                 } else {
@@ -176,6 +183,17 @@ internal class AndroidLocalDnsTransport(
             if (ServerNameRegistry.contains(question)) rememberServerAnswer(question, answer)
             context.rawSuccess(answer)
         }
+    }
+
+    /**
+     * How much of the server-name lookups the answer cache took, in the runtime log: one line every 100 lookups that reached DoH
+     * (a mass check of hundreds of servers shows whether the DoH requests, each a Chromium HTTPS request, were the CPU cost).
+     */
+    private fun noteServerNameLookup() {
+        val cache = DnsAnswerCache.shared
+        val total = cache.misses
+        if (total % 100L != 0L) return
+        RuntimeLog.app(4, "имена серверов: запросов к DoH $total, из кэша ${cache.hits}, в кэше ${cache.size()}")
     }
 
     /** A server name's answer teaches the slots which entries share a machine (docs/SERVICE_SLOTS.md). */

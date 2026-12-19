@@ -75,6 +75,19 @@ object DnsWire {
         return null
     }
 
+    /** Type of the first question (A = 1, AAAA = 28), or null. */
+    fun questionType(message: ByteArray): Int? {
+        if (message.size < 13 || u16(message, 4) < 1) return null
+        var offset = 12
+        while (offset < message.size) {
+            val length = message[offset].toInt() and 0xFF
+            if (length == 0) return if (offset + 3 <= message.size) u16(message, offset + 1) else null
+            if (length > 63) return null
+            offset += 1 + length
+        }
+        return null
+    }
+
     fun rcode(message: ByteArray): Int? = if (message.size >= 12) message[3].toInt() and 0x0F else null
 
     fun answerCount(message: ByteArray): Int = if (message.size >= 12) u16(message, 6) else 0
@@ -117,6 +130,7 @@ object ServerNameRegistry {
     private var slotHosts: Set<String> = emptySet()
 
     fun replace(hostnames: Collection<String>) {
+        DnsAnswerCache.shared.clear()
         names = hostnames.mapNotNull(::normalize).toSet()
         hostByTag = emptyMap()
         selected = null
@@ -128,6 +142,7 @@ object ServerNameRegistry {
      * [hostsByTag] — имя для выбора по тегу, [selectedHost] — выбранный сейчас.
      */
     fun replace(hostnames: Collection<String>, hostsByTag: Map<String, String>, selectedHost: String?) {
+        DnsAnswerCache.shared.clear()
         val byTag = hostsByTag.mapNotNull { (tag, host) -> normalize(host)?.let { tag to it } }.toMap()
         hostByTag = byTag
         names = (hostnames.mapNotNull(::normalize) + byTag.values).toSet()
