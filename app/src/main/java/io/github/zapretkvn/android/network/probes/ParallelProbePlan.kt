@@ -7,7 +7,7 @@ import kotlin.random.Random
  * How the mass check («Проверить все», a country, search results) walks the servers (owner 2026-12-19: «сделай пинг серверов
  * параллельным», «быстрее»). Until 0.6.119 the core walked one server at a time with a 10-20 s gap (patch 0002), so 158
  * servers took 42 minutes. Now the app starts [IN_FLIGHT] checks at once, each a one-server request to the core (a one-server
- * request has no gap in the core), the same number Windows uses for its checks inside a tunnel (PingService TunnelParallel).
+ * request has no gap in the core), the first release of the idea ran 4 (the number Windows uses for checks inside a tunnel), measured then raised to 8.
  *
  * What stays from the rule «checks must not expose the servers» (2026-10-01): the order is random, not the list's; starts are
  * staggered by a random [stagger], never a burst of handshakes in one instant; and two checks never go to the same host at
@@ -15,11 +15,15 @@ import kotlin.random.Random
  * skip and the stop after a silent streak ([MassCheckPolicy]) are unchanged. Pure rules, the coordinator only executes them.
  */
 internal object ParallelProbePlan {
-    /** Checks in flight at the same time. */
-    const val IN_FLIGHT = 4
+    /**
+     * Checks in flight at the same time. 0.6.120 ran 4 (about 1 server per second on the Pixel: 159 NaiveProxy servers in 2 min 20 s,
+     * 389 of 580 VLESS in 445 s, a check lasts 3.5-4.5 s); 8 roughly doubles that. Every check goes to a different host, so no entry
+     * ever sees more than one of them.
+     */
+    const val IN_FLIGHT = 8
 
-    const val STAGGER_MIN_MILLIS = 250L
-    const val STAGGER_MAX_MILLIS = 750L
+    const val STAGGER_MIN_MILLIS = 150L
+    const val STAGGER_MAX_MILLIS = 450L
 
     /** The servers in a random order. */
     fun order(items: List<RuntimeOutboundItem>, random: Random): List<RuntimeOutboundItem> = items.shuffled(random)

@@ -497,11 +497,11 @@ internal fun silenceHint(rows: List<ServerRowUi>): String? {
 private const val WENT_SILENT_MIN = 3
 
 /**
- * Since 0.6.120 the check runs several servers at once (ParallelProbePlan in the app: 4 in flight, staggered starts, random
+ * Since 0.6.120 the check runs several servers at once (ParallelProbePlan in the app: 8 in flight, staggered starts, random
  * order). Without an estimate a long check looks stuck.
  */
 internal fun remainingProbeTime(remaining: Int): String {
-    val minutes = (remaining * AVERAGE_PROBE_STEP_SECONDS + 59) / 60
+    val minutes = (remaining * AVERAGE_PROBE_STEP_MILLIS + 59_999) / 60_000
     return when {
         remaining <= 1 -> "несколько серверов сразу"
         minutes <= 1 -> "несколько серверов сразу, ещё меньше минуты"
@@ -509,8 +509,11 @@ internal fun remainingProbeTime(remaining: Int): String {
     }
 }
 
-/** Seconds per server with 4 in flight: answering servers take ~1 s, silent ones hold a slot until the core's timeout. */
-private const val AVERAGE_PROBE_STEP_SECONDS = 2
+/**
+ * Milliseconds per server with 8 in flight: a check lasts 3.5-4.5 s on the Pixel (silent servers hold a slot until the core's
+ * timeout), so about 0.5 s per server; 4 in flight measured 1.1 s per server (159 NaiveProxy servers in 2 min 20 s).
+ */
+private const val AVERAGE_PROBE_STEP_MILLIS = 600L
 
 private fun currentLine(row: ServerRowUi): String = buildString {
     append("Сейчас: ")

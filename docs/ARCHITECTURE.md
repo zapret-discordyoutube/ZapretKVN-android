@@ -337,9 +337,9 @@ outbounds x 5 core starts, one Xray per outbound at every core start, no respawn
   bare empty list.
 - Parallel rounds (owner 2026-12-19 «сделай пинг серверов параллельным», «быстрее», 0.6.120): the core still walks a request
   one server at a time with a 10-20 s gap (patch 0002), so a round of 158 servers took 42 minutes. `LatencyProbeCoordinator`
-  now sends ONE-server requests (no gap in the core) with up to 4 in flight (`ParallelProbePlan.IN_FLIGHT`, the number Windows
-  uses for checks inside a tunnel), each on its own command client. What remains of «checks must not expose the servers»: random
-  order, starts staggered by a random 0.25-0.75 s, never two checks to one host at a time (a subscription repeats an entry under
+  now sends ONE-server requests (no gap in the core) with up to 8 in flight (`ParallelProbePlan.IN_FLIGHT`; 0.6.120 ran 4, measured on the Pixel 2026-12-19: about
+  1 server per second, 159 NaiveProxy servers in 2 min 20 s, 389 of 580 VLESS in 445 s, a check lasts 3.5-4.5 s), each on its own command client. What remains of «checks must not expose the servers»: random
+  order, starts staggered by a random 0.15-0.45 s, never two checks to one host at a time (a subscription repeats an entry under
   many names, and an entry limits connections per source). The 10-minute skip and the silent-streak stop are unchanged; after a
   stop no new check starts and the ones in flight finish. The «Скорость» check (patch 0041, `SpeedCheck`) stays sequential.
 Один session-owned coordinator допускает только один отменяемый запуск: Relay идёт

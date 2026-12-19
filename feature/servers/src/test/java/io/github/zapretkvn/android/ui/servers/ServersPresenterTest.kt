@@ -286,9 +286,9 @@ class ServersPresenterTest {
             "Нажмите «Проверить все», чтобы увидеть, какой сервер быстрее",
             live(group(items)).probeLine,
         )
-        val running = LatencyProbeProgress(1, "net", relayCompleted = 12, relayTotal = 48, running = true)
+        val running = LatencyProbeProgress(1, "net", relayCompleted = 37, relayTotal = 148, running = true)
         val g = live(group(items, progress = running))
-        assertEquals("Проверено 12 из 48 · несколько серверов сразу, ещё около 2 мин", g.probeLine)
+        assertEquals("Проверено 37 из 148 · несколько серверов сразу, ещё около 2 мин", g.probeLine)
         assertEquals("несколько серверов сразу, ещё меньше минуты", remainingProbeTime(2))
         assertEquals("несколько серверов сразу", remainingProbeTime(1))
         assertTrue(g.measuring)
