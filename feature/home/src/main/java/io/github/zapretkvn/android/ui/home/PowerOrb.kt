@@ -53,7 +53,6 @@ import io.github.zapretkvn.core.designsystem.Spacing
 import io.github.zapretkvn.core.designsystem.ZapretColors
 import io.github.zapretkvn.core.designsystem.ZapretIcons
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.PI
 import kotlin.math.ceil
@@ -147,9 +146,12 @@ internal fun PowerOrb(
                 launch { while (true) hue.animateTo(hue.value + 360f, tween(BUSY_HUE_MS, easing = LinearEasing)) }
                 var next = 1
                 while (true) {
-                    shape.morphTo(OrbShape.busyCycle[next % OrbShape.busyCycle.size], tween(BUSY_MORPH_MS, easing = FastOutSlowInEasing))
+                    // The short hold on each shape is the tween's own start delay: one animation, no timer in the code.
+                    shape.morphTo(
+                        OrbShape.busyCycle[next % OrbShape.busyCycle.size],
+                        tween(BUSY_MORPH_MS, delayMillis = BUSY_HOLD_MS, easing = FastOutSlowInEasing),
+                    )
                     next++
-                    delay(BUSY_HOLD_MS)
                 }
             }
         } else {
@@ -425,4 +427,4 @@ private const val GLINT_OFF = -2f
 private const val BUSY_TURN_MS = 2_600
 private const val BUSY_HUE_MS = 1_900
 private const val BUSY_MORPH_MS = 650
-private const val BUSY_HOLD_MS = 180L
+private const val BUSY_HOLD_MS = 180
