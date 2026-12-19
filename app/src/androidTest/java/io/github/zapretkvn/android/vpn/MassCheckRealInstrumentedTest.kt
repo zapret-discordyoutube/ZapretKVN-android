@@ -106,7 +106,7 @@ class MassCheckRealInstrumentedTest {
             controller.selectorGroups.first { groups -> groups.any { it.tag == groupTag && it.items.size == tags.size } }
         }
 
-        // 1. the real mass check, one server at a time with the 10-20 s pause of the core
+        // 1. the real mass check: up to 4 servers at once, random order, staggered starts (0.6.120)
         val startedAt = System.currentTimeMillis()
         controller.measureGroup(groupTag)
         withTimeout(MASS_CHECK_TIMEOUT_MILLIS) {
@@ -167,10 +167,12 @@ class MassCheckRealInstrumentedTest {
     }
 
     /**
-     * A line that goes silent in the middle of a list: the first real servers answer, then eleven DEAD ones (real servers of the
-     * same subscription pointed at the closed port 9 of the device itself: the real core refuses, no invented outcome) follow.
-     * The round must stop after 8 silent servers in a row, say so, leave the three servers it never reached untouched, and a
-     * repeat press must go straight to those three. One row in `mass-check-silent.json`.
+     * A line that goes silent: three real servers answer, twenty DEAD ones (real servers of the same subscription pointed at
+     * the closed port 9 of the device itself: the real core refuses, no invented outcome) do not. Since 0.6.120 the round runs
+     * in a random order with up to 4 in flight, so where the silence falls is not fixed; the dead ones share one host and so
+     * run one at a time. When 8 answers in a row are silent the round stops, says so, never starts another server, and a repeat
+     * press goes straight to the servers it never reached; when the random order never gives 8 in a row the round simply ends.
+     * Either way every server is answered, silent or untouched, and nothing is lost. One row in `mass-check-silent.json`.
      */
     @Test
     fun aSilentStreakStopsTheRoundAndARepeatContinuesWithTheUntested() = runBlocking {
@@ -178,7 +180,7 @@ class MassCheckRealInstrumentedTest {
         val real = (ImportParser.parse(
             fetch(JSONObject(subscription()!!).getString("vless_subscription_url")), ProfileSource.Url,
         ) as ImportCandidate.Managed).servers.take(3)
-        val servers = real + (1..11).map { deadCopy(real.first(), it) }
+        val servers = real + (1..DEAD).map { deadCopy(real.first(), it) }
         container.appSelectionStore.replaceAllowlist(setOf(SHELL_PACKAGE))
         container.profileStore.initialize()
         container.vpnController.setDiagnosticsVisible(true)
@@ -202,6 +204,7 @@ class MassCheckRealInstrumentedTest {
         }
         controller.consumeMessage()
         controller.measureGroup(groupTag)
+        val roundStarted = System.currentTimeMillis()
         val stopMessage = withTimeout(MASS_CHECK_TIMEOUT_MILLIS) { controller.message.first { it != null } }
         withTimeout(60_000) {
             controller.selectorGroups.first { groups ->
@@ -215,24 +218,34 @@ class MassCheckRealInstrumentedTest {
         val silent = afterStop.count { it is LatencyProbeState.Failed }
         val untouched = afterStop.count { it == LatencyProbeState.NotTested }
 
+        val roundMillis = System.currentTimeMillis() - roundStarted
+        val stopped = stopMessage?.startsWith("Проверка остановлена") == true
+
         // the repeat goes straight to the servers the stopped round never reached
-        controller.consumeMessage()
-        controller.measureGroup(groupTag)
-        val resumed = withTimeout(60_000) {
-            controller.selectorGroups.first { groups -> groups.firstOrNull { it.tag == groupTag }?.probeProgress?.running == true }
-        }.first { it.tag == groupTag }.probeProgress!!
-        controller.stopMeasuring(groupTag)
+        var resumedTotal = -1
+        if (stopped && untouched > 0) {
+            controller.consumeMessage()
+            controller.measureGroup(groupTag)
+            resumedTotal = withTimeout(60_000) {
+                controller.selectorGroups.first { groups -> groups.firstOrNull { it.tag == groupTag }?.probeProgress?.running == true }
+            }.first { it.tag == groupTag }.probeProgress!!.relayTotal
+            controller.stopMeasuring(groupTag)
+        }
 
         File(context.getExternalFilesDir(null), "mass-check-silent.json").writeText(
-            JSONObject().put("servers", tags.size).put("stop_message", stopMessage)
+            JSONObject().put("servers", tags.size).put("stop_message", stopMessage).put("stopped", stopped)
                 .put("answered", answered).put("silent", silent).put("untouched", untouched)
-                .put("resumed_total", resumed.relayTotal).toString(2),
+                .put("round_ms", roundMillis).put("resumed_total", resumedTotal).toString(2),
         )
-        assertTrue("the round says it stopped: $stopMessage", stopMessage?.startsWith("Проверка остановлена") == true)
-        assertEquals("real servers answered before the silence", 3, answered)
-        assertEquals("exactly the silent streak was probed", 8, silent)
-        assertEquals("the rest was never touched", 3, untouched)
-        assertEquals("the repeat continues with the untested only", 3, resumed.relayTotal)
+        assertEquals("every server is answered, silent or untouched", tags.size, answered + silent + untouched)
+        if (stopped) {
+            assertTrue("a stop needs 8 silent in a row: $silent", silent >= 8)
+            assertTrue("a stop leaves servers untouched", untouched > 0)
+            assertEquals("the repeat continues with the untested only", untouched, resumedTotal)
+        } else {
+            assertEquals("a round that never stopped reached every server: $stopMessage", 0, untouched)
+            assertEquals("every real server answered", 3, answered)
+        }
     }
 
     private fun deadCopy(server: ManagedServer, number: Int): ManagedServer {
@@ -277,6 +290,7 @@ class MassCheckRealInstrumentedTest {
         const val SUBSCRIPTION = "/data/local/tmp/kvn-test-subscription"
         const val SHELL_PACKAGE = "com.android.shell"
         const val SERVERS = 8
+        const val DEAD = 20
         const val MASS_CHECK_TIMEOUT_MILLIS = 9 * 60_000L
     }
 }

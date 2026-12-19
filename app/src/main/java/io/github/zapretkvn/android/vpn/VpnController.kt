@@ -194,7 +194,7 @@ class VpnController(
 
     /**
      * Проверка задержки группы. [only] — только эти серверы (одна страна, результаты поиска
-     * или фильтра); пусто — вся группа. Ядро всё равно идёт по одному с паузой 10–20 с.
+     * или фильтра); пусто — вся группа. Серверы идут по 4 сразу (ParallelProbePlan).
      */
     fun measureGroup(groupTag: String, only: List<String> = emptyList()) {
         val connected = mutableState.value as? VpnConnectionState.Connected ?: return

@@ -497,19 +497,20 @@ internal fun silenceHint(rows: List<ServerRowUi>): String? {
 private const val WENT_SILENT_MIN = 3
 
 /**
- * Ядро проверяет серверы по одному с паузой 10–20 с (патч 0002): проверка всех
- * сразу выдавала бы серверы провайдеру. Без оценки долгая проверка выглядит зависшей.
+ * Since 0.6.120 the check runs several servers at once (ParallelProbePlan in the app: 4 in flight, staggered starts, random
+ * order). Without an estimate a long check looks stuck.
  */
 internal fun remainingProbeTime(remaining: Int): String {
     val minutes = (remaining * AVERAGE_PROBE_STEP_SECONDS + 59) / 60
     return when {
-        remaining <= 1 -> "по одному, с паузами"
-        minutes <= 1 -> "по одному, с паузами, ещё около минуты"
-        else -> "по одному, с паузами, ещё около $minutes мин"
+        remaining <= 1 -> "несколько серверов сразу"
+        minutes <= 1 -> "несколько серверов сразу, ещё меньше минуты"
+        else -> "несколько серверов сразу, ещё около $minutes мин"
     }
 }
 
-private const val AVERAGE_PROBE_STEP_SECONDS = 16
+/** Seconds per server with 4 in flight: answering servers take ~1 s, silent ones hold a slot until the core's timeout. */
+private const val AVERAGE_PROBE_STEP_SECONDS = 2
 
 private fun currentLine(row: ServerRowUi): String = buildString {
     append("Сейчас: ")

@@ -18,6 +18,7 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.coroutines.resume
+import kotlin.random.Random
 import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -28,7 +29,9 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.suspendCancellableCoroutine
 
 internal class LatencyProbeCoordinator(
@@ -193,7 +196,6 @@ internal class LatencyProbeCoordinator(
             )
             throw cancelled
         } finally {
-            runCatching { probe.relayClient?.disconnect() }
             laneLease?.release()
             synchronized(lock) {
                 if (active === probe) active = null
@@ -211,8 +213,6 @@ internal class LatencyProbeCoordinator(
         var success = 0
         var failed = 0
         var unsupported = probed.size - testable.size
-        val client = Libbox.newStandaloneCommandClient()
-        probe.relayClient = client
         val results = Channel<Map<String, LatencyProbeState>>(Channel.UNLIMITED)
         val watch = SilentStreakWatch()
 
@@ -237,32 +237,65 @@ internal class LatencyProbeCoordinator(
                     onResults(batch)
                 }
             }
-            try {
-                // Подмножество уходит в ядро списком: остальные серверы группы не трогаются вовсе.
-                val only = probe.only?.let { testable.joinToString("\n", transform = RuntimeOutboundItem::tag) }
-                callRelay(client, probe.group.tag, only) { result ->
-                    if (result.outboundTag !in testableTags || !seen.add(result.outboundTag)) {
-                        return@callRelay
+            // Several one-server requests at once ([ParallelProbePlan]): random order, staggered starts, never two checks to
+            // one host at a time. Each request has its own client, so stopping cancels them all with this scope.
+            val random = Random.Default
+            val queue = ParallelProbePlan.order(testable, random).toMutableList()
+            val busyHosts = mutableSetOf<String>()
+            val slots = Semaphore(ParallelProbePlan.IN_FLIGHT)
+            val freed = Channel<Unit>(Channel.CONFLATED)
+            val silenced = AtomicBoolean(false)
+            val checks = launch {
+                var first = true
+                while (queue.isNotEmpty() && !silenced.get()) {
+                    slots.acquire()
+                    val index = synchronized(busyHosts) { ParallelProbePlan.nextStartable(queue, busyHosts) }
+                    if (index < 0) {
+                        // Every waiting server shares a host with a running check: wait until one ends.
+                        slots.release()
+                        freed.receive()
+                        continue
                     }
-                    val state = result.toState(
-                        probe.networkIdentity,
-                        previousByTag[result.outboundTag],
-                    )
-                    results.trySend(mapOf(result.outboundTag to state))
-                    // Серия молчащих серверов: остальные не трогаем (они остаются как были, повтор продолжит с них).
-                    val stop = watch.onResult(
-                        answeredNow = state is LatencyProbeState.Success,
-                        remaining = testable.size - seen.size,
-                    )
-                    if (stop) scope.launch { runCatching { client.disconnect() } }
+                    if (!first) delay(ParallelProbePlan.stagger(random))
+                    first = false
+                    if (silenced.get()) {
+                        slots.release()
+                        break
+                    }
+                    val item = queue.removeAt(index)
+                    val host = ParallelProbePlan.hostOf(item.endpoint)
+                    synchronized(busyHosts) { host?.let(busyHosts::add) }
+                    launch {
+                        val client = Libbox.newStandaloneCommandClient()
+                        try {
+                            callRelay(client, probe.group.tag, item.tag) { result ->
+                                if (result.outboundTag != item.tag || !seen.add(result.outboundTag)) return@callRelay
+                                val state = result.toState(probe.networkIdentity, previousByTag[result.outboundTag])
+                                results.trySend(mapOf(result.outboundTag to state))
+                                // Серия молчащих серверов: новые проверки не начинаются (остальные остаются как были,
+                                // повтор продолжит с них); уже идущие доходят до конца.
+                                val stop = watch.onResult(
+                                    answeredNow = state is LatencyProbeState.Success,
+                                    remaining = testable.size - seen.size,
+                                )
+                                if (stop) silenced.set(true)
+                            }
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (error: Throwable) {
+                            // The core did not finish this server: it stays «not checked» below.
+                        } finally {
+                            runCatching { client.disconnect() }
+                            synchronized(busyHosts) { host?.let(busyHosts::remove) }
+                            slots.release()
+                            freed.trySend(Unit)
+                        }
+                    }
                 }
-                currentCoroutineContext().ensureActive()
-            } catch (error: Throwable) {
-                currentCoroutineContext().ensureActive()
-            } finally {
-                runCatching { client.disconnect() }
-                probe.relayClient = null
             }
+            checks.join()
+            // Children of [checks] are joined with it; the scope is still active unless the probe was cancelled.
+            currentCoroutineContext().ensureActive()
             // Ядро не вернуло результат (оборвался поток, отмена): сервер не проверен,
             // а не «не отвечает» — пачка ложных «мёртвых» после одного сбоя потока.
             // The state from before the round (the probe holds the group as it was): an old failure stays a failure with its
@@ -321,7 +354,6 @@ internal class LatencyProbeCoordinator(
 
     private fun cancel(probe: ActiveProbe, stale: Boolean) {
         probe.staleOnCancel = stale
-        runCatching { probe.relayClient?.disconnect() }
         probe.job?.cancel(CancellationException("Latency probe cancelled"))
         synchronized(lock) {
             if (active === probe) active = null
@@ -361,7 +393,6 @@ internal class LatencyProbeCoordinator(
         val only: Set<String>?,
         val skippedRecent: Int = 0,
     ) {
-        @Volatile var relayClient: CommandClient? = null
         @Volatile var job: Job? = null
         @Volatile var staleOnCancel: Boolean = false
     }

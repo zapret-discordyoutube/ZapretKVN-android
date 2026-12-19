@@ -367,7 +367,7 @@ fun SectionRow(
                 )
             }
             if (onMeasure != null) {
-                // Проверка одной страны: ядро идёт только по её серверам, по одному с паузой.
+                // Проверка одной страны: только её серверы, по 4 сразу.
                 IconButton(
                     onClick = onMeasure,
                     enabled = !item.measuring,
