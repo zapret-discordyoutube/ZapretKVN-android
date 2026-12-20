@@ -15,6 +15,10 @@ class DnsAnswerCacheTest {
     private val queryAaaa = res("aaaa-query.bin")
     private val answerAaaa = res("aaaa-answer.bin")
 
+    // A real answer of dns.google (2026-12-21) for the AAAA record of ipv4.icanhazip.com: the name exists, there is no AAAA, the SOA is in the authority section.
+    private val queryNodata = res("aaaa-nodata-query.bin")
+    private val answerNodata = res("aaaa-nodata-answer.bin")
+
     @Test
     fun theQuestionTypeIsReadFromTheRealQueries() {
         assertEquals(DnsWire.TYPE_A, DnsWire.questionType(queryA))
@@ -55,6 +59,24 @@ class DnsAnswerCacheTest {
         val empty = answerA.copyOf().also { it[6] = 0; it[7] = 0 }
         cache.put(queryA, empty, 0)
         assertEquals(0, cache.size())
+    }
+
+    @Test
+    fun aRealNoSuchRecordAnswerIsKeptButAnEmptyOneWithoutSoaIsNot() {
+        assertEquals(0, DnsWire.rcode(answerNodata))
+        assertEquals(0, DnsWire.answerCount(answerNodata))
+        assertEquals(1, DnsWire.authorityCount(answerNodata))
+        val cache = DnsAnswerCache(ttlMillis = 1_000)
+        cache.put(queryNodata, answerNodata, 0)
+        val asker = queryNodata.copyOf().also { it[0] = 0x55; it[1] = 0x66 }
+        val reply = cache.get(asker, 500)!!
+        assertEquals(0x55, reply[0].toInt())
+        assertArrayEquals(answerNodata.copyOfRange(2, answerNodata.size), reply.copyOfRange(2, reply.size))
+        assertNull(cache.get(queryNodata, 1_000))
+        val noSoa = answerNodata.copyOf().also { it[8] = 0; it[9] = 0 }
+        val other = DnsAnswerCache()
+        other.put(queryNodata, noSoa, 0)
+        assertEquals(0, other.size())
     }
 
     @Test

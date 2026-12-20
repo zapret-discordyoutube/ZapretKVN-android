@@ -1,12 +1,15 @@
 package io.github.zapretkvn.networkbootstrap
 
 /**
- * Positive DoH answers for the names of the group's servers, kept for a few minutes (2026-12-20).
+ * DoH answers for the names of the group's servers, kept for a few minutes (2026-12-20; «name exists, no such record» added 2026-12-21).
  *
  * The core asks the app's DNS transport for a server name every time its own cache (60 s, the answer's TTL) lapses, and a mass check
  * of hundreds of servers (several names per machine, each check a new dial) asks again and again; every question is a Chromium
- * HTTPS request to a public DoH resolver. A name of a VPN server moves rarely, so the answer is reused for [ttlMillis]. Only a
- * positive answer is kept: «no such name» or a failure is asked again at once. The cached message gets the asker's transaction id.
+ * HTTPS request to a public DoH resolver. A name of a VPN server moves rarely, so the answer is reused for [ttlMillis]. A positive
+ * answer is kept, and so is a genuine «the name has no such record» (rcode 0, no answers, the zone's SOA in the authority section):
+ * most servers have no AAAA record, and the phone's 584-server check of 2026-12-20 asked those again every time (about 2100 DoH
+ * requests for 584 names, 29 s of Chromium network-thread CPU). «No such name» and a failure are asked again at once. The cached
+ * message gets the asker's transaction id.
  *
  * Counters tell the field (and the runtime log) how much of the traffic the cache took: [hits] and [misses].
  */
@@ -37,9 +40,10 @@ class DnsAnswerCache(
         return found.answer.copyOf().also { it[0] = question[0]; it[1] = question[1] }
     }
 
-    /** Remembers a positive answer (rcode 0 with at least one record) to this question. */
+    /** Remembers a positive answer (rcode 0 with at least one record) or a genuine NODATA (rcode 0, no records, SOA present) to this question. */
     fun put(question: ByteArray, answer: ByteArray, nowMillis: Long) {
-        if (DnsWire.rcode(answer) != 0 || DnsWire.answerCount(answer) < 1) return
+        if (DnsWire.rcode(answer) != 0) return
+        if (DnsWire.answerCount(answer) < 1 && DnsWire.authorityCount(answer) < 1) return
         val key = keyOf(question) ?: return
         synchronized(entries) { entries[key] = Entry(answer.copyOf(), nowMillis + ttlMillis) }
     }

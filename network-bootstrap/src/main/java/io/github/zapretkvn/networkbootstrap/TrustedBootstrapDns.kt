@@ -92,6 +92,9 @@ object DnsWire {
 
     fun answerCount(message: ByteArray): Int = if (message.size >= 12) u16(message, 6) else 0
 
+    /** Records of the authority section: a real «name exists, no such record» answer carries the zone's SOA there. */
+    fun authorityCount(message: ByteArray): Int = if (message.size >= 12) u16(message, 8) else 0
+
     private fun u16(data: ByteArray, at: Int): Int =
         ((data[at].toInt() and 0xFF) shl 8) or (data[at + 1].toInt() and 0xFF)
 
