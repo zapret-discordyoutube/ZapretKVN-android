@@ -218,7 +218,7 @@ internal class LatencyProbeCoordinator(
 
         coroutineScope {
             val publisher = launch {
-                results.collectBatched(PUBLISH_WINDOW_MILLIS) { batch ->
+                results.collectBatched(ParallelProbePlan.publishWindowMillis(testable.size)) { batch ->
                     for (state in batch.values) {
                         when (state) {
                             is LatencyProbeState.Success -> success++
@@ -409,9 +409,7 @@ internal class LatencyProbeCoordinator(
 
     private class ProbeNetworkChangedException : Exception()
 
-    private companion object {
-        const val PUBLISH_WINDOW_MILLIS = 200L
-    }
+    private companion object
 }
 
 private fun RuntimeOutboundItem.isNestedGroup(): Boolean =

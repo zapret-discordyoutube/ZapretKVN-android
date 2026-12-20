@@ -21,7 +21,41 @@ object SecretRedactor {
         return redactInline(jsonRedacted ?: text)
     }
 
+    /**
+     * Runs on the runtime-log writer thread for every line (2026-12-20: 10 s CPU in a 584-server check, eight regex passes per line).
+     * Each pass is skipped when the line cannot contain what it looks for: a literal the pattern requires is missing. The result is the same
+     * as [redactInlineUngated] (asserted line by line on a real phone log); the keyword gate is deliberately loose ("pin" also matches "ping").
+     */
     fun redactInline(text: String): String {
+        val lower = text.lowercase()
+        if (SECRET_WORDS.none { lower.contains(it) } && !text.contains("://") && !text.contains("-----BEGIN") &&
+            (text.length < UUID_LENGTH || !text.contains('-'))
+        ) return text
+        var result = text
+        if (result.contains("://")) result = URI.replace(result, MASK)
+        if (result.contains("-----BEGIN")) result = PEM_BLOCK.replace(result, MASK)
+        val keyword = SECRET_WORDS.any { lower.contains(it) }
+        if (keyword) {
+            result = HEADER_SECRET.replace(result) { match -> "${match.groupValues[1]}${match.groupValues[2]}$MASK" }
+        }
+        if (lower.contains("bearer")) result = BEARER_SECRET.replace(result, "Bearer $MASK")
+        if (keyword) {
+            result = KEY_VALUE_SECRET.replace(result) { match -> "${match.groupValues[1]}$MASK" }
+            result = INI_ASSIGNMENT.replace(result) { match ->
+                if (normalizeKey(match.groupValues[1].substringBefore('=').trim()) in SECRET_KEYS) {
+                    "${match.groupValues[1]}$MASK"
+                } else match.value
+            }
+        }
+        if (result.length >= UUID_LENGTH && result.contains('-')) result = UUID.replace(result, MASK)
+        if (keyword && result.contains('"')) {
+            result = JSON_SECRET.replace(result) { match -> "${match.groupValues[1]}$MASK${match.groupValues[3]}" }
+        }
+        return result
+    }
+
+    /** The plain chain of every pass: the reference [redactInline] must equal. */
+    internal fun redactInlineUngated(text: String): String {
         var result = text
         // A diagnostic must not retain a partially redacted URI.  Keeping the
         // scheme/host/fragment made Hysteria2 links identifiable and allowed a
@@ -59,6 +93,11 @@ object SecretRedactor {
     private fun normalizeKey(value: String): String = value
         .lowercase()
         .filter(Char::isLetterOrDigit)
+
+    private const val UUID_LENGTH = 36
+
+    /** Lower-case fragments every secret-bearing key name contains (see [SECRET_KEYS] and the key alternations of the patterns). */
+    private val SECRET_WORDS = listOf("token", "password", "passwd", "secret", "auth", "uuid", "obfs", "pin", "cert", "ech", "key", "short")
 
     private val SECRET_KEYS = setOf(
         "uuid",

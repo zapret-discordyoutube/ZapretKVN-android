@@ -38,6 +38,14 @@ internal object ParallelProbePlan {
     fun nextStartable(queue: List<RuntimeOutboundItem>, busyHosts: Set<String>): Int =
         queue.indexOfFirst { item -> hostOf(item.endpoint)?.let { it !in busyHosts } ?: true }
 
+    /**
+     * How long results are gathered before one publish to the screen. Every publish copies the whole group (584 rows in the field), rebuilds the
+     * list model and recomposes it; the 584-server check of 2026-12-20 showed the main thread at 50 s of CPU, the largest share, for results that
+     * arrive about 1.4 a second. A small group keeps the quick 200 ms; a large one publishes every 4 ms per server of the run, up to 2 s
+     * (584 servers: every 2 s, three times fewer rebuilds, the «Проверено N из M» line still moves).
+     */
+    fun publishWindowMillis(total: Int): Long = (total * 4L).coerceIn(200L, 2_000L)
+
     /** The host of `host:port`, `[v6]:port` or a bare host, lower case; null when there is none. */
     fun hostOf(endpoint: String?): String? {
         val value = endpoint?.trim().orEmpty()

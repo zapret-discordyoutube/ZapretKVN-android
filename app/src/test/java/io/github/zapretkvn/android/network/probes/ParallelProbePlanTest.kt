@@ -51,4 +51,13 @@ class ParallelProbePlanTest {
             assertTrue(pause in ParallelProbePlan.STAGGER_MIN_MILLIS..ParallelProbePlan.STAGGER_MAX_MILLIS)
         }
     }
+
+    @Test
+    fun the_publish_window_grows_with_the_run_up_to_two_seconds() {
+        // 584 servers (the owner's VLESS profile) and 160 (the NaiveProxy one) are the real group sizes of the 2026-12-20 measurements.
+        assertEquals(200L, ParallelProbePlan.publishWindowMillis(10))
+        assertEquals(640L, ParallelProbePlan.publishWindowMillis(160))
+        assertEquals(2_000L, ParallelProbePlan.publishWindowMillis(584))
+        assertEquals(2_000L, ParallelProbePlan.publishWindowMillis(5_000))
+    }
 }
