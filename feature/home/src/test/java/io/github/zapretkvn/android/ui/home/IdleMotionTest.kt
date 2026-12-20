@@ -25,9 +25,20 @@ class IdleMotionTest {
     }
 
     @Test
+    fun the_phase_goes_round_once_per_period_and_continues_from_where_it_stopped() {
+        assertEquals(0f, IdleMotion.phaseAt(0f, 0), 0.001f)
+        assertEquals(180f, IdleMotion.phaseAt(0f, IdleMotion.PERIOD_MS / 2L), 0.001f)
+        assertEquals(0f, IdleMotion.phaseAt(0f, IdleMotion.PERIOD_MS.toLong()), 0.001f)
+        assertEquals(90f, IdleMotion.phaseAt(270f, IdleMotion.PERIOD_MS / 2L), 0.001f)
+        // A step of the loop moves the lean by well under a degree, so 20 steps a second look continuous.
+        val step = IdleMotion.phaseAt(0f, IdleMotion.FRAME_MILLIS) - IdleMotion.phaseAt(0f, 0)
+        assertTrue(step * (IdleMotion.TILT_DEGREES / 360f) * 6.3f < 1f)
+    }
+
+    @Test
     fun the_motion_is_slow_and_small() {
-        assertTrue(IdleMotion.SWAY_DEGREES in 2f..8f)
-        assertTrue(IdleMotion.SWAY_HALF_PERIOD_MS >= 2_000)
-        assertTrue(IdleMotion.DRIFT_TURN_MS >= 20_000)
+        assertTrue(IdleMotion.TILT_DEGREES in 3f..10f)
+        assertTrue(IdleMotion.ROCK_DEGREES in 1f..5f)
+        assertTrue(IdleMotion.PERIOD_MS >= 6_000)
     }
 }

@@ -30,9 +30,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -75,8 +77,8 @@ import kotlin.math.sin
  * runs across it and it settles. Error: a rhombus that shakes once.
  *
  * Cost: every animated value is read in the draw phase only (no recomposition), the outline is one 120-point path, and the window's
- * frame clock stops with the app in the background. Since 0.6.128 (owner 2026-12-21) the button at rest also sways and turns its
- * colours slowly, forever ([IdleMotion]): only while the window is resumed, never with system animations off or in battery saver. With
+ * frame clock stops with the app in the background. Since 0.6.128 (owner 2026-12-21) the button at rest also leans towards a point that circles round it and rocks a little,
+ * forever, as a transform of its layer ([IdleMotion]): only while the window is resumed, never with system animations off or in battery saver. With
  * system animations off the button only changes shape, never loops.
  */
 @Composable
@@ -146,9 +148,10 @@ internal fun PowerOrb(
     val glint = remember { Animatable(GLINT_OFF) }
     val pulse = remember { Animatable(1f) }
     val shake = remember { Animatable(0f) }
-    // The calm loop at rest: a lean (degrees) and a slow turn of the colours (degrees), both on top of the state motion above.
-    val sway = remember { Animatable(0f) }
-    val drift = remember { Animatable(0f) }
+    // The calm loop at rest: a phase (degrees) that moves in steps of [IdleMotion.FRAME_MILLIS] and an amplitude (0..1) that fades the lean in and out;
+    // the layer turns them into a slow circling tilt, the drawing is never redone.
+    var idlePhase by remember { mutableFloatStateOf(0f) }
+    val calm = remember { Animatable(0f) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     var foreground by remember { mutableStateOf(lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) }
     DisposableEffect(lifecycle) {
@@ -163,22 +166,24 @@ internal fun PowerOrb(
     LaunchedEffect(idleLoops) {
         if (idleLoops) {
             coroutineScope {
-                launch {
-                    while (true) {
-                        drift.animateTo(drift.value + 360f, tween(IdleMotion.DRIFT_TURN_MS, easing = LinearEasing))
-                        drift.snapTo(drift.value % 360f)
-                    }
-                }
-                launch {
-                    sway.animateTo(IdleMotion.SWAY_DEGREES, tween(IdleMotion.SWAY_HALF_PERIOD_MS / 2, easing = FastOutSlowInEasing))
-                    while (true) {
-                        sway.animateTo(-IdleMotion.SWAY_DEGREES, tween(IdleMotion.SWAY_HALF_PERIOD_MS, easing = FastOutSlowInEasing))
-                        sway.animateTo(IdleMotion.SWAY_DEGREES, tween(IdleMotion.SWAY_HALF_PERIOD_MS, easing = FastOutSlowInEasing))
+                launch { calm.animateTo(1f, tween(IdleMotion.FADE_IN_MS)) }
+                // Frames come every vsync (90 or 120 times a second on a modern phone); the state is written only every FRAME_MILLIS, so the
+                // layer is updated and the render thread works at that slower rate. The phase continues from where it stopped.
+                var last = Long.MIN_VALUE
+                var origin = Long.MIN_VALUE
+                val from = idlePhase
+                while (true) {
+                    withFrameNanos { now ->
+                        if (origin == Long.MIN_VALUE) origin = now
+                        if (last == Long.MIN_VALUE || now - last >= IdleMotion.FRAME_MILLIS * 1_000_000L) {
+                            last = now
+                            idlePhase = IdleMotion.phaseAt(from, (now - origin) / 1_000_000L)
+                        }
                     }
                 }
             }
         } else {
-            sway.animateTo(0f, tween(400))
+            calm.animateTo(0f, tween(IdleMotion.FADE_OUT_MS))
         }
     }
 
@@ -267,6 +272,16 @@ internal fun PowerOrb(
                         scaleX = s
                         scaleY = s
                         translationX = shake.value * density
+                        // The calm loop: the button leans towards a point that circles round it (3D tilt) and rocks a little. GPU only: the
+                        // layer's transform changes, its picture is not redrawn.
+                        val amount = calm.value
+                        if (amount > 0f) {
+                            val phase = idlePhase * (PI / 180.0)
+                            cameraDistance = 14f * density
+                            rotationX = (amount * IdleMotion.TILT_DEGREES * sin(phase)).toFloat()
+                            rotationY = (amount * IdleMotion.TILT_DEGREES * cos(phase)).toFloat()
+                            rotationZ = (amount * IdleMotion.ROCK_DEGREES * sin(2 * phase)).toFloat()
+                        }
                     }
                     .drawWithCache {
                         val path = OrbPath()
@@ -297,10 +312,10 @@ internal fun PowerOrb(
                         val focusWidth = 5.dp.toPx()
                         val radius = size.minDimension / 2
                         onDrawBehind {
-                            val h = hue.value + drift.value
+                            val h = hue.value
                             // The path is turned back by the hue so that the whole scope can turn by it: the sweep colours flow while the
                             // shape keeps its own angle.
-                            path.build(shape.current(), center, radius, spin.value + sway.value - h)
+                            path.build(shape.current(), center, radius, spin.value - h)
                             rotate(h, center) {
                                 drawPath(path.path, Brush.linearGradient(listOf(fillStart, fillEnd)))
                                 if (irisFill > 0f) {
