@@ -507,7 +507,7 @@ internal class SessionStarter(
             container.clientReporter.serverIds::lookup,
             container.rowCaps::hasIpv6,
         )
-        val dnsIpv4Only = AppsFamilyPolicy.ipv4For(uiSettings.appsFamily, rowHasIpv6)
+        val dnsIpv4Only = AppsFamilyPolicy.ipv4For(uiSettings.appsFamily, rowHasIpv6, uplinkIpv6)
         RuntimeLog.app(
             4,
             "настройки сессии: dns=${dnsMode.name} appsFamily=${uiSettings.appsFamily} rowIpv6=$rowHasIpv6 ipv4Only=$dnsIpv4Only " +

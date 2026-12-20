@@ -20,12 +20,16 @@ import org.junit.Test
 class AppsFamilyPolicyTest {
     @Test
     fun `auto follows the row and an explicit choice always wins`() {
-        assertFalse(AppsFamilyPolicy.ipv4For("auto", rowHasIpv6 = true))
-        assertTrue(AppsFamilyPolicy.ipv4For("auto", rowHasIpv6 = false))
-        assertTrue(AppsFamilyPolicy.ipv4For("v4", rowHasIpv6 = true))
-        assertTrue(AppsFamilyPolicy.ipv4For("v4", rowHasIpv6 = false))
-        assertFalse(AppsFamilyPolicy.ipv4For("dual", rowHasIpv6 = true))
-        assertFalse(AppsFamilyPolicy.ipv4For("dual", rowHasIpv6 = false))
+        assertFalse(AppsFamilyPolicy.ipv4For("auto", rowHasIpv6 = true, uplinkIpv6 = true))
+        assertTrue(AppsFamilyPolicy.ipv4For("auto", rowHasIpv6 = false, uplinkIpv6 = true))
+        assertTrue(AppsFamilyPolicy.ipv4For("v4", rowHasIpv6 = true, uplinkIpv6 = true))
+        assertTrue(AppsFamilyPolicy.ipv4For("v4", rowHasIpv6 = false, uplinkIpv6 = true))
+        assertFalse(AppsFamilyPolicy.ipv4For("dual", rowHasIpv6 = true, uplinkIpv6 = true))
+        assertFalse(AppsFamilyPolicy.ipv4For("dual", rowHasIpv6 = false, uplinkIpv6 = true))
+        // a row with IPv6 on a network without it: IPv4 only in "auto" (direct IPv6 would die after the TUN accepted it); an explicit "dual" still wins
+        assertTrue(AppsFamilyPolicy.ipv4For("auto", rowHasIpv6 = true, uplinkIpv6 = false))
+        assertTrue(AppsFamilyPolicy.ipv4For("auto", rowHasIpv6 = false, uplinkIpv6 = false))
+        assertFalse(AppsFamilyPolicy.ipv4For("dual", rowHasIpv6 = true, uplinkIpv6 = false))
     }
 
     private val line = RealSubscription.naiveKeyLines?.firstOrNull()

@@ -546,7 +546,8 @@ internal class ServerSwitchCoordinator(
      */
     private fun ensureIpv4Policy(session: CoreSession, toTag: String) {
         val rowHasIpv6 = AppsFamilyPolicy.rowHasIpv6(session.profileConfig.root, toTag, container.clientReporter.serverIds::lookup, container.rowCaps::hasIpv6)
-        val needed = AppsFamilyPolicy.ipv4For(session.appsFamily, rowHasIpv6)
+        // A start on a network without IPv6 already applied IPv4 only (dnsIpv4Applied, returned below), so only the row decides here.
+        val needed = AppsFamilyPolicy.ipv4For(session.appsFamily, rowHasIpv6, uplinkIpv6 = true)
         if (!needed || session.dnsIpv4Applied) return
         timeline("Сервер ${server(toTag)} без IPv6: приложениям отдаются только адреса IPv4, перезапуск VPN.")
         ops.restart(
