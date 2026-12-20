@@ -41,3 +41,4 @@ af28b4ccc1fa2b0b08352dff8f54035efe4a88c4615f4f5e6f37bbdcfb5c5898  core-patches/0
 4a7cebfb531ed44801e7a9d0847421a8dbd48aa06e0a5466b38032ba3de03770  core-patches/0041-relay-speed-probe.patch
 360e716ca35b617d760df411b8aada171b760fbae202f2ebe81ecaf197fb05b2  core-patches/0042-naive-forwarder-dial-gate.patch
 b956a8d3f40d17a6078c3b559e4864bc1479c307ca67c2a2038388d2d2de3c0e  core-patches/0043-selector-switch-stops-dials-in-flight.patch
+81f83728b3bdc271fa694744cb824cecd6a4f21fe6f07bba0f5aa079f75d9102  core-patches/0044-dial-race-fresh-socket.patch
