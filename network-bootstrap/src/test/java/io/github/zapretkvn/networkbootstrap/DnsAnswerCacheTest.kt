@@ -80,6 +80,22 @@ class DnsAnswerCacheTest {
     }
 
     @Test
+    fun aNoSuchRecordAnswerEndsTheRoundForAaaaButNotForA() {
+        // The real dns.google answer for the AAAA of ipv4.icanhazip.com: the name exists, no AAAA, the SOA is in the authority section.
+        assertEquals(true, RawAnswerPolicy.isNoData(answerNodata))
+        assertEquals(true, RawAnswerPolicy.isFinal(queryNodata, answerNodata))
+        // The same empty answer to an A question is suspect: the next resolver is still asked.
+        assertEquals(false, RawAnswerPolicy.isFinal(queryA, answerNodata))
+        // Real positive answers end the round whatever the type; a positive answer is not «no data».
+        assertEquals(true, RawAnswerPolicy.isFinal(queryA, answerA))
+        assertEquals(true, RawAnswerPolicy.isFinal(queryAaaa, answerAaaa))
+        assertEquals(false, RawAnswerPolicy.isNoData(answerA))
+        // An empty answer without the SOA is not a genuine one.
+        val noSoa = answerNodata.copyOf().also { it[8] = 0; it[9] = 0 }
+        assertEquals(false, RawAnswerPolicy.isFinal(queryNodata, noSoa))
+    }
+
+    @Test
     fun theOldestEntryLeavesWhenTheCacheIsFull() {
         val cache = DnsAnswerCache(maxEntries = 1)
         cache.put(queryA, answerA, 0)

@@ -1,5 +1,6 @@
 package io.github.zapretkvn.android.ui.home
 
+import android.os.PowerManager
 import android.provider.Settings
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
@@ -26,9 +27,12 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -48,6 +52,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import io.github.zapretkvn.core.designsystem.Motion
 import io.github.zapretkvn.core.designsystem.Spacing
 import io.github.zapretkvn.core.designsystem.ZapretColors
@@ -67,9 +74,10 @@ import kotlin.math.sin
  * triangle and turns, its rim shimmers. Connected: it opens into an eight-petal flower filled with the iridescent colours, one glint
  * runs across it and it settles. Error: a rhombus that shakes once.
  *
- * Cost: frames are drawn only while something moves — a state change (under a second) or a connection in progress. A button at rest
- * draws nothing: every animated value is read in the draw phase only (no recomposition), the outline is one 120-point path, and the
- * window's frame clock stops with the app in the background. With system animations off the button only changes shape, never loops.
+ * Cost: every animated value is read in the draw phase only (no recomposition), the outline is one 120-point path, and the window's
+ * frame clock stops with the app in the background. Since 0.6.128 (owner 2026-12-21) the button at rest also sways and turns its
+ * colours slowly, forever ([IdleMotion]): only while the window is resumed, never with system animations off or in battery saver. With
+ * system animations off the button only changes shape, never loops.
  */
 @Composable
 internal fun PowerOrb(
@@ -138,6 +146,41 @@ internal fun PowerOrb(
     val glint = remember { Animatable(GLINT_OFF) }
     val pulse = remember { Animatable(1f) }
     val shake = remember { Animatable(0f) }
+    // The calm loop at rest: a lean (degrees) and a slow turn of the colours (degrees), both on top of the state motion above.
+    val sway = remember { Animatable(0f) }
+    val drift = remember { Animatable(0f) }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    var foreground by remember { mutableStateOf(lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) }
+    DisposableEffect(lifecycle) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) foreground = true else if (event == Lifecycle.Event.ON_PAUSE) foreground = false
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
+    val powerSave = remember(context, foreground) { context.getSystemService(PowerManager::class.java)?.isPowerSaveMode == true }
+    val idleLoops = IdleMotion.loops(foreground, animationsOff, powerSave, busy)
+    LaunchedEffect(idleLoops) {
+        if (idleLoops) {
+            coroutineScope {
+                launch {
+                    while (true) {
+                        drift.animateTo(drift.value + 360f, tween(IdleMotion.DRIFT_TURN_MS, easing = LinearEasing))
+                        drift.snapTo(drift.value % 360f)
+                    }
+                }
+                launch {
+                    sway.animateTo(IdleMotion.SWAY_DEGREES, tween(IdleMotion.SWAY_HALF_PERIOD_MS / 2, easing = FastOutSlowInEasing))
+                    while (true) {
+                        sway.animateTo(-IdleMotion.SWAY_DEGREES, tween(IdleMotion.SWAY_HALF_PERIOD_MS, easing = FastOutSlowInEasing))
+                        sway.animateTo(IdleMotion.SWAY_DEGREES, tween(IdleMotion.SWAY_HALF_PERIOD_MS, easing = FastOutSlowInEasing))
+                    }
+                }
+            }
+        } else {
+            sway.animateTo(0f, tween(400))
+        }
+    }
 
     LaunchedEffect(stage) {
         if (busy && !animationsOff) {
@@ -254,10 +297,10 @@ internal fun PowerOrb(
                         val focusWidth = 5.dp.toPx()
                         val radius = size.minDimension / 2
                         onDrawBehind {
-                            val h = hue.value
+                            val h = hue.value + drift.value
                             // The path is turned back by the hue so that the whole scope can turn by it: the sweep colours flow while the
                             // shape keeps its own angle.
-                            path.build(shape.current(), center, radius, spin.value - h)
+                            path.build(shape.current(), center, radius, spin.value + sway.value - h)
                             rotate(h, center) {
                                 drawPath(path.path, Brush.linearGradient(listOf(fillStart, fillEnd)))
                                 if (irisFill > 0f) {

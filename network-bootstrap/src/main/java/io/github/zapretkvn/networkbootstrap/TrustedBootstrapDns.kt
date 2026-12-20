@@ -203,6 +203,20 @@ object RawAnswerPolicy {
     fun isPositive(answer: ByteArray): Boolean =
         DnsWire.rcode(answer) == DnsResponseClassifier.RCODE_SUCCESS && DnsWire.answerCount(answer) > 0
 
+    /** «The name exists, it has no such record»: rcode 0, no answers, the zone's SOA in the authority section. */
+    fun isNoData(answer: ByteArray): Boolean =
+        DnsWire.rcode(answer) == DnsResponseClassifier.RCODE_SUCCESS && DnsWire.answerCount(answer) == 0 && DnsWire.authorityCount(answer) > 0
+
+    /**
+     * An answer that ends the round at the first resolver that gives it. A positive answer always does. A genuine «no such record» does
+     * for AAAA, HTTPS and other types, where it is the normal answer for most servers (no IPv6 address): before 0.6.128 it was not
+     * «positive», so every such question went to all five resolvers one after another and then failed (the 584-server check of
+     * 2026-12-20: about 2000 questions, 29 s of Chromium network-thread CPU). For A it still does not, an empty A answer is suspect and the
+     * next resolver is asked, as before.
+     */
+    fun isFinal(question: ByteArray, answer: ByteArray): Boolean =
+        isPositive(answer) || (DnsWire.questionType(question) != DnsWire.TYPE_A && isNoData(answer))
+
     /** Первый ответ с адресами; «имени нет» — только при согласии всех; иначе `null`. */
     fun merge(answers: List<ByteArray?>): ByteArray? {
         answers.firstOrNull { it != null && isPositive(it) }?.let { return it }
@@ -287,6 +301,9 @@ class TrustedDohResolver(
     // задерживать ответ, который уже получен от быстрого.
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
+    /** Requests that really went to a DoH resolver for raw questions of the core (the runtime log prints it next to the cache counters). */
+    private val networkRequests get() = Companion.networkRequests
+
     /**
      * Резолверы опрашиваются по одному, первым — ответивший в прошлый раз: пять
      * одновременных соединений к публичным DoH на каждое имя — узнаваемый рисунок.
@@ -315,7 +332,8 @@ class TrustedDohResolver(
      * Блокирующий вызов для потоков ядра.
      */
     fun exchangeRaw(network: Network, message: ByteArray): ByteArray? {
-        val round = DohRotation.ask(servers, { it != null && RawAnswerPolicy.isPositive(it) }) { server ->
+        val round = DohRotation.ask(servers, { it != null && RawAnswerPolicy.isFinal(message, it) }) { server ->
+            networkRequests.incrementAndGet()
             try {
                 post(network, server, message)
             } catch (_: Throwable) {
@@ -385,6 +403,7 @@ class TrustedDohResolver(
         // У всех сертификат содержит IP в SAN. Quad9 сюда не входит: он отвечает
         // только по HTTP/2, а HttpsURLConnection говорит HTTP/1.1.
         val DEFAULT_SERVERS = listOf("8.8.8.8", "1.1.1.1", "94.140.14.14", "8.8.4.4", "1.0.0.1")
+        val networkRequests = java.util.concurrent.atomic.AtomicLong()
         const val DEFAULT_TIMEOUT_MILLIS = 2_500
         private const val MAX_RESPONSE_BYTES = 65_535
     }

@@ -193,7 +193,7 @@ internal class AndroidLocalDnsTransport(
         val cache = DnsAnswerCache.shared
         val total = cache.misses
         if (total % 100L != 0L) return
-        RuntimeLog.app(4, "имена серверов: запросов к DoH $total, из кэша ${cache.hits}, в кэше ${cache.size()}")
+        RuntimeLog.app(4, "имена серверов: запросов к DoH $total, из кэша ${cache.hits}, в кэше ${cache.size()}, сетевых запросов ${TrustedDohResolver.networkRequests.get()}")
     }
 
     /** A server name's answer teaches the slots which entries share a machine (docs/SERVICE_SLOTS.md). */
