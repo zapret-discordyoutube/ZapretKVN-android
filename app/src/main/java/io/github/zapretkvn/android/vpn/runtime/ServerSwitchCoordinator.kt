@@ -110,6 +110,8 @@ internal class ServerSwitchCoordinator(
      * then only a failed start was reported): the session, the server's tag, its outbound type and the code of the failure. Once per silence.
      */
     private val onServerDied: ((CoreSession, String, String?, HysteriaFailureCode) -> Unit)? = null,
+    /** The server told of by [onServerDied] answers again in the same session. */
+    private val onServerReturned: ((String) -> Unit)? = null,
 ) {
     private enum class Operation { Select, Probe, Failover, Smart }
 
@@ -322,6 +324,7 @@ internal class ServerSwitchCoordinator(
         when (outcome) {
             SwitchOutcome.Committed -> {
                 notePersonConnected(session, outboundTag)
+                if (checkError == null) session.recordWorked(outboundTag)
                 silentBeforeSelect = false
                 setPathStatus(session, PathStatus.Ok, "выбранный сервер подключён")
                 host.showForeground(ForegroundState.Connected)
@@ -348,6 +351,7 @@ internal class ServerSwitchCoordinator(
                     // The row must say why the pick did not stay: «Нет ответа» instead of the old number.
                     val now = epochClock()
                     controller.publishUnreachable(session.generation, groupTag, outboundTag, now)
+                    if (!toSilent) session.recordInternetWorks() // the previous server carries the traffic again
                     session.recordUnreachable(outboundTag, now)
                 }
                 timeline("Выбранный ${server(outboundTag)} не прошёл проверку связи (${dead?.code?.name ?: failure.code}): прежний сервер возвращён.")
@@ -469,6 +473,7 @@ internal class ServerSwitchCoordinator(
             session.recordUnreachable(id, now)
             session.primaryGroupTag?.let { controller.publishUnreachable(session.generation, it, id, now) }
         }
+        session.recordWorked(toId)
         timeline(
             "Запуск: ${deadIds.joinToString { server(it) }} не прошли проверку (${code.name}); " +
                 "подключение через ${server(toId)}, ядро не перезапускалось.",
@@ -545,6 +550,8 @@ internal class ServerSwitchCoordinator(
             SwitchOutcome.Committed -> {
                 supervisor.onSwitchResult(episode, committed = true)
                 noteLeftFailed(session, fromId, toId)
+                session.recordUnreachable(fromId, epochClock())
+                session.recordWorked(toId)
                 // Общий бюджет автоматики: «умная проверка» после автозамены выдерживает свою
                 // паузу и считает переключение в часовом лимите — без второго переключения подряд.
                 smartPolicy.onSwitch()
@@ -759,6 +766,7 @@ internal class ServerSwitchCoordinator(
     private fun reportDead(session: CoreSession, tag: String, type: String?, code: HysteriaFailureCode) {
         if (reportedDead == tag) return
         reportedDead = tag
+        session.recordUnreachable(tag, epochClock())
         onServerDied?.invoke(session, tag, type, code)
     }
 
@@ -824,6 +832,11 @@ internal class ServerSwitchCoordinator(
         if (pathStatus == status || !isCurrent(session)) return
         if (status == PathStatus.Ok) {
             if (outage.reset()) session.holdServer(0)
+            val back = mainServerOf(session)
+            if (back != null && reportedDead == back) {
+                session.recordWorked(back)
+                onServerReturned?.invoke(back)
+            }
             reportedDead = null
         }
         val previous = pathStatus
@@ -1319,7 +1332,8 @@ internal class ServerSwitchCoordinator(
                     mapOf(foreign.ref.tag to LatencyProbeState.Failed(LatencyFailure.NoResponse, null, now)),
                 )
             } else {
-                session.recordUnreachable(serverId, now)
+                // A slot is judged by its own service, not by a whole connection: one failure is no verdict on the line.
+                session.recordUnreachable(serverId, now, connection = false)
                 session.primaryGroupTag?.let { controller.publishUnreachable(session.generation, it, serverId, now) }
             }
         }

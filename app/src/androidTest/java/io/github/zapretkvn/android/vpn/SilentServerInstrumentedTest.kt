@@ -12,6 +12,7 @@ import io.github.zapretkvn.android.AppContainer
 import io.github.zapretkvn.android.ZapretApplication
 import io.github.zapretkvn.android.importer.ImportCandidate
 import io.github.zapretkvn.android.importer.ImportParser
+import io.github.zapretkvn.android.network.probes.PersistedServerLatency
 import io.github.zapretkvn.android.profiles.ManagedProfileFactory
 import io.github.zapretkvn.android.profiles.ProfileSource
 import java.io.FileInputStream
@@ -108,6 +109,7 @@ class SilentServerInstrumentedTest {
             val profile = container.profileStore.create("silent server", ManagedProfileFactory.single(server), ProfileSource.RawJson)
             profileId?.let { container.profileStore.delete(it) }
             profileId = profile.id
+            container.uiSettingsStore.setActiveProfile(profile.id)
             val before = container.vpnController.state.value
             container.vpnController.start(profile.id)
             state = withTimeout(60_000) { container.vpnController.state.first { it != before && (it is VpnConnectionState.Connected || it is VpnConnectionState.Error) } }
@@ -139,16 +141,37 @@ class SilentServerInstrumentedTest {
             assertTrue("$quiet dials to a silent server in 45 s", quiet <= 6)
             assertTrue("the programs did not ask, nothing is proven ($askedQuiet)", askedQuiet > quiet * 5)
             assertEquals(PathStatus.Lost, container.vpnController.pathStatus.value)
+            withTimeout(60_000) { container.serverLatencyStore.entries.first { marks(it) == 1 } }
+            log("the line is marked")
+            shot("marked")
             relay("open")
             val openAt = System.currentTimeMillis()
             withTimeout(100_000) { container.vpnController.pathStatus.first { it == PathStatus.Ok } }
             log("back ${System.currentTimeMillis() - openAt} ms after the server")
+            withTimeout(5_000) { container.serverLatencyStore.entries.first { marks(it) == 0 } }
+            log("the mark is gone")
+            shot("cleared")
         } finally {
             stop.set(true)
             programs.forEach { it.join(20_000) }
         }
         assertTrue("the same session all the way", container.vpnController.state.value == state)
         assertTrue("no page after the return", request())
+    }
+
+    private fun marks(entries: Map<String, Map<String, PersistedServerLatency>>): Int =
+        entries[profileId].orEmpty().values.count { it.markedAtEpochMillis != null }
+
+    /** The real server list as the person sees it now, kept on the device for a look (`/data/local/tmp/kvn-marks-*.png`). */
+    private suspend fun shot(name: String) {
+        shell("am start -n ${context.packageName}/io.github.zapretkvn.android.MainActivity")
+        delay(3_000)
+        shell("screencap -p /data/local/tmp/kvn-marks-$name-home.png")
+        val size = Regex("(\\d+)x(\\d+)").find(shell("wm size"))!!.groupValues.drop(1).map(String::toInt)
+        shell("input tap ${size[0] * 41 / 100} ${size[1] * 925 / 1000}") // «Серверы» of the bottom bar
+        delay(2_500)
+        shell("screencap -p /data/local/tmp/kvn-marks-$name.png")
+        shell("input tap ${size[0] * 7 / 100} ${size[1] * 925 / 1000}")
     }
 
     private fun log(text: String) = android.util.Log.i("SilentServer", text)

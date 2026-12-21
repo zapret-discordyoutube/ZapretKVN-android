@@ -7,6 +7,8 @@ import io.github.zapretkvn.android.vpn.LatencyFailure
 import io.github.zapretkvn.android.vpn.LatencyProbeState
 import io.github.zapretkvn.android.vpn.LatencySample
 import io.github.zapretkvn.android.vpn.RuntimeSelectorGroup
+import io.github.zapretkvn.outage.LineMarks
+import io.github.zapretkvn.outage.LineSign
 import java.io.File
 import java.io.IOException
 import java.security.MessageDigest
@@ -43,12 +45,13 @@ object ServerLatencyFingerprint {
 /**
  * Для ранжирования кандидатов замены: Relay HTTPS идёт через сам сервер. Провал
  * исключает сервер из кандидатов, только пока он свежий: старый провал не должен
- * навсегда выключать сервер из автоматики.
+ * навсегда выключать сервер из автоматики. Красная метка (LineMarks) исключает, пока стоит: до первого
+ * успеха, смены сети или суток.
  */
 internal fun PersistedServerLatency.hint(nowEpochMillis: Long = System.currentTimeMillis()): LatencyHint? {
     val primary = relay ?: return null
     val failedRecently = primary.failed && nowEpochMillis - primary.measuredAtEpochMillis <= FAILOVER_FAILURE_TTL_MILLIS
-    return LatencyHint(millis = primary.millis, failed = failedRecently)
+    return LatencyHint(millis = primary.millis, failed = failedRecently || markedAtEpochMillis != null)
 }
 
 /** Сколько провал замера исключает сервер из кандидатов замены. */
@@ -211,10 +214,45 @@ internal object ServerLatencyReducer {
 internal object ServerLatencyCodec {
     private const val VERSION = 1
 
-    fun encode(entries: ServerLatencyEntries): String = JsonConfig.compact.encodeToString(
+    /** The red marks live beside the measurements in the same file, by the address hash and the tag that are its keys already. */
+    fun decodeMarks(text: String): Pair<String, List<LineMarks.Saved>> = runCatching {
+        val root = (JsonConfig.parse(text) as? JsonObject)?.get("marks") as? JsonObject ?: return "" to emptyList()
+        val lines = (root["lines"] as? JsonObject)?.mapNotNull { (line, value) ->
+            val entry = value as? JsonObject ?: return@mapNotNull null
+            val weight = (entry["w"] as? JsonPrimitive)?.intOrNull ?: return@mapNotNull null
+            val at = (entry["at"] as? JsonPrimitive)?.longOrNull ?: return@mapNotNull null
+            LineMarks.Saved(line, weight, at)
+        }
+        (root["net"] as? JsonPrimitive)?.contentOrNull.orEmpty() to lines.orEmpty()
+    }.getOrDefault("" to emptyList())
+
+    fun encode(
+        entries: ServerLatencyEntries,
+        network: String = "",
+        marks: List<LineMarks.Saved> = emptyList(),
+    ): String = JsonConfig.compact.encodeToString(
         JsonObject.serializer(),
         buildJsonObject {
             put("v", VERSION)
+            if (network.isNotEmpty()) {
+                put(
+                    "marks",
+                    buildJsonObject {
+                        put("net", network)
+                        put(
+                            "lines",
+                            JsonObject(
+                                marks.associate { mark ->
+                                    mark.line to buildJsonObject {
+                                        put("w", mark.weight)
+                                        put("at", mark.at)
+                                    }
+                                },
+                            ),
+                        )
+                    },
+                )
+            }
             put(
                 "profiles",
                 JsonObject(
@@ -303,6 +341,8 @@ class ServerLatencyStore(
     scope: CoroutineScope,
     ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val clock: () -> Long = System::currentTimeMillis,
+    /** The boot of the device: Android numbers its networks from the start again after a restart. */
+    private val boot: String = "",
 ) {
     private val lock = Any()
     private val mutableEntries = MutableStateFlow<ServerLatencyEntries>(emptyMap())
@@ -312,12 +352,14 @@ class ServerLatencyStore(
 
     val entries: StateFlow<ServerLatencyEntries> = mutableEntries.asStateFlow()
 
+    /** Under [lock]. */
+    private val marks = LineMarks()
+
     init {
         scope.launch(ioDispatcher) {
-            val stored = runCatching { if (file.isFile) file.readText() else null }
-                .getOrNull()
-                ?.let(ServerLatencyCodec::decode)
-                .orEmpty()
+            val text = runCatching { if (file.isFile) file.readText() else null }.getOrNull()
+            val stored = text?.let(ServerLatencyCodec::decode).orEmpty()
+            val (markedNetwork, markedLines) = text?.let(ServerLatencyCodec::decodeMarks) ?: ("" to emptyList())
             // The version is read inside the lock together with the merge: a result recorded right after the lock is
             // released must not be taken for "already on disk" (it would never be written until the next change).
             val (changedInMemory, loadedVersion) = synchronized(lock) {
@@ -326,7 +368,9 @@ class ServerLatencyStore(
                 val merged = stored.mapValues { (profileId, profile) ->
                     profile + current[profileId].orEmpty()
                 } + current.filterKeys { it !in stored }
-                mutableEntries.value = merged
+                // What this run has already learned about the network wins: the file's marks may belong to another one.
+                if (marks.network.isEmpty() || marks.network == markedNetwork) marks.load(markedNetwork, markedLines)
+                mutableEntries.value = merged.remarked()
                 version.value += 1
                 (merged != stored) to version.value
             }
@@ -335,9 +379,9 @@ class ServerLatencyStore(
             version.collect { target ->
                 if (target <= writtenVersion.value) return@collect
                 val (snapshotVersion, snapshot) = synchronized(lock) {
-                    version.value to mutableEntries.value
+                    version.value to ServerLatencyCodec.encode(mutableEntries.value, marks.network, marks.save(clock()))
                 }
-                runCatching { writeAtomically(ServerLatencyCodec.encode(snapshot)) }
+                runCatching { writeAtomically(snapshot) }
                 writtenVersion.value = snapshotVersion
             }
         }
@@ -350,10 +394,70 @@ class ServerLatencyStore(
         profileId: String,
         fingerprints: Map<String, String>,
         relay: Map<String, LatencyProbeState> = emptyMap(),
+        /** The failures are of whole connections, not of single checks: one is enough for the red mark. */
+        connection: Boolean = false,
     ) {
         if (relay.isEmpty()) return
         val now = clock()
-        mutate { current -> ServerLatencyReducer.record(current, profileId, fingerprints, relay, now) }
+        mutate { current ->
+            relay.forEach { (tag, state) ->
+                val sign = when (state) {
+                    is LatencyProbeState.Success -> LineSign.Worked
+                    is LatencyProbeState.Failed -> if (connection) LineSign.ConnectFailed else LineSign.NoAnswer
+                    else -> return@forEach
+                }
+                marks.note(lineKey(fingerprints[tag], tag), sign, now)
+            }
+            ServerLatencyReducer.record(current, profileId, fingerprints, relay, now)
+        }
+    }
+
+    /** Traffic really went through the server (a verified start or switch): its red mark goes, its measurements stay. */
+    fun recordWorked(fingerprint: String?, tag: String) = mutate { current ->
+        marks.note(lineKey(fingerprint, tag), LineSign.Worked, clock())
+        current
+    }
+
+    /** Something past the server proved that the internet of this device works. */
+    fun internetWorks() = mutate { current ->
+        marks.networkWorks(clock())
+        current
+    }
+
+    /**
+     * The network the device is in ([android.net.Network] handle and interface). In another one the failures of the last one say
+     * nothing: the marks and the failed checks go, the last good measurements stay.
+     */
+    fun onNetwork(identity: String?) = mutate { current ->
+        if (!marks.onNetwork(identity?.let { "$boot|$it" }.orEmpty())) return@mutate current
+        current.mapValues { (_, profile) ->
+            profile.mapValues { (_, entry) -> entry.copy(relay = entry.relay?.withoutFailure()) }
+                .filterValues { it.relay != null || it.speed != null }
+        }
+    }
+
+    private fun PersistedProbeResult.withoutFailure(): PersistedProbeResult? {
+        if (!failed) return this
+        return PersistedProbeResult(
+            millis = previousMillis ?: return null,
+            failure = null,
+            measuredAtEpochMillis = previousAtEpochMillis ?: return null,
+        )
+    }
+
+    /** Plain text, not a hash of its own: it is built for every server of the list on each result of a mass check. */
+    private fun lineKey(fingerprint: String?, tag: String): String = "${fingerprint.orEmpty()}|$tag"
+
+    private fun ServerLatencyEntries.remarked(): ServerLatencyEntries {
+        val now = clock()
+        val nothingNoted = marks.save(now).isEmpty()
+        return mapValues { (_, profile) ->
+            if (nothingNoted && profile.values.none { it.markedAtEpochMillis != null }) return@mapValues profile
+            profile.mapValues { (tag, entry) ->
+                val at = if (nothingNoted) null else marks.markedSince(lineKey(entry.fingerprint, tag), now)
+                if (at == entry.markedAtEpochMillis) entry else entry.copy(markedAtEpochMillis = at)
+            }
+        }
     }
 
     /** Speed checks of a profile's servers (tag -> bytes per second, null = no number); see [ServerLatencyReducer.recordSpeed]. */
@@ -379,8 +483,9 @@ class ServerLatencyStore(
     private fun mutate(transform: (ServerLatencyEntries) -> ServerLatencyEntries) {
         synchronized(lock) {
             val current = mutableEntries.value
-            val next = transform(current)
-            if (next == current) return
+            val before = marks.save(clock()) to marks.network
+            val next = transform(current).remarked()
+            if (next == current && before == marks.save(clock()) to marks.network) return
             mutableEntries.value = next
             version.value += 1
         }

@@ -145,6 +145,7 @@ internal class VpnRuntime(
                 }
             }
         },
+        onServerReturned = { tag -> container.clientReporter.onServerReturned(tag) },
         onServerDied = { session, tag, type, code ->
             // Without internet every server is silent: that says nothing about this one.
             if (!recovery.networkWithoutInternet()) {

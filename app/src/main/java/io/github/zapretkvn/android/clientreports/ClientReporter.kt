@@ -91,6 +91,9 @@ internal class ClientReporter(
     /** Reports v4 `core_err`: the core's error lines of session [generation] about outbound [tag] (the runtime error journal). */
     private val coreErrors: (generation: Long, tag: String) -> List<String> = { _, _ -> emptyList() },
 ) {
+    /** The path check of a failed line got an answer from somewhere else past the VPN: the internet of this device works, the line does not. */
+    @Volatile var onInternetProven: (() -> Unit)? = null
+
     /** The last failed attempt: the next attempt on another line within [PREV_LINK_MILLIS] names it (`prev_report_id`). */
     private val prevLink = io.github.zapretkvn.clientreports.PrevLink(PREV_LINK_MILLIS)
 
@@ -303,6 +306,15 @@ internal class ClientReporter(
         }
     }
 
+    /** The same server answers again without a reconnect: the home screen must not say «сервер не ответил» under «Всё работает». The report itself stays sent. */
+    fun onServerReturned(tag: String) {
+        scope.launch {
+            if (failure?.tag != tag) return@launch
+            clearFailure()
+            putLineResult(LineResult(tag, now(), SIDE_WORKS, "снова отвечает"))
+        }
+    }
+
     private suspend fun onFailure(pending: PendingFailure) {
         pending.prevReportId = prevFor(lineKey(pending.ref, pending.target, pending.tag), pending.attemptedAt, pending.reportId)
         failureLock.lock()
@@ -341,6 +353,7 @@ internal class ClientReporter(
             val facts = runCatching { probe.run(target, known) }.getOrNull() ?: PathFacts()
             pending.checks.putAll(facts.checks)
             pending.probedAddress = facts.probedAddress
+            if (listOf("control_front", "control_neutral").any { facts.checks[it]?.result == ReportChecks.ANSWERED }) onInternetProven?.invoke()
             facts.probedAddress?.let { takeSlot(probedAt, "ip:$it", PATH_CHECK_PER_SERVER_MILLIS) }
         } else if (!pending.facts.udpTransport && pending.preflight != null) {
             // Предпроверка TCP уже была частью запуска (не новая проба): её факт идёт, когда путь не проверялся.

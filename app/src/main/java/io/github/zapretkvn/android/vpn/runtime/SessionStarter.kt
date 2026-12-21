@@ -1038,7 +1038,9 @@ internal class SessionStarter(
             VpnHealthPipeline.NO_FIRST_ANSWER_CAP
         }
         val failure = try {
-            return VerifiedServer(verifyServer(session, selected, dnsServer, firstCap), switched = false)
+            val health = verifyServer(session, selected, dnsServer, firstCap)
+            FailoverPlanner.plan(session.profileConfig, session.runtimeSelections(), session.primaryGroupTag)?.let { session.recordWorked(it.currentId) }
+            return VerifiedServer(health, switched = false)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Throwable) {
@@ -1068,6 +1070,8 @@ internal class SessionStarter(
             events.onStartupFallback(session, dead, switched.first, code)
             return VerifiedServer(switched.second, switched = true)
         }
+        // Nobody answered: it may be the internet itself, so the red marks wait until something works (LineMarks).
+        System.currentTimeMillis().let { now -> dead.distinct().forEach { session.recordUnreachable(it, now) } }
         throw original
     }
 

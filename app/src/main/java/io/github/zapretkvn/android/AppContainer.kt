@@ -460,7 +460,8 @@ class AppContainer(
     val serverLatencyStore = ServerLatencyStore(
         File(appContext.noBackupFilesDir, "server-latency.json"),
         backgroundScope,
-    )
+        boot = android.provider.Settings.Global.getInt(appContext.contentResolver, android.provider.Settings.Global.BOOT_COUNT, 0).toString(),
+    ).also { store -> clientReporter.onInternetProven = store::internetWorks }
 
     /** Servers a service slot had to leave (docs/SERVICE_SLOTS.md): only slot placement reads them. */
     internal val slotServerMarks = SlotServerMarks(File(appContext.noBackupFilesDir, "slot-server-marks.json"), backgroundScope)

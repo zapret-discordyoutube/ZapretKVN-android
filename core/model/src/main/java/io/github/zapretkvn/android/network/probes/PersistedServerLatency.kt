@@ -45,6 +45,8 @@ data class PersistedServerLatency(
     val relay: PersistedProbeResult? = null,
     /** The last speed check of the server (a bounded download through it inside the core, «Проверить скорость»); null = never checked. */
     val speed: PersistedSpeed? = null,
+    /** The red mark: the line does not connect from this device, by its own attempts (`LineMarks`); when the last one was. */
+    val markedAtEpochMillis: Long? = null,
 ) {
     /** Что показать в списке серверов без подключения. */
     fun displayState(): LatencyProbeState? = relay?.toState()

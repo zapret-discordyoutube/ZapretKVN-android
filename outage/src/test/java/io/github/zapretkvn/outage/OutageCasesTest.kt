@@ -53,6 +53,33 @@ class OutageCasesTest {
     }
 
     @Test
+    fun everyLineIsMarkedAndClearedAsWritten() {
+        var checks = 0
+        for (case in cases.getValue("marks").jsonArray.map { it.jsonObject }) {
+            var marks = LineMarks()
+            val lines = sortedSetOf<String>()
+            for (step in case.getValue("steps").jsonArray.map { it.jsonObject }) {
+                val now = step.getValue("t").millis()
+                step["network"]?.let { marks.onNetwork(it.jsonPrimitive.content) }
+                step["line"]?.jsonPrimitive?.content?.let {
+                    lines += it
+                    marks.note(it, LineSign.valueOf(step.getValue("sign").jsonPrimitive.content), now)
+                }
+                if ("works" in step) marks.networkWorks(now)
+                if ("restart" in step) {
+                    val saved = marks.save(now)
+                    marks = LineMarks().also { it.load(marks.network, saved) }
+                }
+                step["marked"]?.let { expected ->
+                    checks++
+                    assertEquals("${case["name"]} at ${step["t"]}", expected.texts(), lines.filter { marks.markedSince(it, now) != null })
+                }
+            }
+        }
+        assertTrue(checks > 20)
+    }
+
+    @Test
     fun theSameComplaintIsOneEventAndOtherLinesAreNotTouched() {
         val fold = cases.getValue("fold").jsonObject
         assertEquals(fold.getValue("window").millis(), RepeatFold.WINDOW_MILLIS)

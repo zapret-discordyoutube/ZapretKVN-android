@@ -228,15 +228,23 @@ internal class CoreSession(
     private val throughputDetector = SlowThroughputDetector()
 
     /** The server did not answer the check after the user picked it: the list and the saved pings say «Нет ответа». */
-    fun recordUnreachable(outboundTag: String, nowEpochMillis: Long) {
+    fun recordUnreachable(outboundTag: String, nowEpochMillis: Long, connection: Boolean = true) {
         latencyStore.record(
             profileId,
             serverFingerprints,
             mapOf(outboundTag to LatencyProbeState.Failed(LatencyFailure.NoResponse, null, nowEpochMillis)),
+            connection = connection,
         )
     }
 
+    /** A check through this server passed on the running core: its red mark goes (LineMarks). */
+    fun recordWorked(outboundTag: String) = latencyStore.recordWorked(serverFingerprints[outboundTag], outboundTag)
+
+    /** The connection of another server works right now: a failure of a line is the line's own. */
+    fun recordInternetWorks() = latencyStore.internetWorks()
+
     init {
+        latencyStore.onNetwork(networkMonitor.current.identity)
         controller.registerServiceCheckHandler(generation, serviceAvailabilityCoordinator::requestCheck)
         controller.registerExternalIpHandler(generation, ::requestExternalIp)
         VpnRuntimeMetrics.sessionOpened()
@@ -309,6 +317,7 @@ internal class CoreSession(
     }
 
     fun onNetworkChanged() {
+        latencyStore.onNetwork(networkMonitor.current.identity)
         latencyProbeCoordinator.onNetworkChanged()
         serviceAvailabilityCoordinator.markStale()
         throughputDetector.reset()

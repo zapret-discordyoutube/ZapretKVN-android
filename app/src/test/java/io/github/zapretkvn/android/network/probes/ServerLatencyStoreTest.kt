@@ -191,4 +191,40 @@ class ServerLatencyStoreTest {
         assertEquals("address changed: no stale ping", LatencyProbeState.NotTested, items[1].relay)
         assertEquals(fresh, items[2].relay)
     }
+
+    @Test
+    fun `a line that does not connect is marked until it works or the network changes`() = runBlocking {
+        withTimeout(10_000) {
+            var now = 1_000_000L
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO).also(scopes::add)
+            val store = ServerLatencyStore(file, scope, clock = { now }, boot = "7")
+            store.awaitPersisted()
+            store.onNetwork("wifi:1")
+            store.record("profile", fingerprints, mapOf("tokyo" to success(42, now), "paris" to success(50, now)))
+            now += 600_000
+            val dead = mapOf<String, LatencyProbeState>("tokyo" to LatencyProbeState.Failed(LatencyFailure.NoResponse, null, now))
+            store.record("profile", fingerprints, dead, connection = true)
+            assertNull("the internet itself may be down", store.forProfile("profile").getValue("tokyo").markedAtEpochMillis)
+
+            store.internetWorks()
+            val marked = store.forProfile("profile").getValue("tokyo")
+            assertTrue(marked.markedAtEpochMillis != null)
+            assertEquals("the automatic choice skips it", true, marked.hint(now + 3_600_000)?.failed)
+            assertNull(store.forProfile("profile").getValue("paris").markedAtEpochMillis)
+
+            store.awaitPersisted()
+            val restarted = ServerLatencyStore(file, scope, clock = { now }, boot = "7")
+            restarted.awaitPersisted()
+            restarted.onNetwork("wifi:1")
+            assertTrue(restarted.forProfile("profile").getValue("tokyo").markedAtEpochMillis != null)
+
+            store.recordWorked(fingerprints["tokyo"], "tokyo")
+            assertNull(store.forProfile("profile").getValue("tokyo").markedAtEpochMillis)
+
+            restarted.onNetwork("cell:2")
+            val forgotten = restarted.forProfile("profile").getValue("tokyo")
+            assertNull(forgotten.markedAtEpochMillis)
+            assertEquals("the last good number stays, the failure goes", 42, forgotten.relay?.millis)
+        }
+    }
 }

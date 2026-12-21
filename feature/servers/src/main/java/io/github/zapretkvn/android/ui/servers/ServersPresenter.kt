@@ -366,7 +366,22 @@ data class MemberInput(
     val type: String,
     val endpoint: String?,
     val latency: LatencyProbeState?,
+    /** The red mark: the line does not connect from this device (PersistedServerLatency.markedAtEpochMillis). */
+    val markedAtEpochMillis: Long? = null,
 )
+
+internal const val NOT_CONNECTING = "не подключается"
+
+/**
+ * The red mark over the number (owner 2026-12-22): it does not fade with the age of the last check as «не отвечал» does, it goes with
+ * the first success. The last good measurement stays on the row.
+ */
+private fun LatencyDisplay.marked(member: MemberInput): LatencyDisplay {
+    val at = member.markedAtEpochMillis ?: return this
+    val answeredSince = (member.latency as? LatencyProbeState.Success)?.sample?.measuredAtEpochMillis?.let { it > at } == true
+    if (running || answeredSince) return this
+    return copy(word = NOT_CONNECTING, tone = Tone.Bad, icon = LatencyIcon.None, band = null, failed = true)
+}
 
 fun buildGroup(
     tag: String,
@@ -389,7 +404,7 @@ fun buildGroup(
             type = member.type,
             endpoint = member.endpoint,
             hideAddresses = hideAddresses,
-            latency = latencyDisplay(member.latency, nowEpochMillis),
+            latency = latencyDisplay(member.latency, nowEpochMillis).marked(member),
             selected = member.tag == selected,
             countryHint = countryHints[member.tag],
         )
@@ -528,6 +543,7 @@ fun liveServerGroups(
     hideAddresses: Boolean,
     nowEpochMillis: Long,
     hostCountries: Map<String, String> = emptyMap(),
+    savedLatency: Map<String, PersistedServerLatency> = emptyMap(),
 ): List<ServerGroupUi> {
     val primaryTag = (groups.firstOrNull { it.primary } ?: groups.firstOrNull())?.tag
     val hints = inferCountries(
@@ -541,7 +557,7 @@ fun liveServerGroups(
             selectable = group.selectable,
             primary = group.tag == primaryTag,
             selected = group.selected,
-            members = group.items.map { MemberInput(it.tag, it.type, it.endpoint, it.relay) },
+            members = group.items.map { MemberInput(it.tag, it.type, it.endpoint, it.relay, savedLatency[it.tag]?.markedAtEpochMillis) },
             progress = group.probeProgress,
             live = true,
             hideAddresses = hideAddresses,
@@ -569,7 +585,7 @@ fun offlineServerGroups(
             primary = group.tag == primaryTag,
             selected = group.selected,
             members = group.options.map {
-                MemberInput(it.tag, it.type, it.endpoint, savedLatency[it.tag]?.displayState())
+                MemberInput(it.tag, it.type, it.endpoint, savedLatency[it.tag]?.displayState(), savedLatency[it.tag]?.markedAtEpochMillis)
             },
             progress = null,
             live = false,
@@ -1285,7 +1301,7 @@ fun buildServersUi(
     val summary = summaries[profile.id]
     val groups = when {
         live && runtimeGroups.any { it.items.isNotEmpty() } ->
-            liveServerGroups(runtimeGroups, hideAddresses, nowEpochMillis, hostCountries)
+            liveServerGroups(runtimeGroups, hideAddresses, nowEpochMillis, hostCountries, savedLatency[profile.id].orEmpty())
         summary != null ->
             offlineServerGroups(
                 summary, savedLatency[profile.id].orEmpty(), hideAddresses, nowEpochMillis, hostCountries,

@@ -12,7 +12,7 @@ class SupportLinksTest {
     fun reset() = ForgejoHosts.forgetForTests()
 
     private class FakeHttp(private val answers: Map<String, String>) : UpdateHttpClient {
-        val asked = java.util.Collections.synchronizedList(mutableListOf<String>())
+        val asked = java.util.concurrent.CopyOnWriteArrayList<String>()
         override fun open(url: String, start: Long, endInclusive: Long?): UpdateResponse = error("not used")
         override fun readText(url: String, maxBytes: Int): String {
             asked += url
