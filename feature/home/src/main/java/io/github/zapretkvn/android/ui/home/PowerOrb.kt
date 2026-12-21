@@ -1,6 +1,5 @@
 package io.github.zapretkvn.android.ui.home
 
-import android.os.PowerManager
 import android.provider.Settings
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
@@ -45,6 +44,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -161,8 +161,7 @@ internal fun PowerOrb(
         lifecycle.addObserver(observer)
         onDispose { lifecycle.removeObserver(observer) }
     }
-    val powerSave = remember(context, foreground) { context.getSystemService(PowerManager::class.java)?.isPowerSaveMode == true }
-    val idleLoops = IdleMotion.loops(foreground, animationsOff, powerSave, busy)
+    val idleLoops = IdleMotion.loops(foreground, animationsOff, busy)
     LaunchedEffect(idleLoops) {
         if (idleLoops) {
             coroutineScope {
@@ -276,6 +275,9 @@ internal fun PowerOrb(
                         // layer's transform changes, its picture is not redrawn.
                         val amount = calm.value
                         if (amount > 0f) {
+                            // A texture of the button is drawn once and only turned afterwards (without this the render thread replays every drawing
+                            // operation of the button at each step).
+                            compositingStrategy = CompositingStrategy.Offscreen
                             val phase = idlePhase * (PI / 180.0)
                             cameraDistance = 14f * density
                             rotationX = (amount * IdleMotion.TILT_DEGREES * sin(phase)).toFloat()
