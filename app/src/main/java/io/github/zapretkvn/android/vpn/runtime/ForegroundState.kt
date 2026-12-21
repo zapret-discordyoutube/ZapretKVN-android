@@ -11,7 +11,7 @@ internal enum class ForegroundState(val text: String) {
     Connected("Подключено"),
 
     /** Сервер подтверждённо не отвечает, замены нет: статус не должен оставаться «Подключено». */
-    LinkLost("Нет связи с сервером"),
+    LinkLost("Сервер не отвечает, VPN не работает"),
     SwitchingServer("Переключение сервера"),
     Paused("VPN на паузе по правилу сети"),
     Restarting("Перезапуск VPN"),

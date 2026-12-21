@@ -112,14 +112,26 @@ class PathSupervisorTest {
     }
 
     @Test
-    fun `hysteria without candidate is terminal, other protocols keep the tunnel`() {
-        val hy = supervisor.onHint(timeout("a", "hysteria2")) { plan("a", "hysteria2", "a") } as PathDecision.Probe
-        val terminal = supervisor.onProbeResult(hy.episode, false, plan("a", "hysteria2", "a"), emptyMap())
-        assertEquals(HysteriaFailureCode.NO_COMPATIBLE_FALLBACK, (terminal as PathDecision.Terminate).code)
+    fun `a dead server without a candidate keeps the tunnel and waits, whatever its protocol`() {
+        for (type in listOf("hysteria2", "vless", "naive")) {
+            val alone = PathSupervisor { now }
+            val probe = alone.onHint(timeout("a", type)) { plan("a", type, "a") } as PathDecision.Probe
+            val decision = alone.onProbeResult(probe.episode, false, plan("a", type, "a"), emptyMap())
+            assertEquals(type, PathDecision.Ignore(PathSupervisor.REASON_NO_CANDIDATE), decision)
+        }
+    }
 
-        val other = PathSupervisor { now }
-        val probe = other.onHint(timeout("a")) { plan("a", "vless", "a") } as PathDecision.Probe
-        assertTrue(other.onProbeResult(probe.episode, false, plan("a", "vless", "a"), emptyMap()) is PathDecision.Ignore)
+    @Test
+    fun `while the server is waited for, a line that comes back is taken`() {
+        val ids = arrayOf("a", "b")
+        supervisor.markDead(listOf("b"))
+        val probe = supervisor.onHint(timeout("a")) { plan("a", "vless", *ids) } as PathDecision.Probe
+        assertTrue(supervisor.onProbeResult(probe.episode, false, plan("a", "vless", *ids), emptyMap()) is PathDecision.Ignore)
+        assertFalse(supervisor.spareReady(plan("a", "vless", *ids), emptyMap()))
+        now += PathSupervisor.DEAD_SERVER_COOLDOWN_MILLIS
+        assertTrue(supervisor.spareReady(plan("a", "vless", *ids), emptyMap()))
+        val decision = supervisor.onConfirmedFailure(plan("a", "vless", *ids), emptyMap())
+        assertEquals("b", (decision as PathDecision.Switch).toId)
     }
 
     @Test

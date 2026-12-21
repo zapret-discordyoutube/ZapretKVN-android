@@ -75,11 +75,11 @@ class HomePresenterTest {
         val connected = VpnConnectionState.Connected("p", "Daily", 0L)
         val lost = HomeInput(connected, true, 3, 0, AppScopeMode.Include, "Amsterdam-2", pathStatus = PathStatus.Lost)
         val headline = homeHeadline(HomeStage.Connected, lost)
-        assertEquals("Нет связи с сервером", headline.title)
-        assertTrue(headline.hint!!.contains("Перезапустите"))
-        assertTrue(headline.hint.contains("смените сервер"))
-        assertEquals("Нет связи с сервером", statusLabel(connected, PathStatus.Lost))
-        assertEquals(io.github.zapretkvn.core.designsystem.Tone.Warning, statusTone(connected, PathStatus.Lost))
+        assertEquals("Сервер не отвечает", headline.title)
+        assertTrue(headline.hint!!.contains("VPN сейчас не работает"))
+        assertTrue(headline.hint.contains("выбрать другой"))
+        assertEquals("Сервер не отвечает", statusLabel(connected, PathStatus.Lost))
+        assertEquals(io.github.zapretkvn.core.designsystem.Tone.Bad, statusTone(connected, PathStatus.Lost))
         // Перезапуск остаётся вторым действием главного экрана.
         assertEquals(HomeAction.Restart, homeActions(HomeStage.Connected, AppScopeMode.Include).second)
 

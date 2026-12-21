@@ -1,6 +1,8 @@
 package io.github.zapretkvn.android.diagnostics
 
+import io.github.zapretkvn.outage.RepeatFold
 import io.github.zapretkvn.runtimelog.CoreLogLayers
+import io.github.zapretkvn.runtimelog.LogRecord
 import io.github.zapretkvn.runtimelog.DnsAddressBook
 import io.github.zapretkvn.runtimelog.FlowSnap
 import io.github.zapretkvn.runtimelog.FlowTracker
@@ -68,10 +70,28 @@ object RuntimeLog {
             store = RuntimeLogStore(
                 directory = directory,
                 transform = { record -> record.copy(text = SecretRedactor.redactInline(record.text)) },
+                fold = ::foldRepeats,
             )
         }
         app(4, startupLine)
         logHistorySummary()
+    }
+
+    private val repeats = RepeatFold()
+
+    /**
+     * The same complaint of the core again and again is one event (owner 2026-12-22 «а не сыпать бесконечно»): the first three lines of a
+     * kind in a minute are written, the rest are counted in one line. The app's own lines, the network and the traffic are never folded.
+     */
+    private fun foldRepeats(record: LogRecord): List<LogRecord>? {
+        if (record.layer == LogLayer.App || record.layer == LogLayer.Network || record.layer == LogLayer.Traffic) return null
+        val level = if (record.level <= 2) "ERROR" else if (record.level == 3) "WARN" else "INFO"
+        val verdict = repeats.pass(level, record.layer.name, record.text, record.epochMillis)
+        if (verdict.write && verdict.over.isEmpty()) return null
+        val told = verdict.over.map { over ->
+            LogRecord(record.epochMillis, LogLayer.valueOf(over.source), if (over.level == "ERROR") 2 else 3, over.text)
+        }
+        return if (verdict.write) told + record else told
     }
 
     /** Сводка истории скоростей в журнал: по серверу итог по YouTube, медленные и быстрые узлы кеша. */

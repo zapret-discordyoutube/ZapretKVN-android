@@ -131,6 +131,34 @@ internal class VpnRuntime(
                 )
             }
         },
+        onDeadWithoutSpare = { session ->
+            // A network without internet fails the ordinary subscription too: nothing to go to, the computer stays chosen.
+            val current = sessions.active()?.generation == session.generation && session.generation == controller.currentGeneration()
+            if (current && !recovery.networkWithoutInternet()) {
+                homeLan.fallbackFromSilentHome(session.profileId)?.let { ordinary ->
+                    post(
+                        Message.Restart(
+                            profileId = ordinary, reason = RestartTriggers.HOME_NETWORK_REASON, startId = 0, noCacheLookup = false,
+                            updaterRouting = null, expectedGeneration = session.generation, switchProfile = true,
+                        ),
+                    )
+                }
+            }
+        },
+        onServerDied = { session, tag, type, code ->
+            // Without internet every server is silent: that says nothing about this one.
+            if (!recovery.networkWithoutInternet()) {
+                val config = session.profileConfig
+                container.clientReporter.onServerDied(
+                    generation = session.generation,
+                    tag = tag,
+                    outboundType = type,
+                    code = code.name,
+                    target = runCatching { ProbeTargets.of(config, tag) }.getOrNull(),
+                    keyFp = runCatching { io.github.zapretkvn.android.clientreports.KeyCredential.fingerprint(config, tag) }.getOrNull().orEmpty(),
+                )
+            }
+        },
     )
 
     private val networkMonitorLock = Any()

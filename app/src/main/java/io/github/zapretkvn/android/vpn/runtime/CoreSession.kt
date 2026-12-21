@@ -323,8 +323,27 @@ internal class CoreSession(
 
     fun outboundType(tag: String): String? = outboundDescriptions[tag]?.type
 
+    /** Until when (elapsed realtime) the core refuses new connections to the silent server; the core drops the hold itself after that. */
+    @Volatile private var heldUntil = 0L
+
+    /** Whether new connections to the main server are held back now. */
+    val serverHeld: Boolean get() = android.os.SystemClock.elapsedRealtime() < heldUntil
+
+    /**
+     * New connections to the main server are refused by the core at once for [millis] (0 = they go again): the server is known to be
+     * silent, and every program repeats a failed request. A check of the server itself ([checkServerFirst]) does not pass the hold.
+     */
+    fun holdServer(millis: Long) {
+        val group = primaryGroupTag ?: return
+        if (closing.get()) return
+        val done = runCatching { server?.holdOutbound(group, millis) ?: error("no core") }
+        heldUntil = if (done.isSuccess && millis > 0) android.os.SystemClock.elapsedRealtime() + millis else 0L
+    }
+
     /** Селектор переключён командой приложения: учесть сразу, не дожидаясь сообщения групп. */
     fun recordCommandedSelection(groupTag: String, outboundTag: String) {
+        // The core ends the hold with every choice of a server.
+        if (groupTag == primaryGroupTag) heldUntil = 0L
         commandedSelection[groupTag] = outboundTag to android.os.SystemClock.elapsedRealtime()
         runtimeSelection[groupTag] = outboundTag
     }

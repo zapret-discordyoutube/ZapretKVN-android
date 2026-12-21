@@ -128,7 +128,7 @@ class HysteriaTransitionInstrumentedTest {
     }
 
     @Test
-    fun activeProductionFailureWithoutReplacementIsTerminal() = runBlocking {
+    fun activeProductionFailureWithoutReplacementKeepsTheTunnelAndWaits() = runBlocking {
         val server = productionPair().first()
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
@@ -144,11 +144,9 @@ class HysteriaTransitionInstrumentedTest {
         try {
             VpnTestHooks.reportNextHysteriaFailure(HysteriaFailureCode.TARGET_NETWORK_TIMEOUT)
             assertTrue(startAndAwaitTerminal(container.vpnController, profile.id) is VpnConnectionState.Connected)
-            val failure = withTimeout(20_000) {
-                container.vpnController.state.first { it is VpnConnectionState.Error }
-            } as VpnConnectionState.Error
-            assertEquals(HysteriaFailureCode.NO_COMPATIBLE_FALLBACK.name, failure.code)
-            awaitIdle(context)
+            // Owner 2026-12-22: the VPN never drops by itself when its server dies, whatever the protocol.
+            kotlinx.coroutines.delay(20_000)
+            assertTrue(container.vpnController.state.value is VpnConnectionState.Connected)
         } finally {
             cleanupVpn(context, container, profile.id)
         }

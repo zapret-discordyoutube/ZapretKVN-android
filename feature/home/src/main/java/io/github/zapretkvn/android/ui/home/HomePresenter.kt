@@ -55,10 +55,11 @@ data class HomeInput(
 fun HomeInput.effectivePath(): PathStatus =
     if (vpnState is VpnConnectionState.Connected) pathStatus else PathStatus.Ok
 
-/** Подпись и заголовок «Нет связи с сервером» показываются только поверх состояния «Подключено». */
+/** Подпись и заголовок «Сервер не отвечает» показываются только поверх состояния «Подключено». */
 fun HomeInput.isLinkLost(): Boolean = effectivePath() == PathStatus.Lost
 
-const val LINK_LOST_LABEL = "Нет связи с сервером"
+/** The same words as in the Windows app (owner 2026-12-22: say that the VPN does not work). */
+const val LINK_LOST_LABEL = "Сервер не отвечает"
 const val LINK_LOST_CHANGE_SERVER = "Сменить сервер"
 const val PATH_CHECKING_LABEL = "Проверяем связь"
 const val PATH_SWITCHING_LABEL = "Переключение сервера"
@@ -104,7 +105,7 @@ private fun baseStatusLabel(state: VpnConnectionState): String = when (state) {
 
 fun statusTone(state: VpnConnectionState, path: PathStatus = PathStatus.Ok): Tone = when {
     state !is VpnConnectionState.Connected -> baseStatusTone(state)
-    path == PathStatus.Lost -> Tone.Warning
+    path == PathStatus.Lost -> Tone.Bad
     path == PathStatus.Switching || path == PathStatus.Checking -> Tone.Neutral
     else -> baseStatusTone(state)
 }
@@ -154,7 +155,7 @@ fun homeHeadline(stage: HomeStage, input: HomeInput): HomeHeadline {
         HomeStage.Connected -> when (input.effectivePath()) {
             PathStatus.Lost -> HomeHeadline(
                 LINK_LOST_LABEL,
-                "VPN подключён, но данные не идут. Перезапустите VPN или смените сервер.",
+                "VPN сейчас не работает. Приложение само проверяет сервер и продолжит, когда он ответит. Можно выбрать другой.",
             )
             PathStatus.Switching -> HomeHeadline(
                 "Переключаемся на другой сервер",

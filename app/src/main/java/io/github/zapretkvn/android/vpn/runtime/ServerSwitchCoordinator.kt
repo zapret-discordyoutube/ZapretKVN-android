@@ -36,6 +36,9 @@ import io.github.zapretkvn.android.vpn.PathStatus
 import io.github.zapretkvn.android.vpn.VpnController
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import io.github.zapretkvn.outage.OutageStep
+import io.github.zapretkvn.outage.OutageWatch
+import io.github.zapretkvn.outage.ServerCheck
 import io.github.zapretkvn.runtimelog.SlowVideoDetector
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -96,6 +99,17 @@ internal class ServerSwitchCoordinator(
     private val epochClock: () -> Long = { System.currentTimeMillis() },
     /** The way back to the home computer (HomeLanTracker.returnIfHomeAnswers): on the sampling step, only while the screen is on. */
     private val homeReturnTick: (suspend (CoreSession) -> Unit)? = null,
+    /**
+     * The running session's server is confirmed dead and has no spare line. When that server is the home computer, the ordinary
+     * subscription takes over at once (HomeLanTracker.fallbackFromSilentHome), not only at the next start: on 2026-12-22 the
+     * computer lost its own server and the phone stayed on it for three minutes until the person reconnected by hand.
+     */
+    private val onDeadWithoutSpare: (suspend (CoreSession) -> Unit)? = null,
+    /**
+     * The server of a WORKING connection is confirmed dead (owner 2026-12-22: the service must see such a line in the reports, until
+     * then only a failed start was reported): the session, the server's tag, its outbound type and the code of the failure. Once per silence.
+     */
+    private val onServerDied: ((CoreSession, String, String?, HysteriaFailureCode) -> Unit)? = null,
 ) {
     private enum class Operation { Select, Probe, Failover, Smart }
 
@@ -127,6 +141,15 @@ internal class ServerSwitchCoordinator(
     private var failbackJob: Job? = null
     @Volatile private var returnToPickEnabled = true
 
+    /** The rules of a server outage (module :outage, the same as on Windows): when it begins, when it is over, that it is told once. */
+    private val outage = OutageWatch()
+
+    /** The dead server the service has already been told about in this silence. */
+    private var reportedDead: String? = null
+
+    /** The person picks another server while the current one is silent: if the pick fails, the silence is still there. */
+    private var silentBeforeSelect = false
+
     /** Пассивный детектор «подключено, но данные не идут»; без таймеров и своих запросов. */
     private val stallDetector = StallDetector()
 
@@ -138,7 +161,7 @@ internal class ServerSwitchCoordinator(
     /** Раздельные серверы: состояние слотов, их failover, закрепления (docs/SERVICE_SLOTS.md). */
     private val slots = SlotCoordinator(scope, controller, switcher, SlotHostImpl(), clock)
 
-    /** «Нет связи с сервером» показано пользователю (только в акторе). */
+    /** «Сервер не отвечает» показано пользователю (только в акторе). */
     private var pathStatus = PathStatus.Ok
 
     // Читаются из потоков libbox/Android: только volatile-флаги.
@@ -220,6 +243,7 @@ internal class ServerSwitchCoordinator(
         }
         supervisor.reset()
         stallDetector.reset(keepCooldown = false)
+        silentBeforeSelect = pathStatus == PathStatus.Lost || (silentBeforeSelect && pathStatus == PathStatus.Switching)
         setLinkLost(session, false, "сервер выбран вручную")
         ops.clearPendingReplacement()
         session.resetThroughputWindow()
@@ -265,13 +289,25 @@ internal class ServerSwitchCoordinator(
         if (sessions.active() !== session || session.generation != controller.currentGeneration()) return
         val now = epochClock()
         controller.publishUnreachable(session.generation, groupTag, outboundTag, now)
-        setPathStatus(session, PathStatus.Ok, "прежний сервер сохранён")
+        val toSilent = silentBeforeSelect
+        backToPrevious(session, "прежний сервер сохранён")
         timeline("Выбранный ${server(outboundTag)} не ответил на проверку до переключения: прежний сервер не тронут.")
         controller.publishMessage(
             "Сервер ${server(outboundTag)} не ответил, соединение осталось на прежнем. " +
                 "Если он точно рабочий, выберите его ещё раз: приложение попробует без предварительной проверки.",
         )
-        host.showForeground(ForegroundState.Connected)
+        if (!toSilent) host.showForeground(ForegroundState.Connected)
+    }
+
+    /** The pick did not work and the previous server is back: all is well, unless that server was silent itself; then it is asked now. */
+    private fun backToPrevious(session: CoreSession, reason: String) {
+        if (!silentBeforeSelect) {
+            setPathStatus(session, PathStatus.Ok, reason)
+            return
+        }
+        silentBeforeSelect = false
+        setPathStatus(session, PathStatus.Checking, reason)
+        tryServer(session)
     }
 
     private fun onSelectDone(
@@ -286,6 +322,7 @@ internal class ServerSwitchCoordinator(
         when (outcome) {
             SwitchOutcome.Committed -> {
                 notePersonConnected(session, outboundTag)
+                silentBeforeSelect = false
                 setPathStatus(session, PathStatus.Ok, "выбранный сервер подключён")
                 host.showForeground(ForegroundState.Connected)
                 controller.clearConnectionIdentity(session.generation)
@@ -303,7 +340,8 @@ internal class ServerSwitchCoordinator(
             is SwitchOutcome.RolledBack -> {
                 // Прежний сервер возвращён: путь тот же, что был до выбора; профиль
                 // не менялся — отказавший сервер не становился выбранным.
-                setPathStatus(session, PathStatus.Ok, "прежний сервер возвращён")
+                val toSilent = silentBeforeSelect
+                backToPrevious(session, "прежний сервер возвращён")
                 val dead = generateSequence(outcome.error) { it.cause }.filterIsInstance<DeadServerException>().firstOrNull()
                 val failure = VpnFailureStates.from(dead?.cause ?: outcome.error)
                 if (dead != null) {
@@ -320,7 +358,7 @@ internal class ServerSwitchCoordinator(
                         "Сервер ${server(outboundTag)} не прошёл проверку связи, оставлен прежний. ${failure.message}"
                     },
                 )
-                host.showForeground(ForegroundState.Connected)
+                if (!toSilent) host.showForeground(ForegroundState.Connected)
             }
             is SwitchOutcome.CoreUnreachable -> {
                 // Команда в ядро не прошла: состояние селектора неизвестно — полный перезапуск.
@@ -338,6 +376,8 @@ internal class ServerSwitchCoordinator(
         // Только что выбранный сервер ещё поднимает соединения, и его таймауты в логе —
         // не повод для пробы: она отменила бы сам выбор.
         if (operationKind == Operation.Select && operationActive()) return
+        // The silent server is held back and has its own checks: a complaint of the core says nothing new.
+        if (waitingForServer(session)) return
         for (hint in hints) {
             val decision = supervisor.onHint(hint) { currentPlan(session, hint.outboundTag) }
             when (decision) {
@@ -383,6 +423,7 @@ internal class ServerSwitchCoordinator(
             supervisor.abandon()
             return
         }
+        val probed = currentPlan(session)
         val decision = supervisor.onProbeResult(
             episode = episode,
             alive = result !is LivenessResult.Dead,
@@ -400,11 +441,13 @@ internal class ServerSwitchCoordinator(
                 timeline("VPN-сеть Android недоступна для проверки; переключения нет.")
                 if (pathStatus == PathStatus.Checking) setPathStatus(session, PathStatus.Ok, "проверка не выполнена")
             }
-            is LivenessResult.Dead -> if (decision is PathDecision.Ignore) {
+            is LivenessResult.Dead -> if (decision is PathDecision.Switch) {
+                reportDead(session, decision.fromId, probed?.currentType, probeCode)
+            } else if (decision is PathDecision.Ignore) {
                 timeline("Сервер не отвечает (${result.detail}); подходящей замены нет, остаёмся.")
                 // Сервер подтверждённо мёртв, а автоматике действовать нечем: статус не «Подключено».
                 if (decision.reason in PathSupervisor.DEAD_UNRECOVERED_REASONS) {
-                    setLinkLost(session, true, "сервер не отвечает, замены нет")
+                    onServerSilent(session, probed?.currentId, probed?.currentType, probeCode, "сервер не отвечает, замены нет")
                 }
             }
         }
@@ -518,7 +561,7 @@ internal class ServerSwitchCoordinator(
             }
             is SwitchOutcome.RolledBack -> {
                 supervisor.onSwitchResult(episode, committed = false)
-                setLinkLost(session, true, "резервный сервер не прошёл проверку")
+                onServerSilent(session, fromId, null, code, "резервный сервер не прошёл проверку")
                 timeline(
                     "Резервный ${server(toId)} тоже не прошёл проверку " +
                         "(${VpnFailureStates.from(outcome.error).code}): вероятно, сбой сети. " +
@@ -606,7 +649,11 @@ internal class ServerSwitchCoordinator(
     }
 
     /** Сеть под сессией сменилась: окна детектора начинаются заново, антифлап тревог сохраняется. */
-    fun onNetworkReplaced() = stallDetector.reset()
+    fun onNetworkReplaced() {
+        stallDetector.reset()
+        // The silence was measured on the network that is gone.
+        sessions.active()?.takeIf { outage.silent && isCurrent(it) }?.let(::tryServer)
+    }
 
     private fun onStallEvent(session: CoreSession, event: StallEvent?) {
         when (event) {
@@ -622,6 +669,7 @@ internal class ServerSwitchCoordinator(
      * failover с проверкой кандидата. Никаких периодических проб и веера серверов.
      */
     private fun onStallSuspected(session: CoreSession, event: StallEvent.Suspected) {
+        if (waitingForServer(session)) return
         timeline("Подозрение на обрыв связи (${event.kind.name}): ${event.detail}.")
         if (ops.lifecycleBusy() || operationKind == Operation.Select || operationKind == Operation.Failover) {
             timeline("Проверка связи отложена: уже идёт другая операция над сервером.")
@@ -631,7 +679,7 @@ internal class ServerSwitchCoordinator(
         if (plan == null) {
             // Профиль без плана замены (ручной JSON без uri у серверов): переключать
             // не на что, но та же одна проверка через текущий сервер честно покажет
-            // «Нет связи с сервером» вместо молчаливого «Подключено».
+            // «Сервер не отвечает» вместо молчаливого «Подключено».
             timeline("Проверка связи через текущий сервер (автоматической замены для этого профиля нет).")
             if (pathStatus == PathStatus.Ok) setPathStatus(session, PathStatus.Checking, "проверка связи")
             runOperation(Operation.Probe) { previous ->
@@ -662,16 +710,108 @@ internal class ServerSwitchCoordinator(
             }
             LivenessResult.Unknown -> {
                 timeline("VPN-сеть Android недоступна для проверки.")
-                if (pathStatus == PathStatus.Checking) setPathStatus(session, PathStatus.Ok, "проверка не выполнена")
+                if (outage.silent) holdAndWait(session)
+                else if (pathStatus == PathStatus.Checking) setPathStatus(session, PathStatus.Ok, "проверка не выполнена")
             }
             is LivenessResult.Dead -> {
-                timeline("Сервер не отвечает (${result.detail}); автоматической замены для этого профиля нет.")
-                setLinkLost(session, true, "сервер не отвечает, автоматической замены нет")
+                timeline("Сервер не отвечает (${result.detail}).")
+                val plan = currentPlan(session)
+                onServerSilent(
+                    session, plan?.currentId ?: mainServerOf(session), plan?.currentType,
+                    HysteriaFailureCode.TARGET_NETWORK_TIMEOUT, "сервер не отвечает, замены нет",
+                )
             }
         }
     }
 
-    /** «Нет связи с сервером» поднимается или снимается; см. [setPathStatus]. */
+    // ---- The server is silent: say so, hold the connections back, look at it, go on (module :outage) ----
+
+    private fun waitingForServer(session: CoreSession): Boolean = outage.silent && session.serverHeld
+
+    /**
+     * The server of the running session is confirmed silent and there is nothing to go to (owner 2026-12-22: "say that the VPN does not
+     * work instead of pouring errors, and wait until the server is back"). The probe has already waited its own time: no further limit.
+     */
+    private fun onServerSilent(session: CoreSession, tag: String?, type: String?, code: HysteriaFailureCode, reason: String) {
+        if (!isCurrent(session)) return
+        setLinkLost(session, true, reason)
+        when (
+            outage.onTunnelRequest(
+                answered = false, trafficFlows = false, failingForMillis = 0, limitMillis = 0, leaving = false, held = session.serverHeld,
+            )
+        ) {
+            OutageStep.Begin -> {
+                holdAndWait(session)
+                timeline("Новые соединения к серверу придержаны; сервер проверяется сам, пока не ответит.")
+                if (tag != null) reportDead(session, tag, type ?: session.outboundType(tag), code)
+                leaveSilentHome(session)
+            }
+            OutageStep.HoldAgain -> holdAndWait(session)
+            OutageStep.None, OutageStep.End -> Unit
+        }
+    }
+
+    private fun holdAndWait(session: CoreSession) {
+        outage.planCheck(clock())
+        session.holdServer(HOLD_MILLIS)
+    }
+
+    private fun reportDead(session: CoreSession, tag: String, type: String?, code: HysteriaFailureCode) {
+        if (reportedDead == tag) return
+        reportedDead = tag
+        onServerDied?.invoke(session, tag, type, code)
+    }
+
+    private fun leaveSilentHome(session: CoreSession) {
+        onDeadWithoutSpare?.let { leave -> scope.launch { runCatching { leave(session) } } }
+    }
+
+    /** On the sampling step, only while the screen is on (I6-03); with the screen off the hold runs out in the core by itself. */
+    private fun outageTick(session: CoreSession) {
+        if (!isCurrent(session) || !screenInteractive || !outage.checkDue(clock())) return
+        if (ops.lifecycleBusy() || operationActive() || supervisor.busy) return
+        val group = session.primaryGroupTag
+        val tag = mainServerOf(session)
+        runOperation(Operation.Probe) { previous ->
+            previous?.cancelAndJoin()
+            // A real request through the server's own outbound, past the hold: the answer is the native core's own.
+            val check = if (group == null || tag == null) ServerCheck.NotPossible else when (session.checkServerFirst(group, tag)) {
+                RelayVerdict.Alive -> ServerCheck.Answered
+                RelayVerdict.NoResponse -> ServerCheck.NoConnection
+                RelayVerdict.Unknown -> ServerCheck.NotPossible
+            }
+            postToActor { onOutageCheck(session, check) }
+        }
+    }
+
+    private fun onOutageCheck(session: CoreSession, check: ServerCheck) {
+        if (!isCurrent(session) || !outage.silent) return
+        if (outage.onCheck(check, clock())) {
+            tryServer(session)
+            return
+        }
+        session.holdServer(HOLD_MILLIS)
+        // A line that was out itself when the silence began may be back.
+        val plan = currentPlan(session)
+        val hints = latencyHints(session.profileId)
+        if (plan != null && supervisor.spareReady(plan, hints)) {
+            apply(session, supervisor.onConfirmedFailure(plan, hints), HysteriaFailureCode.TARGET_NETWORK_TIMEOUT, "сервер всё ещё молчит")
+        } else {
+            leaveSilentHome(session)
+        }
+    }
+
+    /** The connections go again and the ordinary check through the tunnel decides. */
+    private fun tryServer(session: CoreSession) {
+        session.holdServer(0)
+        runOperation(Operation.Probe) { previous ->
+            previous?.cancelAndJoin()
+            val result = container.vpnLivenessProbe.check()
+            postToActor { onStandaloneProbeDone(session, result) }
+        }
+    }
+
+    /** «Сервер не отвечает» поднимается или снимается; см. [setPathStatus]. */
     private fun setLinkLost(session: CoreSession, lost: Boolean, reason: String) =
         setPathStatus(session, if (lost) PathStatus.Lost else PathStatus.Ok, reason)
 
@@ -682,6 +822,10 @@ internal class ServerSwitchCoordinator(
      */
     private fun setPathStatus(session: CoreSession, status: PathStatus, reason: String) {
         if (pathStatus == status || !isCurrent(session)) return
+        if (status == PathStatus.Ok) {
+            if (outage.reset()) session.holdServer(0)
+            reportedDead = null
+        }
         val previous = pathStatus
         pathStatus = status
         controller.publishPathStatus(session.generation, status)
@@ -693,8 +837,8 @@ internal class ServerSwitchCoordinator(
             },
         )
         val text = when (status) {
-            PathStatus.Lost -> "Нет связи с сервером: $reason."
-            PathStatus.Ok -> if (previous == PathStatus.Lost) "Связь с сервером восстановилась: $reason." else null
+            PathStatus.Lost -> "VPN не работает: $reason. Приложение продолжит само, когда сервер ответит."
+            PathStatus.Ok -> if (previous == PathStatus.Lost) "Сервер снова отвечает, VPN работает: $reason." else null
             PathStatus.Checking, PathStatus.Switching -> null
         }
         text?.let {
@@ -884,7 +1028,10 @@ internal class ServerSwitchCoordinator(
             sessions.active()?.let { session ->
                 applySpeedMonitor(session)
                 applyVideoLoop(session)
-                if (interactive) failbackTick(session)
+                if (interactive) {
+                    outageTick(session)
+                    failbackTick(session)
+                }
             }
         }
     }
@@ -906,7 +1053,7 @@ internal class ServerSwitchCoordinator(
                 val verdict = withContext(Dispatchers.IO) { runCatching { session.sampleFlows().verdict }.getOrNull() }
                 if (verdict != null) postToActor { onVideoVerdict(session, verdict) }
                 // The way back to the person's own server looks at its plan on the same step: no timer of its own, only while the screen is on.
-                postToActor { failbackTick(session) }
+                postToActor { outageTick(session); failbackTick(session) }
                 homeReturnTick?.let { tick -> withContext(Dispatchers.IO) { runCatching { tick(session) } } }
             }
         }
@@ -996,6 +1143,9 @@ internal class ServerSwitchCoordinator(
         slots.onSessionActivated(session)
         applyVideoLoop(session)
         // Новая сессия: прежние окна, антифлап и «Нет связи» относились к другому подключению.
+        outage.reset()
+        reportedDead = null
+        silentBeforeSelect = false
         stallDetector.reset(keepCooldown = false)
         pathStatus = PathStatus.Ok
         // Единый поток трафика сессии (CoreSession.trafficSamples) — единственный вход детектора.
@@ -1050,6 +1200,12 @@ internal class ServerSwitchCoordinator(
     private fun smartBusy(): Boolean = ops.lifecycleBusy() || supervisor.busy
 
     private companion object {
+        /**
+         * How long the core refuses new connections to a silent server without a word from the app: longer than the longest pause between
+         * two checks with the check itself, short enough that a phone with its screen off soon tries a server that is back.
+         */
+        const val HOLD_MILLIS = 90_000L
+
         /** A failed line's subscription is fetched again at most this often per profile (the same 10 minutes as Windows). */
         const val REFRESH_ON_FAILURE_MILLIS = 10L * 60 * 1000
 

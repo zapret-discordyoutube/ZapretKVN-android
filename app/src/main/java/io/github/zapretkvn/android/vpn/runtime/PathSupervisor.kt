@@ -185,14 +185,9 @@ internal class PathSupervisor(
         if (candidate == null) {
             state = State.Idle
             mutedUntil[plan.currentId] = now + FALSE_ALARM_MUTE_MILLIS
-            return if (plan.currentType == HYSTERIA_TYPE) {
-                PathDecision.Terminate(
-                    HysteriaFailureCode.NO_COMPATIBLE_FALLBACK,
-                    "Совместимый резервный сервер не найден.",
-                )
-            } else {
-                PathDecision.Ignore(REASON_NO_CANDIDATE)
-            }
+            // Every protocol waits for its server (owner 2026-12-22 «в любом случае … ждать, когда сервер восстановится»); a Hysteria
+            // session used to end here, and the programs went on past the VPN.
+            return PathDecision.Ignore(REASON_NO_CANDIDATE)
         }
         if (switchTimes.size >= MAX_SWITCHES_PER_WINDOW) {
             state = State.Idle
@@ -267,6 +262,14 @@ internal class PathSupervisor(
         return rank(plan, hints, deadUntil.keys, avoidUntil.keys)
     }
 
+    /** While the server is waited for: is there a line to go to now (one that was out has come back), with no episode or pause in the way. */
+    fun spareReady(plan: FailoverPlan, hints: Map<String, LatencyHint>): Boolean {
+        val now = monotonicMillis()
+        if (state != State.Idle || now < networkWideHoldUntil) return false
+        pruneSwitches(now)
+        return switchTimes.size < MAX_SWITCHES_PER_WINDOW && candidates(plan, hints).isNotEmpty()
+    }
+
     private fun pruneSwitches(now: Long) {
         while (switchTimes.isNotEmpty() && now - switchTimes.first() >= SWITCH_WINDOW_MILLIS) {
             switchTimes.removeFirst()
@@ -279,7 +282,7 @@ internal class PathSupervisor(
         /**
          * Причины [PathDecision.Ignore] после подтверждённо мёртвого сервера: сервер не
          * отвечает, а действовать автоматике нечем. Для них пользователю показывается
-         * «Нет связи с сервером» (остальные Ignore — устаревший сигнал или ложная тревога).
+         * «Сервер не отвечает» (остальные Ignore — устаревший сигнал или ложная тревога).
          */
         const val REASON_NO_CANDIDATE = "no candidate"
         const val REASON_SWITCH_RATE_LIMIT = "switch rate limit"

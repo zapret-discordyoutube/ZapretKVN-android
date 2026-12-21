@@ -161,7 +161,7 @@ class HomeUiInstrumentedTest {
         // Сервер не отвечает, замены нет: поверх «Подключено» подпись, перезапуск и смена сервера.
         container.vpnController.publishPathStatus(generation, PathStatus.Lost)
         composeRule.waitUntil(10_000) {
-            composeRule.onAllNodesWithText("Нет связи с сервером").fetchSemanticsNodes().isNotEmpty()
+            composeRule.onAllNodesWithText("Сервер не отвечает").fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.onNodeWithText("VPN подключён").assertDoesNotExist()
         composeRule.onNodeWithText("Перезапустить").assertExists()
@@ -174,7 +174,7 @@ class HomeUiInstrumentedTest {
             VpnConnectionState.Connected(profile, "Daily VPN", System.currentTimeMillis()),
         )
         composeRule.waitUntil(10_000) {
-            composeRule.onAllNodesWithText("Нет связи с сервером").fetchSemanticsNodes().isEmpty()
+            composeRule.onAllNodesWithText("Сервер не отвечает").fetchSemanticsNodes().isEmpty()
         }
         composeRule.onNodeWithText("VPN подключён").assertExists()
     }

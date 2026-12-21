@@ -288,6 +288,21 @@ internal class ClientReporter(
         }
     }
 
+    /**
+     * The server [tag] of a WORKING connection died (owner 2026-12-22: "send a report so that the VPN project sees that the server does
+     * not work"). It goes as an ordinary failed attempt on that line, with the path check to the server: the service marks lines by these.
+     */
+    fun onServerDied(generation: Long, tag: String, outboundType: String?, code: String, target: ProbeTarget?, keyFp: String = "") {
+        val at = now()
+        scope.launch {
+            runCatching {
+                val ref = serverIds.lookup(tag, outboundType)
+                val facts = AttemptFacts(coreCode = code.takeIf(String::isNotBlank), networkLost = false, udpTransport = target?.udp == true)
+                onFailure(PendingFailure(generation, tag, ref, facts, 0, at, target, outboundType, null, null, keyFp = if (ref != null) keyFp else ""))
+            }.onFailure { log("client-report: a server that died was not recorded: ${it.javaClass.simpleName}") }
+        }
+    }
+
     private suspend fun onFailure(pending: PendingFailure) {
         pending.prevReportId = prevFor(lineKey(pending.ref, pending.target, pending.tag), pending.attemptedAt, pending.reportId)
         failureLock.lock()

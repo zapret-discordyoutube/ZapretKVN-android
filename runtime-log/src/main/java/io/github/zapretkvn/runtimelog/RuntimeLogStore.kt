@@ -40,6 +40,11 @@ class RuntimeLogStore(
      * не выполняется на потоке вызывающего, [log] остаётся мгновенным.
      */
     private val transform: (LogRecord) -> LogRecord = { it },
+    /**
+     * What is written in place of a line, on the writer thread, before [transform]: null = the line as it is, an empty list = nothing (a
+     * complaint repeated many times a minute), several = the line and the counts of what was held back.
+     */
+    private val fold: (LogRecord) -> List<LogRecord>? = { null },
 ) : Closeable {
     init {
         require(segmentBytes in 1 until maxTotalBytes) { "segmentBytes must be below maxTotalBytes" }
@@ -216,7 +221,7 @@ class RuntimeLogStore(
             queue.drainTo(batch, BATCH_SIZE - 1)
             for (item in batch) {
                 when (item) {
-                    is Entry -> write(item.record)
+                    is Entry -> writeFolded(item.record)
                     is Flush -> {
                         flushStream()
                         item.done.countDown()
@@ -238,6 +243,20 @@ class RuntimeLogStore(
         }
         flushStream()
         closeSegment()
+    }
+
+    private fun writeFolded(record: LogRecord) {
+        val instead = try {
+            fold(record)
+        } catch (_: RuntimeException) {
+            null
+        }
+        if (instead == null) {
+            write(record)
+            return
+        }
+        if (record !in instead) filtered.incrementAndGet()
+        instead.forEach(::write)
     }
 
     private fun write(original: LogRecord) {

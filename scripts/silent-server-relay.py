@@ -1,0 +1,71 @@
+#!/usr/bin/env python3
+"""The way to a real server that a device test can cut and give back (SilentServerInstrumentedTest).
+
+Run it on the machine of the emulator (10.0.2.2 of the guest is its loopback): scripts/silent-server-relay.py
+Port 28443 carries connections to the target. Port 28444 takes one command a connection:
+  target HOST:PORT | open | cut (accepted connections stay without a byte) | count (connections accepted so far)
+"""
+import asyncio
+
+state = {"target": None, "open": True, "count": 0}
+held = set()
+
+
+def drop():
+    for writer in list(held):
+        writer.transport.abort()
+    held.clear()
+
+
+async def pipe(reader, writer):
+    try:
+        while data := await reader.read(65536):
+            writer.write(data)
+            await writer.drain()
+    except OSError:
+        pass
+    finally:
+        writer.close()
+
+
+async def carry(reader, writer):
+    state["count"] += 1
+    held.add(writer)
+    if not state["open"] or state["target"] is None:
+        return
+    try:
+        r, w = await asyncio.open_connection(*state["target"])
+    except OSError:
+        writer.transport.abort()
+        return
+    held.add(w)
+    await asyncio.gather(pipe(reader, w), pipe(r, writer))
+    held.discard(w)
+    held.discard(writer)
+
+
+async def control(reader, writer):
+    command, _, rest = (await reader.readline()).decode().strip().partition(" ")
+    answer = "ok"
+    if command == "target":
+        host, _, port = rest.rpartition(":")
+        state["target"] = (host, int(port))
+    elif command in ("open", "cut"):
+        state["open"] = command == "open"
+        drop()
+    elif command == "count":
+        answer = str(state["count"])
+    else:
+        answer = "?"
+    writer.write((answer + "\n").encode())
+    await writer.drain()
+    writer.close()
+
+
+async def main():
+    a = await asyncio.start_server(carry, "127.0.0.1", 28443)
+    b = await asyncio.start_server(control, "127.0.0.1", 28444)
+    await asyncio.gather(a.serve_forever(), b.serve_forever())
+
+
+asyncio.run(main())

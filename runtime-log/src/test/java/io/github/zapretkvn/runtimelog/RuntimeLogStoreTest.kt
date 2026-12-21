@@ -59,6 +59,27 @@ class RuntimeLogStoreTest {
     }
 
     @Test
+    fun `a folded complaint is counted, the lines around it stay, a failing fold loses nothing`() {
+        // The rule itself (what is a repeat) is module :outage; here: what the store does with its answers.
+        var calls = 0
+        val store = RuntimeLogStore(dir, 1_000_000, 100_000, fold = { line ->
+            when {
+                line.text == "boom" -> throw IllegalStateException()
+                line.level != 2 -> null
+                ++calls <= 2 -> null
+                calls == 5 -> listOf(line.copy(text = "ещё 2 таких же"), line)
+                else -> emptyList()
+            }
+        }).also(stores::add)
+        repeat(5) { store.log(LogLayer.Outbound, 2, "dial: refused $it") }
+        store.log(LogLayer.App, 4, "after")
+        store.log(LogLayer.App, 4, "boom")
+        assertTrue(store.flush())
+        assertEquals(listOf("dial: refused 0", "dial: refused 1", "ещё 2 таких же", "dial: refused 4", "after", "boom"), decodeAll().map { it.text })
+        assertEquals(2L, store.info().filteredLines)
+    }
+
+    @Test
     fun `an idle writer sleeps untimed once its lines are on disk and still flushes new lines by itself`() {
         val store = store(max = 1_000_000, segment = 100_000)
         fun writerStates() = Thread.getAllStackTraces().keys.filter { it.name == "runtime-log-writer" && it.isAlive }.map { it.state }
