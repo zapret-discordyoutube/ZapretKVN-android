@@ -8,6 +8,9 @@ set -euo pipefail
 # Each repository's tests check that its own consumers (the Kotlin list; next's AlwaysProxyListTests on the shipped template) match its copy;
 # this script checks that the two copies match each other. Run by scripts/prepare-release.sh before a release.
 #
+# Without arguments it also compares shared/outage-cases.json, the cases both outage modules are tested on, and
+# shared/region-locked-domains.json, the names of the services that refuse a Russian address themselves.
+#
 # Usage: scripts/check-shared-routing-list.sh [ANDROID_FILE WINDOWS_FILE]   (defaults to the two repository paths)
 # Exit codes: 0 identical; 1 different or missing; 2 usage. A missing Windows repository is reported, not ignored.
 
@@ -24,6 +27,16 @@ elif [[ $# -eq 2 ]]; then
 else
     echo "Usage: $0 [ANDROID_FILE WINDOWS_FILE]" >&2
     exit 2
+fi
+
+if [[ $# -eq 0 ]] && ! cmp "$PROJECT_ROOT/shared/outage-cases.json" "$WINDOWS_ROOT/shared/outage-cases.json"; then
+    echo "check-shared-routing-list: the outage cases (the :outage module and Kvn.Outage are held to one file) differ or are missing" >&2
+    exit 1
+fi
+
+if [[ $# -eq 0 ]] && ! cmp "$PROJECT_ROOT/shared/region-locked-domains.json" "$WINDOWS_ROOT/shared/region-locked-domains.json"; then
+    echo "check-shared-routing-list: the names of the services that refuse a Russian address (RegionLockedDomains, Kvn.Slots/RegionLocked) differ or are missing" >&2
+    exit 1
 fi
 
 for file in "$ANDROID_FILE" "$WINDOWS_FILE"; do

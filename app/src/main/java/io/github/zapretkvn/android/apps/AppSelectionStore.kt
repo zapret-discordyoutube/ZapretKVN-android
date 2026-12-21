@@ -131,6 +131,8 @@ class AppSelectionStore(context: Context) {
                     ).toMutableSet()
                     blocked -= normalized
                     preferences[BLOCKED_PACKAGES] = blocked
+                    // Ticking Gemini takes the Google app along (the assistant runs inside it); unticking the Google app later is kept.
+                    if (normalized == GEMINI_PACKAGE) packages += withGeminiCompanion(packages, blocked) - packages
                 } else {
                     packages -= normalized
                 }

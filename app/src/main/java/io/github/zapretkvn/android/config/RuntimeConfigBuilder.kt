@@ -776,6 +776,8 @@ object RuntimeConfigBuilder {
                 selectedProxyTag?.let { proxyTag ->
                     // Имена, которые блокируются и с российским адресом, идут через VPN раньше RU-direct.
                     add(ForcedProxyDomains.rule(proxyTag))
+                    // ChatGPT, Claude and Gemini refuse a Russian address themselves (2026-12-22).
+                    RegionLockedDomains.namesFor(root, existing, proxyTag).takeIf { it.isNotEmpty() }?.let { add(RegionLockedDomains.rule(it, proxyTag)) }
                 }
             }
             route["rules"] = JsonArray(generatedRouteRules + existing)
@@ -975,6 +977,9 @@ object RuntimeConfigBuilder {
         // sites, "Russia through VPN") the catch-all would send them to the system resolver, which picks a cache
         // address for the phone's network while the video leaves through the node (review 2026-11-14).
         result += ForcedProxyDomains.dnsRule(SECURE_DNS_TAG, proxyIpv4Only)
+        val profileRules = ((root["route"] as? JsonObject)?.get("rules") as? JsonArray).orEmpty().filterNot(::isGeneratedRouteRule)
+        RegionLockedDomains.namesFor(root, profileRules, selectedProxyTag).takeIf { it.isNotEmpty() }
+            ?.let { result += RegionLockedDomains.dnsRule(it, SECURE_DNS_TAG, proxyIpv4Only) }
         if (healthHostsViaNode) {
             // Health-хосты route-правилом идут через выбранный proxy, поэтому и имя
             // обязано разрешаться по пути пользователя (DNS узла), даже когда
@@ -1292,6 +1297,7 @@ object RuntimeConfigBuilder {
         val rule = element as? JsonObject ?: return false
         if (isPrivateDnsRouteRule(rule)) return true
         if (ForcedProxyDomains.isForcedRule(rule)) return true
+        if (RegionLockedDomains.isOwnRule(rule)) return true
         // Slot rules (docs/SERVICE_SLOTS.md) go to a `zapret-slot-<id>` selector; a rebuild replaces them.
         if (rule.string("action") == "route" && rule.string("outbound")?.startsWith(SlotSelectors.PREFIX) == true) return true
         return rule.string("action") == "hijack-dns" &&

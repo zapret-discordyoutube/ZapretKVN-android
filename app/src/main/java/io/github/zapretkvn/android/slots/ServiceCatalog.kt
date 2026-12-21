@@ -1,5 +1,6 @@
 package io.github.zapretkvn.android.slots
 
+import io.github.zapretkvn.android.config.RegionLockedDomains
 import io.github.zapretkvn.android.slots.telegram.TelegramSlot
 import io.github.zapretkvn.android.slots.youtube.YoutubeSlot
 
@@ -48,18 +49,18 @@ object ServiceCatalog {
             ServiceSpec(
                 OPENAI, "ChatGPT и Codex", "Приложение ChatGPT и сайты OpenAI", GROUP_AI,
                 packages = setOf("com.openai.chatgpt"),
-                domainSuffixes = setOf("openai.com", "chatgpt.com", "oaistatic.com", "oaiusercontent.com", "sora.com"),
+                domainSuffixes = RegionLockedDomains.openai.toSet(),
             ),
             ServiceSpec(
                 ANTHROPIC, "Claude", "Приложение Claude и сайты Anthropic", GROUP_AI,
                 packages = setOf("com.anthropic.claude"),
-                domainSuffixes = setOf("anthropic.com", "claude.ai", "claude.com"),
+                domainSuffixes = RegionLockedDomains.anthropic.toSet(),
             ),
             ServiceSpec(
                 GEMINI, "Gemini", "Приложение Gemini, Gemini в приложении Google, AI Studio, NotebookLM", GROUP_AI,
                 // The Gemini assistant runs inside the Google app, so that app belongs here (as the old AI slot had it).
                 packages = setOf("com.google.android.apps.bard", "com.google.android.googlequicksearchbox", "com.google.android.apps.labs.language.tailwind"),
-                domainSuffixes = setOf("gemini.google.com", "generativelanguage.googleapis.com", "aistudio.google.com", "notebooklm.google.com"),
+                domainSuffixes = RegionLockedDomains.gemini.toSet(),
             ),
             ServiceSpec(
                 OTHER_AI, "Другие ИИ", "Perplexity, DeepSeek, Grok, Copilot, Mistral", GROUP_AI,
