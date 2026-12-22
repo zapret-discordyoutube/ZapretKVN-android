@@ -55,7 +55,7 @@ class StallDetectorTest {
     fun `a real silent server is suspected within twenty seconds`() {
         val runs = javaClass.getResource("/real_silent_server_traffic.tsv")!!.readText().lines()
             .filter { it.isNotBlank() && !it.startsWith("#") }.map { it.split('\t').map(String::toLong) }.groupBy { it[0] }
-        assertEquals(2, runs.size)
+        assertEquals(3, runs.size)
         for ((run, windows) in runs) {
             val fresh = StallDetector()
             var now = 100_000L
@@ -95,6 +95,17 @@ class StallDetectorTest {
         repeat(StallDetector.QUIET_WINDOWS) { assertNull(tick(uplink = 10, downlink = 0)) }
         assertNull(blackHole())
         assertNull(blackHole())
+    }
+
+    /** Answered or closed connections are not waiting ones, and a few open idle ones are not either. */
+    @Test
+    fun `open connections that got their answer are not a stall`() {
+        tick(0, 0, connections = 1)
+        assertNull(tick(uplink = 3_000, downlink = 40_000, connections = 12) as? StallEvent.Suspected)
+        repeat(12) { assertNull(tick(uplink = 0, downlink = 0, connections = 12)) }
+        repeat(12) { assertNull(tick(uplink = 0, downlink = 0, connections = 14)) }
+        assertNull(tick(uplink = 0, downlink = 0, connections = 18))
+        repeat(12) { assertNull(tick(uplink = 0, downlink = 0, connections = 2)) }
     }
 
     @Test

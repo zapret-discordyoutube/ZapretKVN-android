@@ -28,6 +28,9 @@ internal sealed interface StallEvent {
  * Сигнал трафика: отсчёты складываются в окна по [windowMillis]. Окно
  * подозрительное, если исходящий трафик вырос не меньше чем на
  * [UPLINK_MIN_BYTES], а входящий почти не вырос (меньше [DOWNLINK_FLAT_MAX_BYTES]).
+ * Так же подозрительно окно без ответов, за которое открытых соединений стало больше на [WAITING_CONNECTIONS_MIN]
+ * и больше: сервер принимает соединение и молчит до конца рукопожатия (SOCKS5 компьютера), байты программы ещё
+ * не посчитаны, исходящий стоит на нуле. Пока эти соединения висят, окно без новых тоже подозрительно (замер 2026-12-22: 90 висящих соединений за две минуты, тревоги не было).
  * Открыты ли соединения в конце окна, не важно: программа, не дождавшись ответа, успевает
  * их закрыть. Подозрение возникает после [stalledWindows] таких окон. Тишина (исходящий не растёт) — не смерть: она серию
  * не продлевает, но и не обрывает сразу, потому что программы повторяют запросы волнами
@@ -56,6 +59,10 @@ internal class StallDetector(
     private var windowStartAt = Long.MIN_VALUE
     private var windowStartUplink = 0L
     private var windowStartDownlink = 0L
+    private var windowStartConnections = 0
+
+    /** Столько открытых соединений значат, что неотвеченные всё ещё висят; [NOBODY_WAITS] — таких нет. */
+    private var waitingLevel = NOBODY_WAITS
     private var stalledStreak = 0
     private var quietStreak = 0
 
@@ -80,6 +87,8 @@ internal class StallDetector(
     fun reset(keepCooldown: Boolean = true) {
         windowStartAt = Long.MIN_VALUE
         stalledStreak = 0
+        quietStreak = 0
+        waitingLevel = NOBODY_WAITS
         lastSampleAt = Long.MIN_VALUE
         lastDownlinkGrowthAt = Long.MIN_VALUE
         observedSince = Long.MIN_VALUE
@@ -106,6 +115,7 @@ internal class StallDetector(
         ) {
             // Пауза в отсчётах или откат счётчиков: прежние выводы устарели.
             stalledStreak = 0
+            waitingLevel = NOBODY_WAITS
             dnsFailureAt.clear()
             lastDownlinkGrowthAt = Long.MIN_VALUE
             observedSince = now
@@ -119,9 +129,11 @@ internal class StallDetector(
 
         val uplink = sample.uplinkTotal - windowStartUplink
         val downlink = sample.downlinkTotal - windowStartDownlink
+        val waiting = sample.connections - windowStartConnections
         val elapsed = now - windowStartAt
         startWindow(sample)
 
+        if (downlink >= DOWNLINK_FLAT_MAX_BYTES) waitingLevel = NOBODY_WAITS
         if (downlink >= RECOVERY_DOWNLINK_BYTES) {
             stalledStreak = 0
             return StallEvent.Recovered
@@ -130,9 +142,13 @@ internal class StallDetector(
             stalledStreak = 0
             return null
         }
-        if (uplink < UPLINK_MIN_BYTES) {
+        if (waiting >= WAITING_CONNECTIONS_MIN && waitingLevel == NOBODY_WAITS) waitingLevel = sample.connections
+        if (uplink < UPLINK_MIN_BYTES && sample.connections < waitingLevel) {
             quietStreak += 1
-            if (quietStreak >= quietWindows) stalledStreak = 0
+            if (quietStreak >= quietWindows) {
+                stalledStreak = 0
+                waitingLevel = NOBODY_WAITS
+            }
             return null
         }
         quietStreak = 0
@@ -142,8 +158,8 @@ internal class StallDetector(
         return suspect(
             now,
             StallKind.Traffic,
-            "исходящий трафик растёт, входящий нет ${stalledWindows} окон " +
-                "(последнее: +${uplink} Б вверх, +${downlink} Б вниз за ${elapsed / 1_000} с, соединений: ${sample.connections})",
+            "программы ждут ответа, входящего трафика нет ${stalledWindows} окон " +
+                "(последнее: +${uplink} Б вверх, +${downlink} Б вниз за ${elapsed / 1_000} с, соединений: ${sample.connections}, новых: $waiting)",
         )
     }
 
@@ -176,6 +192,7 @@ internal class StallDetector(
         if (lastAlarmAt != Long.MIN_VALUE && now - lastAlarmAt < alarmCooldownMillis) return null
         lastAlarmAt = now
         stalledStreak = 0
+        waitingLevel = NOBODY_WAITS
         dnsFailureAt.clear()
         return StallEvent.Suspected(kind, detail)
     }
@@ -184,6 +201,7 @@ internal class StallDetector(
         windowStartAt = sample.elapsedRealtimeMillis
         windowStartUplink = sample.uplinkTotal
         windowStartDownlink = sample.downlinkTotal
+        windowStartConnections = sample.connections
     }
 
     companion object {
@@ -203,6 +221,10 @@ internal class StallDetector(
 
         /** Меньший рост исходящего — тишина: приложения ничего не отправляют. */
         const val UPLINK_MIN_BYTES = 200L
+
+        /** На столько больше открытых соединений за окно без ответов: программы просят, а сервер не отвечает даже на рукопожатие. */
+        const val WAITING_CONNECTIONS_MIN = 3
+        private const val NOBODY_WAITS = Int.MAX_VALUE
 
         /** Рост входящего меньше этого — фоновый шум, а не ответы серверов. */
         const val DOWNLINK_FLAT_MAX_BYTES = 512L
