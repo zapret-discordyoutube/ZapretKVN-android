@@ -53,6 +53,7 @@ import io.github.zapretkvn.android.apps.AppsUiState
 import io.github.zapretkvn.android.apps.InstalledApp
 import io.github.zapretkvn.android.ui.AppPickerMode
 import io.github.zapretkvn.core.designsystem.Spacing
+import io.github.zapretkvn.core.designsystem.TextWithSide
 import io.github.zapretkvn.core.designsystem.Tone
 import io.github.zapretkvn.core.designsystem.ZapretIcons
 import io.github.zapretkvn.core.designsystem.ZapretTopBar
@@ -280,26 +281,26 @@ private fun SectionHeaderRow(
     actionLabel: String? = null,
     onAction: () -> Unit = {},
 ) {
-    Row(
+    TextWithSide(
         modifier = Modifier
             .fillMaxWidth()
             .background(MaterialTheme.colorScheme.surface)
             .heightIn(min = 48.dp)
             .padding(start = Spacing.l, end = Spacing.s),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(Spacing.s),
+        gap = Spacing.s,
+        lineGap = 0.dp,
+        side = {
+            if (actionLabel != null) {
+                TextButton(onClick = onAction) { Text(actionLabel) }
+            }
+        },
     ) {
         Text(
             "$title ($count)",
             style = MaterialTheme.typography.labelLarge,
             color = MaterialTheme.colorScheme.primary,
-            modifier = Modifier
-                .weight(1f)
-                .semantics { heading() },
+            modifier = Modifier.semantics { heading() },
         )
-        if (actionLabel != null) {
-            TextButton(onClick = onAction) { Text(actionLabel) }
-        }
     }
 }
 
@@ -320,13 +321,14 @@ private fun Notice(text: String, tone: Tone, onRetry: () -> Unit) {
             tint = onToneContainer(tone),
             modifier = Modifier.size(20.dp),
         )
-        Text(
-            text,
-            style = MaterialTheme.typography.bodyMedium,
-            color = onToneContainer(tone),
+        TextWithSide(
             modifier = Modifier.weight(1f),
-        )
-        TextButton(onClick = onRetry) { Text("Повторить") }
+            gap = Spacing.s,
+            lineGap = 0.dp,
+            side = { TextButton(onClick = onRetry) { Text("Повторить") } },
+        ) {
+            Text(text, style = MaterialTheme.typography.bodyMedium, color = onToneContainer(tone))
+        }
     }
 }
 
@@ -334,22 +336,16 @@ private fun Notice(text: String, tone: Tone, onRetry: () -> Unit) {
 @Composable
 private fun SelectionBar(count: Int, onDone: () -> Unit) {
     Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
-        Row(
+        TextWithSide(
             modifier = Modifier
                 .fillMaxWidth()
                 .windowInsetsPadding(
                     WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal),
                 )
                 .padding(horizontal = Spacing.l, vertical = Spacing.s),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(Spacing.m),
+            side = { Button(onClick = onDone) { Text("Готово") } },
         ) {
-            Text(
-                "Выбрано $count",
-                style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier.weight(1f),
-            )
-            Button(onClick = onDone) { Text("Готово") }
+            Text("Выбрано $count", style = MaterialTheme.typography.titleMedium)
         }
     }
 }

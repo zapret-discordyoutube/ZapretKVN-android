@@ -23,6 +23,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import io.github.zapretkvn.core.designsystem.Spacing
+import io.github.zapretkvn.core.designsystem.TextWithSide
 import io.github.zapretkvn.core.designsystem.Tone
 import io.github.zapretkvn.core.designsystem.ZapretCard
 import io.github.zapretkvn.core.designsystem.ZapretIcons
@@ -53,20 +54,27 @@ fun UpdateBanner(
                 tint = onToneContainer(Tone.Accent),
                 modifier = Modifier.size(20.dp),
             )
-            Text(
-                ui.text,
-                style = MaterialTheme.typography.bodyMedium,
-                color = onToneContainer(Tone.Accent),
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(vertical = Spacing.s)
-                    .semantics { liveRegion = LiveRegionMode.Polite },
-            )
-            ui.action?.let { action ->
-                TextButton(
-                    onClick = { onAction(action) },
-                    modifier = Modifier.heightIn(min = 48.dp).testTag("update-banner-action"),
-                ) { Text(action.label) }
+            TextWithSide(
+                modifier = Modifier.weight(1f),
+                gap = Spacing.xs,
+                lineGap = 0.dp,
+                side = {
+                    ui.action?.let { action ->
+                        TextButton(
+                            onClick = { onAction(action) },
+                            modifier = Modifier.heightIn(min = 48.dp).testTag("update-banner-action"),
+                        ) { Text(action.label) }
+                    }
+                },
+            ) {
+                Text(
+                    ui.text,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = onToneContainer(Tone.Accent),
+                    modifier = Modifier
+                        .padding(vertical = Spacing.s)
+                        .semantics { liveRegion = LiveRegionMode.Polite },
+                )
             }
             if (ui.dismissible) {
                 IconButton(onClick = onDismiss, modifier = Modifier.size(48.dp)) {

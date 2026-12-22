@@ -108,6 +108,8 @@ class ServersPresenterTest {
         val never = latencyDisplay(LatencyProbeState.Failed(LatencyFailure.NoResponse, null, now - 8 * 60_000L), now)
         assertEquals(DASH, never.value)
         assertEquals("не отвечал 8 мин назад", never.word)
+        assertEquals("the one-line compact row shows the phrase without the age", "не отвечал", never.brief)
+        assertEquals("a word that is short already stays", "не проверен", latencyDisplay(null, now).brief)
         assertFalse(never.answeredBefore)
     }
 

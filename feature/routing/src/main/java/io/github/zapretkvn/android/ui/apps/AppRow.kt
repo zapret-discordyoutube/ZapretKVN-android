@@ -23,6 +23,7 @@ import androidx.compose.ui.unit.dp
 import io.github.zapretkvn.android.apps.InstalledApp
 import io.github.zapretkvn.core.designsystem.Monogram
 import io.github.zapretkvn.core.designsystem.Spacing
+import io.github.zapretkvn.core.designsystem.TextWithSide
 import io.github.zapretkvn.core.designsystem.Tone
 import io.github.zapretkvn.core.designsystem.toneColor
 
@@ -84,30 +85,26 @@ internal fun appNote(app: InstalledApp, showSuggestion: Boolean): String = build
 /** Пакет из списка, которого уже нет на устройстве: его можно убрать из выбора. */
 @Composable
 internal fun MissingAppRow(packageName: String, blocked: Boolean, onRemove: () -> Unit) {
-    Row(
+    TextWithSide(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 64.dp)
             .padding(horizontal = Spacing.l, vertical = Spacing.s),
-        horizontalArrangement = Arrangement.spacedBy(Spacing.m),
-        verticalAlignment = Alignment.CenterVertically,
+        side = { TextButton(onClick = onRemove) { Text("Убрать") } },
     ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                packageName,
-                style = MaterialTheme.typography.bodyMedium,
-                fontFamily = FontFamily.Monospace,
-            )
-            Text(
-                if (blocked) {
-                    "Приложение удалено или недоступно. Блокировка будет пропущена."
-                } else {
-                    "Приложение удалено или недоступно и будет пропущено при подключении."
-                },
-                style = MaterialTheme.typography.bodySmall,
-                color = toneColor(Tone.Bad),
-            )
-        }
-        TextButton(onClick = onRemove) { Text("Убрать") }
+        Text(
+            packageName,
+            style = MaterialTheme.typography.bodyMedium,
+            fontFamily = FontFamily.Monospace,
+        )
+        Text(
+            if (blocked) {
+                "Приложение удалено или недоступно. Блокировка будет пропущена."
+            } else {
+                "Приложение удалено или недоступно и будет пропущено при подключении."
+            },
+            style = MaterialTheme.typography.bodySmall,
+            color = toneColor(Tone.Bad),
+        )
     }
 }

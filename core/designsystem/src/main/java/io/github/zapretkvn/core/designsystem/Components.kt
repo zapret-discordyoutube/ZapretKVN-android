@@ -139,14 +139,13 @@ fun CardTitle(
                 modifier = Modifier.size(20.dp),
             )
         }
-        Text(
-            title,
-            style = MaterialTheme.typography.titleMedium,
-            modifier = Modifier
-                .weight(1f)
-                .semantics { heading() },
-        )
-        action?.invoke(this)
+        TextWithSide(modifier = Modifier.weight(1f), gap = Spacing.s, side = { action?.invoke(this) }) {
+            Text(
+                title,
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.semantics { heading() },
+            )
+        }
     }
 }
 
@@ -178,6 +177,7 @@ fun SettingsRow(
     iconTint: Color = MaterialTheme.colorScheme.onSurfaceVariant,
     onClick: (() -> Unit)? = null,
     showChevron: Boolean = onClick != null,
+    /** Only something of a constant size (icon, check mark). A phrase belongs to [subtitle] or to [TextWithSide]: here it would squeeze the title. */
     trailing: (@Composable () -> Unit)? = null,
 ) {
     Row(
@@ -414,7 +414,7 @@ fun EmptyState(
     }
 }
 
-/** Строка «ключ — значение» для фактов: IP, время, версия. Значение переносится. */
+/** Строка «ключ — значение» для фактов: IP, время, версия. Длинное значение уходит под подпись. */
 @Composable
 fun FactRow(
     label: String,
@@ -422,24 +422,24 @@ fun FactRow(
     modifier: Modifier = Modifier,
     valueTone: Tone? = null,
 ) {
-    Row(
+    TextWithSide(
         modifier = modifier
             .fillMaxWidth()
             .semantics(mergeDescendants = true) {},
-        horizontalArrangement = Arrangement.spacedBy(Spacing.m),
+        lineGap = 0.dp,
+        verticalAlignment = Alignment.Top,
+        side = {
+            Text(
+                value,
+                style = MaterialTheme.typography.bodyMedium,
+                color = valueTone?.let { toneColor(it) } ?: MaterialTheme.colorScheme.onSurface,
+            )
+        },
     ) {
         Text(
             label,
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.weight(0.42f),
-        )
-        Text(
-            value,
-            style = MaterialTheme.typography.bodyMedium,
-            color = valueTone?.let { toneColor(it) } ?: MaterialTheme.colorScheme.onSurface,
-            textAlign = TextAlign.End,
-            modifier = Modifier.weight(0.58f),
         )
     }
 }

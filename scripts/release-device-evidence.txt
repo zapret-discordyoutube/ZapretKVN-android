@@ -1,4 +1,5 @@
 # ADB/device checks actually run for one release (create-release-bundle.sh).
-# The first non-comment line must be "tag: v0.7.2
-Release attestation: host-verified; Android TV emulator (API 36, x86_64) ADB-verified; physical device not verified.
-Эмулятор Android TV, API 36, отладочная сборка исходников этого выпуска: 0.7.1 в списке программ ТВ нет, новая сборка есть (баннер на экране «Apps»), открывается, управляется пультом (вкладки, настройки, главная кнопка, «С телефона»). В размере телефона окно «Отправить с телефона» прежнее. Подключение VPN на этом эмуляторе не проверялось. Физический телевизор не проверялся.
+# The first non-comment line must be "tag: vMAJOR.MINOR.PATCH"; for any other tag the default attestation is used.
+tag: v0.7.3
+Release attestation: host-verified; phone emulator (API 36, x86_64) ADB-verified; physical device not verified.
+Эмулятор телефона, API 36, отладочная сборка исходников этого выпуска: обход всех вкладок, страниц настроек и листа добавления с настоящей подпиской, без подключения и с подключённым VPN, при ширине 360 dp и шрифте 1.0, 1.3, 2.0 и при ширине 320 dp. Ни одна строка не обрывается внутри слова, на 0.7.2 та же проверка находит ошибку. Физический телефон не проверялся.

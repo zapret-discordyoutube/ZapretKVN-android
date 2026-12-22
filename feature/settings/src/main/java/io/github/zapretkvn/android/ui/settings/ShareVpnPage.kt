@@ -28,6 +28,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.platform.testTag
@@ -37,6 +38,7 @@ import io.github.zapretkvn.core.designsystem.CardTitle
 import io.github.zapretkvn.core.designsystem.SettingsRow
 import io.github.zapretkvn.core.designsystem.Spacing
 import io.github.zapretkvn.core.designsystem.SwitchRow
+import io.github.zapretkvn.core.designsystem.TextWithSide
 import io.github.zapretkvn.core.designsystem.ZapretCard
 import io.github.zapretkvn.core.designsystem.ZapretIcons
 
@@ -194,7 +196,8 @@ fun ShareVpnScreen(
 private fun StepRow(number: Int, text: String) {
     Row(horizontalArrangement = Arrangement.spacedBy(Spacing.m), modifier = Modifier.fillMaxWidth()) {
         Box(
-            Modifier.size(26.dp).background(MaterialTheme.colorScheme.primaryContainer, CircleShape),
+            // as high as the line of the number and a little more: with a fixed size a large system font was cut by the circle
+            Modifier.size(with(LocalDensity.current) { MaterialTheme.typography.labelLarge.lineHeight.toDp() } + 6.dp).background(MaterialTheme.colorScheme.primaryContainer, CircleShape),
             contentAlignment = Alignment.Center,
         ) {
             Text(number.toString(), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onPrimaryContainer)
@@ -213,12 +216,17 @@ private fun ValueRow(label: String, value: String) {
 
 @Composable
 private fun DeviceRow(device: ShareDevice, nowMillis: Long) {
-    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.m), verticalAlignment = Alignment.CenterVertically) {
-        Text(device.address, style = MaterialTheme.typography.bodyLarge, fontFamily = FontFamily.Monospace, modifier = Modifier.weight(1f))
-        Text(
-            shareSeen(device, nowMillis) + if (device.withoutPassword) ", без пароля" else "",
-            style = MaterialTheme.typography.bodyMedium,
-            color = if (device.active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+    TextWithSide(
+        modifier = Modifier.fillMaxWidth(),
+        lineGap = 0.dp,
+        side = {
+            Text(
+                shareSeen(device, nowMillis) + if (device.withoutPassword) ", без пароля" else "",
+                style = MaterialTheme.typography.bodyMedium,
+                color = if (device.active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        },
+    ) {
+        Text(device.address, style = MaterialTheme.typography.bodyLarge, fontFamily = FontFamily.Monospace)
     }
 }

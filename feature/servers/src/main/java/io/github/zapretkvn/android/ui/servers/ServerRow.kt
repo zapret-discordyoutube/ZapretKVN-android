@@ -277,7 +277,7 @@ private fun LatencyWord(latency: LatencyDisplay) {
 private fun LatencyCompact(latency: LatencyDisplay) {
     val color = if (latency.tone == Tone.Neutral) MaterialTheme.colorScheme.onSurfaceVariant else toneColor(latency.tone)
     if (latency.value == DASH) {
-        Text(latency.word, style = MaterialTheme.typography.labelSmall, color = color, textAlign = TextAlign.End, maxLines = 1)
+        Text(latency.brief, style = MaterialTheme.typography.labelSmall, color = color, textAlign = TextAlign.End, maxLines = 1)
     } else {
         Text(
             latency.value,

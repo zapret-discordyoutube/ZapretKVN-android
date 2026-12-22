@@ -17,6 +17,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.intl.LocaleList
+import androidx.compose.ui.text.style.Hyphens
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.unit.dp
 
 // Фирменная палитра — по умолчанию на всех версиях Android: динамические
@@ -95,7 +99,35 @@ fun amoledColorScheme(base: ColorScheme): ColorScheme = base.copy(
     scrim = Color.Black,
 )
 
-val ZapretTypography = Typography()
+/**
+ * Every text of the app takes its style from here, so this is where a long word is told how to break: when it does not fit even in a
+ * line of its own (a narrow place, a large system font), the system splits it by syllables with a hyphen, or after the hyphen it
+ * already has («WireGuard-|маскировка»), instead of anywhere («Приложен|ия», owner 2026-12-22). A word that fits in a line is never
+ * hyphenated: the simple line breaking tries a hyphen only after it has failed to move the whole word down.
+ * The language is named because the app speaks Russian on a phone of any system language, and the rules are chosen by language.
+ */
+private fun TextStyle.breakingWordsByRule(): TextStyle =
+    copy(hyphens = Hyphens.Auto, lineBreak = LineBreak.Simple, localeList = LocaleList("ru"))
+
+val ZapretTypography = Typography().run {
+    copy(
+        displayLarge = displayLarge.breakingWordsByRule(),
+        displayMedium = displayMedium.breakingWordsByRule(),
+        displaySmall = displaySmall.breakingWordsByRule(),
+        headlineLarge = headlineLarge.breakingWordsByRule(),
+        headlineMedium = headlineMedium.breakingWordsByRule(),
+        headlineSmall = headlineSmall.breakingWordsByRule(),
+        titleLarge = titleLarge.breakingWordsByRule(),
+        titleMedium = titleMedium.breakingWordsByRule(),
+        titleSmall = titleSmall.breakingWordsByRule(),
+        bodyLarge = bodyLarge.breakingWordsByRule(),
+        bodyMedium = bodyMedium.breakingWordsByRule(),
+        bodySmall = bodySmall.breakingWordsByRule(),
+        labelLarge = labelLarge.breakingWordsByRule(),
+        labelMedium = labelMedium.breakingWordsByRule(),
+        labelSmall = labelSmall.breakingWordsByRule(),
+    )
+}
 
 val ZapretShapes = Shapes(
     extraSmall = RoundedCornerShape(8.dp),

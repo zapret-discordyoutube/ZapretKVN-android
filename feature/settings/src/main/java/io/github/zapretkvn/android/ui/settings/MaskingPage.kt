@@ -2,8 +2,6 @@ package io.github.zapretkvn.android.ui.settings
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
@@ -27,7 +25,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.platform.testTag
@@ -39,6 +36,7 @@ import io.github.zapretkvn.core.designsystem.CardTitle
 import io.github.zapretkvn.core.designsystem.SettingsRow
 import io.github.zapretkvn.core.designsystem.Spacing
 import io.github.zapretkvn.core.designsystem.SwitchRow
+import io.github.zapretkvn.core.designsystem.TextWithSide
 import io.github.zapretkvn.core.designsystem.Tone
 import io.github.zapretkvn.core.designsystem.ZapretCard
 import io.github.zapretkvn.core.designsystem.ZapretIcons
@@ -379,21 +377,22 @@ private fun TuneRow(ranked: CandidateTester.Ranked, kept: Boolean, onKeep: (Cand
         is FreezeDetector.Verdict.Frozen -> Tone.Bad
         else -> Tone.Neutral
     }
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
+    TextWithSide(
         modifier = Modifier
             .fillMaxWidth()
             .testTag("masking-tune-row-${candidate.id}"),
+        gap = 0.dp,
+        lineGap = 0.dp,
+        side = {
+            if (kept) {
+                Text("Оставлен", style = MaterialTheme.typography.labelLarge, color = toneColor(Tone.Good))
+            } else {
+                TextButton(onClick = { onKeep(candidate) }, modifier = Modifier.testTag("masking-tune-keep-${candidate.id}")) { Text("Оставить") }
+            }
+        },
     ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(candidate.title, style = MaterialTheme.typography.bodyLarge)
-            Text(ranked.reason, style = MaterialTheme.typography.bodySmall, color = toneColor(tone))
-        }
-        if (kept) {
-            Text("Оставлен", style = MaterialTheme.typography.labelLarge, color = toneColor(Tone.Good))
-        } else {
-            TextButton(onClick = { onKeep(candidate) }, modifier = Modifier.testTag("masking-tune-keep-${candidate.id}")) { Text("Оставить") }
-        }
+        Text(candidate.title, style = MaterialTheme.typography.bodyLarge)
+        Text(ranked.reason, style = MaterialTheme.typography.bodySmall, color = toneColor(tone))
     }
 }
 

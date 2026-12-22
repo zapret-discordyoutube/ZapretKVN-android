@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import io.github.zapretkvn.core.designsystem.FlagBadge
 import io.github.zapretkvn.core.designsystem.Spacing
 import io.github.zapretkvn.core.designsystem.SwitchRow
+import io.github.zapretkvn.core.designsystem.TextWithSide
 import io.github.zapretkvn.core.designsystem.ZapretCard
 import io.github.zapretkvn.core.designsystem.ZapretIcons
 
@@ -170,7 +171,14 @@ private fun ServiceCard(
                     FlagBadge(service.flag, size = 24.dp)
                 }
             }
-            Column(modifier = Modifier.weight(1f)) {
+            // The mode can be a phrase («Закреплённый сервер не отвечал»): it goes under the server name instead of squeezing it.
+            TextWithSide(
+                modifier = Modifier.weight(1f),
+                lineGap = 0.dp,
+                side = {
+                    Text(service.modeLabel, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                },
+            ) {
                 Text(
                     listOfNotNull(
                         service.serverTitle ?: if (connected) null else "Сервер виден при подключении",
@@ -179,7 +187,6 @@ private fun ServiceCard(
                     style = MaterialTheme.typography.bodyMedium,
                 )
             }
-            Text(service.modeLabel, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Icon(if (expanded) ZapretIcons.ExpandLess else ZapretIcons.ExpandMore, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         if (service.countries.size > 1) {
@@ -273,14 +280,15 @@ private fun ChoiceRow(title: String, flag: String?, detail: String?, selected: B
         Box(modifier = Modifier.size(28.dp), contentAlignment = Alignment.Center) {
             if (flag != null) FlagBadge(flag, size = 24.dp)
         }
-        Column(modifier = Modifier.weight(1f)) {
+        TextWithSide(
+            modifier = Modifier.weight(1f),
+            lineGap = 0.dp,
+            side = { if (current) Text("сейчас", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary) },
+        ) {
             Text(title, style = MaterialTheme.typography.bodyLarge)
             if (detail != null) {
                 Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-        }
-        if (current) {
-            Text("сейчас", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
         }
     }
 }

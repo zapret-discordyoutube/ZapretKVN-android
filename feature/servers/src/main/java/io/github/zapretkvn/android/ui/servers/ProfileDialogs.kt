@@ -3,6 +3,7 @@ package io.github.zapretkvn.android.ui.servers
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.rememberScrollState
@@ -27,6 +28,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
+import io.github.zapretkvn.core.designsystem.TextWithSide
 import io.github.zapretkvn.android.importer.SubscriptionClientProfile
 import io.github.zapretkvn.android.profiles.SubscriptionIdentityInput
 import io.github.zapretkvn.android.profiles.SubscriptionSettingsState
@@ -154,16 +156,20 @@ fun SubscriptionSettingsDialog(
                     visualTransformation = if (revealed) VisualTransformation.None else PasswordVisualTransformation(mask = '*'),
                     modifier = Modifier.fillMaxWidth().testTag("subscription-edit-url"),
                 )
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                TextWithSide(
+                    gap = 0.dp,
+                    lineGap = 0.dp,
+                    side = {
+                        if (hideServerAddresses) {
+                            TextButton(onClick = { revealed = !revealed }) { Text(if (revealed) "Скрыть" else "Показать") }
+                        }
+                    },
+                ) {
                     Text(
                         if (revealed) "Измените адрес, если провайдер сменил домен." else "Ссылка скрыта. Нажмите «Показать», чтобы исправить адрес.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.weight(1f),
                     )
-                    if (hideServerAddresses) {
-                        TextButton(onClick = { revealed = !revealed }) { Text(if (revealed) "Скрыть" else "Показать") }
-                    }
                 }
                 TextButton(onClick = { more = !more }, modifier = Modifier.testTag("subscription-edit-more")) {
                     Text(if (more) "Скрыть дополнительное" else "Дополнительно: профиль клиента, HWID")
@@ -181,7 +187,7 @@ fun SubscriptionSettingsDialog(
                 }
                 if (onRawJson != null || onDelete != null) {
                     HorizontalDivider()
-                    Row {
+                    FlowRow {
                         if (onRawJson != null) TextButton(onClick = onRawJson, enabled = !busy) { Text("Исходный JSON") }
                         if (onDelete != null) {
                             TextButton(onClick = onDelete, enabled = !busy) { Text("Удалить", color = MaterialTheme.colorScheme.error) }
@@ -310,7 +316,7 @@ fun RenameDialog(
                     singleLine = true,
                 )
                 if (onRawJson != null || onDelete != null) {
-                    Row {
+                    FlowRow {
                         if (onRawJson != null) TextButton(onClick = onRawJson) { Text("Исходный JSON") }
                         if (onDelete != null) TextButton(onClick = onDelete) { Text("Удалить", color = MaterialTheme.colorScheme.error) }
                     }

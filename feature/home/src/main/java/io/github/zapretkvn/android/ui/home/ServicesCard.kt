@@ -34,6 +34,7 @@ import io.github.zapretkvn.core.designsystem.CardTitle
 import io.github.zapretkvn.core.designsystem.Motion
 import io.github.zapretkvn.core.designsystem.Spacing
 import io.github.zapretkvn.core.designsystem.StatusDot
+import io.github.zapretkvn.core.designsystem.TextWithSide
 import io.github.zapretkvn.core.designsystem.ZapretCard
 import io.github.zapretkvn.core.designsystem.ZapretIcons
 import io.github.zapretkvn.core.designsystem.toneColor
@@ -131,16 +132,30 @@ fun ServicesCard(
 @Composable
 private fun ServiceRow(row: ServiceRowUi) {
     val verdictColor = if (row.checking) MaterialTheme.colorScheme.onSurfaceVariant else toneColor(row.tone)
-    Row(
+    TextWithSide(
         modifier = Modifier
             .fillMaxWidth()
             .semantics(mergeDescendants = true) { contentDescription = row.description }
             .testTag("service-row-${row.id.token}"),
-        horizontalArrangement = Arrangement.spacedBy(Spacing.m),
         verticalAlignment = Alignment.Top,
+        side = {
+            Column(horizontalAlignment = Alignment.End) {
+                row.latency?.let {
+                    Text(it, style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"))
+                }
+                row.age?.let {
+                    Text(
+                        it,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (row.stale) MaterialTheme.colorScheme.outline else MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.End,
+                    )
+                }
+            }
+        },
     ) {
         // Вердикт и пояснение переносятся на сколько угодно строк: длинное «не работает из региона» не режется.
-        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
                 StatusDot(row.tone, color = verdictColor)
                 Text(row.title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
@@ -153,19 +168,6 @@ private fun ServiceRow(row: ServiceRowUi) {
             )
             row.detail?.let {
                 Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
-        Column(horizontalAlignment = Alignment.End) {
-            row.latency?.let {
-                Text(it, style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"))
-            }
-            row.age?.let {
-                Text(
-                    it,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (row.stale) MaterialTheme.colorScheme.outline else MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.End,
-                )
             }
         }
     }

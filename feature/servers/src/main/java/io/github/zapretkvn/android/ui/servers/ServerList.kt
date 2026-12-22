@@ -6,6 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -51,6 +52,7 @@ import io.github.zapretkvn.core.designsystem.FlagBadge
 import io.github.zapretkvn.core.designsystem.FlagSmall
 import io.github.zapretkvn.core.designsystem.Motion
 import io.github.zapretkvn.core.designsystem.Spacing
+import io.github.zapretkvn.core.designsystem.TextWithSide
 import io.github.zapretkvn.core.designsystem.ZapretCard
 import io.github.zapretkvn.core.designsystem.ZapretIcons
 import io.github.zapretkvn.core.designsystem.splitFlagStrip
@@ -197,10 +199,11 @@ fun ProfileHeaderCard(
         verticalArrangement = Arrangement.spacedBy(Spacing.xs),
     ) {
         if (showName) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(header.name, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                if (onChange != null) TextButton(onClick = onChange) { Text("Подписки") }
-            }
+            TextWithSide(
+                gap = 0.dp,
+                lineGap = 0.dp,
+                side = { if (onChange != null) TextButton(onClick = onChange) { Text("Подписки") } },
+            ) { Text(header.name, style = MaterialTheme.typography.titleMedium) }
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(modifier = Modifier.weight(1f)) {
@@ -232,7 +235,7 @@ internal fun ProviderBlock(provider: ProviderLineUi, onOpenUrl: ((String) -> Uni
         Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.testTag("servers-moved"))
     }
     if (provider.traffic != null || provider.expires != null) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
+        FlowRow(itemVerticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
             provider.traffic?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
             provider.expires?.let {
                 Text(
@@ -307,9 +310,9 @@ private fun GroupCard(item: ServerListItem.Group, actions: ServerListActions) {
         val measure = actions.onMeasure
         if (item.showControls && measure != null && group.probeLine != null) {
             // Two buttons in a row and the hint UNDER them: beside two buttons the hint was squeezed into a word-breaking column (2026-12-13).
-            Row(
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
+                itemVerticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(Spacing.m),
             ) {
                 val stop = actions.onStopMeasure
@@ -354,14 +357,11 @@ private fun GroupCard(item: ServerListItem.Group, actions: ServerListActions) {
             }
         }
         group.better?.let { hint ->
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    hint.text,
-                    style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.weight(1f),
-                )
-                TextButton(onClick = { actions.onSelect(group.tag, hint.serverTag) }) { Text("Переключить") }
-            }
+            TextWithSide(
+                gap = 0.dp,
+                lineGap = 0.dp,
+                side = { TextButton(onClick = { actions.onSelect(group.tag, hint.serverTag) }) { Text("Переключить") } },
+            ) { Text(hint.text, style = MaterialTheme.typography.bodySmall) }
         }
     }
 }
@@ -380,29 +380,28 @@ private fun FoundProbeBar(item: ServerListItem.FoundProbe, actions: ServerListAc
             .padding(bottom = Spacing.s),
         verticalArrangement = Arrangement.spacedBy(Spacing.xs),
     ) {
-        Row(
+        TextWithSide(
             modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(Spacing.m),
+            side = {
+                val stop = actions.onStopMeasure
+                if (group.measuring && stop != null) {
+                    OutlinedButton(onClick = { stop(group.tag) }, modifier = Modifier.testTag("servers-measure-stop")) {
+                        Text("Остановить")
+                    }
+                } else {
+                    FilledTonalButton(
+                        onClick = { measure(group.tag, item.found) },
+                        enabled = group.live,
+                        modifier = Modifier.testTag("servers-measure-found"),
+                    ) { Text("Проверить найденные") }
+                }
+            },
         ) {
             Text(
                 group.probeLine?.takeIf { group.measuring } ?: "Найдено ${item.found.size}",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.weight(1f),
             )
-            val stop = actions.onStopMeasure
-            if (group.measuring && stop != null) {
-                OutlinedButton(onClick = { stop(group.tag) }, modifier = Modifier.testTag("servers-measure-stop")) {
-                    Text("Остановить")
-                }
-            } else {
-                FilledTonalButton(
-                    onClick = { measure(group.tag, item.found) },
-                    enabled = group.live,
-                    modifier = Modifier.testTag("servers-measure-found"),
-                ) { Text("Проверить найденные") }
-            }
         }
         if (!group.live) {
             Text(

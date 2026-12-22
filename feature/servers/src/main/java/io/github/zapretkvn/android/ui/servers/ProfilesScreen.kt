@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -165,7 +166,7 @@ private fun ProfileCard(card: ProfileCardUi, busy: Boolean, actions: ProfileActi
         // Labelled buttons under the text, not icons beside it: three icons squeezed the name and the date into a narrow column.
         val support = provider?.supportUrl
         if (support != null || card.refreshable) {
-            Row(
+            FlowRow(
                 modifier = Modifier.fillMaxWidth().padding(start = RADIO_COLUMN),
                 horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
             ) {

@@ -4,7 +4,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
@@ -153,17 +152,18 @@ internal fun RuleEditorSheet(
                 }
             }
 
-            Row(
+            // Three buttons go to a second line when the font is large; «Сохранить» stays whole.
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(Spacing.s),
-                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(Spacing.s, Alignment.End),
+                itemVerticalAlignment = Alignment.CenterVertically,
             ) {
                 if (onDelete != null) {
                     TextButton(onClick = onDelete) {
                         Text("Удалить", color = toneColor(Tone.Bad))
                     }
+                    Spacer(modifier = Modifier.weight(1f))
                 }
-                Spacer(modifier = Modifier.weight(1f))
                 TextButton(onClick = onDismiss) { Text("Отмена") }
                 Button(
                     onClick = {

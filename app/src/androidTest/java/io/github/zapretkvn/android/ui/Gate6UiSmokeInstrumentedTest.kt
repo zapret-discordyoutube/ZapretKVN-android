@@ -65,7 +65,7 @@ class Gate6UiSmokeInstrumentedTest {
         composeRule.onNodeWithText("Правило трафика").assertIsDisplayed()
 
         openTab("Настройки")
-        composeRule.onNodeWithText("Оформление").assertIsDisplayed()
+        composeRule.onNodeWithText("Сеть и DNS").assertIsDisplayed()
     }
 
     @Test

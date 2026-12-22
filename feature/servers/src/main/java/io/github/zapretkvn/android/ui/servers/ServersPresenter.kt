@@ -58,6 +58,8 @@ data class LatencyDisplay(
     val answeredBefore: Boolean = false,
     /** Последняя проверка не удалась и это случилось недавно: «молчит сейчас», а не «давно не отвечал». */
     val silentNow: Boolean = false,
+    /** [word] without the ages, for the one-line compact row: the whole phrase there left the name a few letters. */
+    val brief: String = word,
 ) {
     val tested: Boolean get() = rankMillis != null || failed
 }
@@ -143,6 +145,7 @@ private fun failedDisplay(state: LatencyProbeState.Failed, nowEpochMillis: Long)
         failed = true,
         answeredBefore = previous != null,
         silentNow = fresh,
+        brief = phrase,
     )
 }
 

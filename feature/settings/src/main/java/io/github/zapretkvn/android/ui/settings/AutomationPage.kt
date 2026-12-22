@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -25,7 +24,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -37,6 +35,7 @@ import io.github.zapretkvn.android.ui.NetworkTransportSetting
 import io.github.zapretkvn.core.designsystem.CardTitle
 import io.github.zapretkvn.core.designsystem.Spacing
 import io.github.zapretkvn.core.designsystem.SwitchRow
+import io.github.zapretkvn.core.designsystem.TextWithSide
 import io.github.zapretkvn.core.designsystem.Tone
 import io.github.zapretkvn.core.designsystem.ZapretCard
 import io.github.zapretkvn.core.designsystem.ZapretIcons
@@ -197,20 +196,21 @@ fun AutomationScreen(
                             modifier = Modifier.padding(horizontal = Spacing.l),
                             color = MaterialTheme.colorScheme.outlineVariant,
                         )
-                        Row(
+                        TextWithSide(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .heightIn(min = 56.dp)
                                 .padding(start = Spacing.l, end = Spacing.s),
-                            verticalAlignment = Alignment.CenterVertically,
+                            gap = 0.dp,
+                            lineGap = 0.dp,
+                            side = { TextButton(onClick = { onRemoveWifi(ssid) }) { Text("Удалить") } },
                         ) {
                             Text(
                                 ssid,
-                                modifier = Modifier.weight(1f).padding(vertical = Spacing.s),
+                                modifier = Modifier.padding(vertical = Spacing.s),
                                 style = MaterialTheme.typography.bodyLarge,
                                 fontWeight = FontWeight.Medium,
                             )
-                            TextButton(onClick = { onRemoveWifi(ssid) }) { Text("Удалить") }
                         }
                     }
                 }

@@ -25,10 +25,9 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -94,11 +93,13 @@ import io.github.zapretkvn.android.vpn.VpnSessionStats
 import io.github.zapretkvn.core.designsystem.CardTitle
 import io.github.zapretkvn.core.designsystem.DiagnosticShareButton
 import io.github.zapretkvn.core.designsystem.PathTestButton
+import io.github.zapretkvn.core.designsystem.EqualTiles
 import io.github.zapretkvn.core.designsystem.FlagBadge
 import io.github.zapretkvn.core.designsystem.Motion
 import io.github.zapretkvn.core.designsystem.PresetPicker
 import io.github.zapretkvn.core.designsystem.Spacing
 import io.github.zapretkvn.core.designsystem.SwitchRow
+import io.github.zapretkvn.core.designsystem.TextWithSide
 import io.github.zapretkvn.core.designsystem.Tone
 import io.github.zapretkvn.core.designsystem.ToneBadge
 import io.github.zapretkvn.core.designsystem.ZapretCard
@@ -357,9 +358,14 @@ private fun Hero(ui: HomeUi, callbacks: HomeCallbacks) {
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(Spacing.m),
     ) {
-        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        // The timer goes to the next line when the status is long or the font is large: in a Row the pill took its place.
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalArrangement = Arrangement.spacedBy(Spacing.xs),
+            itemVerticalAlignment = Alignment.CenterVertically,
+        ) {
             StatusPill(statusLabel(ui.vpnState, path), tone)
-            Box(Modifier.weight(1f))
             (ui.vpnState as? VpnConnectionState.Connected)?.let {
                 ElapsedTime(sinceEpochMillis = it.connectedAtEpochMillis)
             }
@@ -603,22 +609,23 @@ private fun ServerCard(server: HomeServerUi, onClick: () -> Unit, modifier: Modi
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-            }
-            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                // The latency is a phrase («не отвечал 1 д назад · было 144 мс»), so it is a line of the text column, as in the server
+                // list: beside the name it squeezed the name into a column of single letters (owner 2026-12-22).
                 server.latency?.let { badge ->
                     AnimatedContent(
                         targetState = badge,
                         transitionSpec = { fadeIn(tween(Motion.QUICK)) togetherWith fadeOut(tween(Motion.QUICK)) },
                         label = "latency",
-                    ) { ToneBadge(it.text, it.tone) }
+                        modifier = Modifier.padding(top = Spacing.xs),
+                    ) { ToneBadge(it.text, it.tone, Modifier.testTag("home-server-latency")) }
                 }
-                if (server.switchable) {
-                    Icon(
-                        ZapretIcons.Chevron,
-                        contentDescription = "Сменить сервер",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
+            }
+            if (server.switchable) {
+                Icon(
+                    ZapretIcons.Chevron,
+                    contentDescription = "Сменить сервер",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
     }
@@ -681,19 +688,14 @@ private fun SlotsCard(
 @Composable
 private fun SpeedTiles(stats: () -> VpnSessionStats, server: HomeServerUi?, modifier: Modifier = Modifier) {
     val accent = ZapretColors.accent
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .height(IntrinsicSize.Min),
-        horizontalArrangement = Arrangement.spacedBy(Spacing.s),
-    ) {
-        RateTile("Загрузка", accent.download, ZapretIcons.Download, Modifier.weight(1f)) {
+    EqualTiles(modifier = modifier.fillMaxWidth()) {
+        RateTile("Загрузка", accent.download, ZapretIcons.Download) {
             "↓ ${formatRate(stats().samples.lastOrNull()?.downloadBytesPerSecond ?: 0)}"
         }
-        RateTile("Отдача", accent.upload, ZapretIcons.Traffic, Modifier.weight(1f)) {
+        RateTile("Отдача", accent.upload, ZapretIcons.Traffic) {
             "↑ ${formatRate(stats().samples.lastOrNull()?.uploadBytesPerSecond ?: 0)}"
         }
-        RateTile("Пинг", accent.ping, ZapretIcons.Bolt, Modifier.weight(1f)) {
+        RateTile("Пинг", accent.ping, ZapretIcons.Bolt) {
             server?.latency?.text?.substringBefore(" · ") ?: "—"
         }
     }
@@ -710,7 +712,6 @@ private fun RateTile(
 ) {
     Column(
         modifier = modifier
-            .fillMaxHeight()
             .clip(MaterialTheme.shapes.large)
             .background(MaterialTheme.colorScheme.surfaceContainerLow)
             .drawBehind {
@@ -748,11 +749,12 @@ private fun TileValue(value: () -> String) {
 private fun TrafficCard(stats: () -> VpnSessionStats, modifier: Modifier = Modifier) {
     val accent = ZapretColors.accent
     ZapretCard(modifier = modifier) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
-            Text("Трафик", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-            LegendDot("загрузка", accent.download)
-            LegendDot("отдача", accent.upload)
-        }
+        TextWithSide(
+            side = {
+                LegendDot("загрузка", accent.download)
+                LegendDot("отдача", accent.upload)
+            },
+        ) { Text("Трафик", style = MaterialTheme.typography.titleMedium) }
         Box(contentAlignment = Alignment.Center) {
             TrafficChart(samples = { stats().samples }, download = accent.download, upload = accent.upload)
             ChartPlaceholder(stats)
@@ -787,15 +789,13 @@ private fun LegendDot(label: String, color: Color) {
 @Composable
 private fun TrafficTotals(stats: () -> VpnSessionStats, download: Color, upload: Color) {
     val current = stats()
-    Row(horizontalArrangement = Arrangement.spacedBy(Spacing.m), verticalAlignment = Alignment.CenterVertically) {
-        Text(
-            "За сессию",
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.weight(1f),
-        )
-        Text("↓ ${formatBytes(current.downloadTotalBytes)}", color = download, style = MaterialTheme.typography.labelLarge)
-        Text("↑ ${formatBytes(current.uploadTotalBytes)}", color = upload, style = MaterialTheme.typography.labelLarge)
+    TextWithSide(
+        side = {
+            Text("↓ ${formatBytes(current.downloadTotalBytes)}", color = download, style = MaterialTheme.typography.labelLarge)
+            Text("↑ ${formatBytes(current.uploadTotalBytes)}", color = upload, style = MaterialTheme.typography.labelLarge)
+        },
+    ) {
+        Text("За сессию", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -908,13 +908,14 @@ private fun NetworkFact(
         ) {
             Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(18.dp))
         }
-        Text(
-            label,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        // An IPv6 address or «Не удалось · нажмите ещё раз» is wider than half of the card: then it stands under the label.
+        TextWithSide(
             modifier = Modifier.weight(1f),
-        )
-        Text(value(), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, textAlign = TextAlign.End)
+            lineGap = 0.dp,
+            side = { Text(value(), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium) },
+        ) {
+            Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
     }
 }
 
@@ -939,12 +940,7 @@ internal fun externalIpLabel(stats: VpnSessionStats): String {
 private fun Shortcuts(ui: HomeUi, callbacks: HomeCallbacks, modifier: Modifier = Modifier) {
     var pickerOpen by rememberSaveable { mutableStateOf(false) }
     val accent = ZapretColors.accent
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .height(IntrinsicSize.Min),
-        horizontalArrangement = Arrangement.spacedBy(Spacing.s),
-    ) {
+    EqualTiles(modifier = modifier.fillMaxWidth()) {
         if (ui.preset != null) {
             ShortcutTile(
                 title = "Режим",
@@ -953,7 +949,6 @@ private fun Shortcuts(ui: HomeUi, callbacks: HomeCallbacks, modifier: Modifier =
                 icon = ZapretIcons.Route,
                 color = accent.heroEnd,
                 onClick = { pickerOpen = true },
-                modifier = Modifier.weight(1f),
             )
         }
         ShortcutTile(
@@ -963,7 +958,6 @@ private fun Shortcuts(ui: HomeUi, callbacks: HomeCallbacks, modifier: Modifier =
             icon = ZapretIcons.Apps,
             color = accent.session,
             onClick = callbacks.onOpenRouting,
-            modifier = Modifier.weight(1f),
         )
     }
     if (pickerOpen && ui.preset != null) {
@@ -989,13 +983,14 @@ private fun ShortcutTile(
         onClick = onClick,
         shape = MaterialTheme.shapes.large,
         color = MaterialTheme.colorScheme.surfaceContainerLow,
-        modifier = modifier.fillMaxHeight(),
+        modifier = modifier,
     ) {
         Column(
             modifier = Modifier.padding(Spacing.m),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
+            // The title is a line of its own, as in the speed tiles: between the icon and the chevron «Приложения» broke in the middle of the word.
+            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                 Box(
                     modifier = Modifier
                         .size(28.dp)
@@ -1004,9 +999,9 @@ private fun ShortcutTile(
                 ) {
                     Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(16.dp))
                 }
-                Text(title, style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
                 Icon(ZapretIcons.Chevron, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
+            Text(title, style = MaterialTheme.typography.labelLarge)
             Text(value, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
             detail?.let {
                 Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -1071,16 +1066,15 @@ private fun VpnErrorDetails(
                 Text("Включить вход через WARP")
             }
         }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                "Код: $code",
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.weight(1f),
-            )
-            TextButton(onClick = { detailsOpen = !detailsOpen }) {
-                Text(if (detailsOpen) "Скрыть подробности" else "Подробности")
-            }
+        TextWithSide(
+            lineGap = 0.dp,
+            side = {
+                TextButton(onClick = { detailsOpen = !detailsOpen }) {
+                    Text(if (detailsOpen) "Скрыть подробности" else "Подробности")
+                }
+            },
+        ) {
+            Text("Код: $code", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         if (detailsOpen) {
             Text(

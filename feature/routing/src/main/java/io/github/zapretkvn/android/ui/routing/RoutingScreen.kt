@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -55,6 +56,7 @@ import io.github.zapretkvn.core.designsystem.PresetPicker
 import io.github.zapretkvn.core.designsystem.SectionHeader
 import io.github.zapretkvn.core.designsystem.SettingsRow
 import io.github.zapretkvn.core.designsystem.Spacing
+import io.github.zapretkvn.core.designsystem.TextWithSide
 import io.github.zapretkvn.core.designsystem.Tone
 import io.github.zapretkvn.core.designsystem.ToneBadge
 import io.github.zapretkvn.core.designsystem.ZapretCard
@@ -282,13 +284,14 @@ private fun Notice(text: String, tone: Tone, actionLabel: String, onAction: () -
             tint = onToneContainer(tone),
             modifier = Modifier.size(20.dp),
         )
-        Text(
-            text,
-            style = MaterialTheme.typography.bodyMedium,
-            color = onToneContainer(tone),
+        TextWithSide(
             modifier = Modifier.weight(1f),
-        )
-        TextButton(onClick = onAction) { Text(actionLabel) }
+            gap = Spacing.s,
+            lineGap = 0.dp,
+            side = { TextButton(onClick = onAction) { Text(actionLabel) } },
+        ) {
+            Text(text, style = MaterialTheme.typography.bodyMedium, color = onToneContainer(tone))
+        }
     }
 }
 
@@ -348,24 +351,21 @@ private fun NoProfileCard(onOpenServers: () -> Unit) {
 
 @Composable
 private fun RulesHeader(count: Int, addEnabled: Boolean, onAdd: () -> Unit) {
-    Row(
+    TextWithSide(
         modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(Spacing.m),
+        side = {
+            FilledTonalButton(
+                onClick = onAdd,
+                enabled = addEnabled,
+                modifier = Modifier.testTag("routing-add-rule"),
+            ) {
+                Icon(ZapretIcons.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(Spacing.xs))
+                Text("Правило")
+            }
+        },
     ) {
-        SectionHeader(
-            text = if (count > 0) "Правила ($count)" else "Правила",
-            modifier = Modifier.weight(1f),
-        )
-        FilledTonalButton(
-            onClick = onAdd,
-            enabled = addEnabled,
-            modifier = Modifier.testTag("routing-add-rule"),
-        ) {
-            Icon(ZapretIcons.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(Spacing.xs))
-            Text("Правило")
-        }
+        SectionHeader(text = if (count > 0) "Правила ($count)" else "Правила")
     }
 }
 
@@ -377,8 +377,8 @@ private fun RuleCard(row: RuleRowModel, onClick: () -> Unit) {
         modifier = Modifier.semantics { contentDescription = "Редактировать правило: ${row.sentence}" },
     ) {
         Text(row.value, style = MaterialTheme.typography.titleSmall)
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
+        FlowRow(
+            itemVerticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(Spacing.s),
         ) {
             Text(

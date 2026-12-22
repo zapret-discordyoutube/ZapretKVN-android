@@ -1,5 +1,7 @@
 package io.github.zapretkvn.android.ui
 
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
@@ -274,12 +276,14 @@ private fun TabsScaffold(
 @Composable
 private fun TabLabel(text: String) {
     val style = MaterialTheme.typography.labelMedium
+    // The lower bound is a size on the screen, not in sp: in sp it grew with the system font, and at 1.3 the words were cut again.
+    val smallest = with(LocalDensity.current) { 7.dp.toSp() }
     BasicText(
         text,
         style = style.copy(color = LocalContentColor.current),
         maxLines = 1,
         softWrap = false,
-        autoSize = TextAutoSize.StepBased(minFontSize = 8.sp, maxFontSize = style.fontSize, stepSize = 0.5.sp),
+        autoSize = TextAutoSize.StepBased(minFontSize = smallest, maxFontSize = style.fontSize, stepSize = 0.25.sp),
     )
 }
 
