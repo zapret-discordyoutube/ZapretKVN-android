@@ -749,7 +749,7 @@ internal class ClientReporter(
     private fun flushErrorGroups() {
         if (!ErrorSignatures.live) return
         while (true) {
-            val due = errorGroups.due(ERROR_GROUPS_PER_BATCH)
+            val due = ErrorSignatures.takeBatch(errorGroups.due(ErrorSignatures.PER_BATCH), installId(), APP_NAME, PLATFORM)
             if (due.isEmpty()) return
             val stopped = BatchDelivery.deliver(due, { part -> sendCorrected(part, ::sendErrorGroupsOnce) }, { part, action ->
                 errorGroups.sent(part)
@@ -762,7 +762,7 @@ internal class ClientReporter(
 
     private fun sendErrorGroupsOnce(batch: List<ErrorGroupStore.Pending>): SendAction? {
         val token = tokens.current(networkKey(), now())
-        return sendAppRecords("подписи ошибок", batch.size) { installId, via, offset ->
+        return sendAppRecords("подписи ошибок", batch.size, gzip = true) { installId, via, offset ->
             batch.map { ErrorSignatures.json(installId, APP_NAME, PLATFORM, it, via, token, offset) }
         }
     }
@@ -772,15 +772,18 @@ internal class ClientReporter(
     }
 
     /** One batch of records about the app: directly, then through the tunnel, over the names of the intake. */
-    private fun sendAppRecords(what: String, count: Int, records: (installId: String, via: String, offset: Long) -> List<JsonObject>): SendAction? {
+    private fun sendAppRecords(what: String, count: Int, gzip: Boolean = false, records: (installId: String, via: String, offset: Long) -> List<JsonObject>): SendAction? {
         val installId = installId()
         for ((via, open) in listOf(ClientReportContract.SENT_DIRECT to directConnection, ClientReportContract.SENT_TUNNEL to tunnelConnection)) {
             val offset = clock.applied()
-            val body = buildJsonObject {
-                put("reports", buildJsonArray { records(installId, via, offset).forEach { add(it) } })
-            }.toString().toByteArray(Charsets.UTF_8)
+            val all = records(installId, via, offset)
+            val body = if (gzip) {
+                ErrorSignatures.gzipBody(all)
+            } else {
+                buildJsonObject { put("reports", buildJsonArray { all.forEach { add(it) } }) }.toString().toByteArray(Charsets.UTF_8)
+            }
             for (host in hostOrder().take(IngestHosts.TRIES_PER_PATH)) {
-                val (status, _) = post(open, host, body) ?: run {
+                val (status, _) = post(open, host, body, gzip) ?: run {
                     noteFailed(host)
                     null
                 } ?: continue
@@ -877,7 +880,7 @@ internal class ClientReporter(
     }
 
     /** Одно короткое соединение на запрос: без повторного использования, тело фиксированной длины. Код и ответ (вердикты). */
-    private fun post(open: (URL) -> HttpURLConnection?, host: String, body: ByteArray): Pair<Int, String?>? = runCatching {
+    private fun post(open: (URL) -> HttpURLConnection?, host: String, body: ByteArray, gzip: Boolean = false): Pair<Int, String?>? = runCatching {
         val connection = open(URL("https://$host/v1/reports")) ?: return null
         try {
             connection.requestMethod = "POST"
@@ -887,6 +890,7 @@ internal class ClientReporter(
             connection.useCaches = false
             connection.setFixedLengthStreamingMode(body.size)
             connection.setRequestProperty("Content-Type", "application/json")
+            if (gzip) connection.setRequestProperty("Content-Encoding", "gzip")
             connection.setRequestProperty("Connection", "close")
             connection.outputStream.use { it.write(body) }
             val status = connection.responseCode
@@ -1025,8 +1029,6 @@ internal class ClientReporter(
         /** App errors per batch: 16 frames each keep a batch far under the ingest's body ceiling. */
         private const val APP_ERRORS_PER_BATCH = 20
 
-        /** A signature with its sample is about 2 KB: 25 keep a batch under the ingest's body ceiling. */
-        private const val ERROR_GROUPS_PER_BATCH = 25
         private const val TIMEOUT_MILLIS = 15_000
         private const val MAX_ANSWER_BYTES = 4096
 

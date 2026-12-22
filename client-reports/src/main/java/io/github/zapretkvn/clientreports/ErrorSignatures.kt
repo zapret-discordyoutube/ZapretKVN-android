@@ -45,11 +45,12 @@ object ErrorSignatures {
     val KINDS = setOf("exception", "log", "core", "stall", "cpu")
 
     /**
-     * Sending is on: the intake takes schema 2 from 2026-12-24. Until its first 202 it stays off (groups are kept on the device, nothing goes);
-     * the JVM property `zapret.kvn.app_error_v2=1` turns it on for a proof run.
+     * Sending is on: the intake takes schema 2 and compressed batches since 2026-12-22 09:56 MSK (e1debf1227); the proof is
+     * ErrorSignaturesTest.liveSignaturesAreTakenByTheIntake. The JVM property `zapret.kvn.app_error_v2=0` turns it off (groups are kept on
+     * the device, nothing goes).
      */
     @Volatile
-    var live: Boolean = System.getProperty("zapret.kvn.app_error_v2") == "1"
+    var live: Boolean = System.getProperty("zapret.kvn.app_error_v2") != "0"
 
     private val url = Regex("""(?i)[a-z][a-z0-9+.-]*://\S+""")
     private val ipv6 = Regex("""(?i)(?<![0-9a-f:.])(?=[0-9a-f:]*(?:::|[a-f]|(?:[0-9a-f]*:){3}))(?:[0-9a-f]{0,4}:){2,7}[0-9a-f]{0,4}(?![0-9a-f:.])""")
@@ -161,6 +162,21 @@ object ErrorSignatures {
         put("first", ClientReportJson.isoUtc(g.firstMillis + clockOffsetMillis))
         cut(printable(g.sample)).takeIf(String::isNotEmpty)?.let { put("sample", it) }
     }
+
+    /** Signatures in one request at most: the intake takes 128 KB of JSON and a full record is about 2 KB; the real limit is the compressed body. */
+    const val PER_BATCH = 40
+
+    /** The gzip body of one /v1/reports request. */
+    fun gzipBody(records: List<JsonObject>): ByteArray = DiagnosticsUpload.gzip(buildJsonObject { put("reports", JsonArray(records)) })
+
+    /**
+     * The first signatures of the queue that fit one connection: the filter freezes a connection after about 16 KB, so the compressed body
+     * stays under [IngestHosts.MAX_BODY_BYTES] like that of any report.
+     */
+    fun takeBatch(due: List<ErrorGroupStore.Pending>, installId: String, appName: String, platform: String): List<ErrorGroupStore.Pending> =
+        IngestHosts.takeBatch(due, PER_BATCH, IngestHosts.MAX_BODY_BYTES) { part ->
+            gzipBody(part.map { json(installId, appName, platform, it, ClientReportContract.SENT_DIRECT, "", 0) }).size
+        }
 
     // What the intake takes (its rules of 2026-12-22): one sign outside them refuses the whole record.
     private val notInSource = Regex("[^A-Za-z0-9_.:/ -]")

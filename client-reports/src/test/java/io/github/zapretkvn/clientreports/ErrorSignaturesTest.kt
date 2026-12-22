@@ -100,6 +100,56 @@ class ErrorSignaturesTest {
         assertFalse("an empty type is left out", "type" in bare)
     }
 
+    private val install = "3f9ac21b7e04d5a6b7c8d9e0f1a2b3c4"
+
+    /** Six windows of the phone's real problems waiting, as after a night without a network. */
+    private fun waiting(windows: Int, version: String, atMillis: Long): List<ErrorGroupStore.Pending> = List(windows) { collect() }.flatten()
+        .map { ErrorGroupStore.Pending(ClientReportContract.newReportId(), version, it.copy(firstMillis = atMillis - 60_000, lastMillis = atMillis)) }
+
+    /** The filter freezes a connection after about 16 KB: every request stays under 8 KB compressed, and each signature goes once. */
+    @Test
+    fun signaturesGoCompressedInRequestsTheFilterLetsThrough() {
+        var left = waiting(6, "0.7.1", 1_798_000_000_000)
+        val all = left.map { it.reportId }
+        val went = mutableListOf<String>()
+        var requests = 0
+        while (left.isNotEmpty()) {
+            val part = ErrorSignatures.takeBatch(left, install, "zapret-kvn", "android")
+            val body = ErrorSignatures.gzipBody(part.map { ErrorSignatures.json(install, "zapret-kvn", "android", it, "direct", "", 0) })
+            assertTrue("${part.size} signatures, ${body.size} B", part.isNotEmpty() && body.size <= IngestHosts.MAX_BODY_BYTES)
+            went += part.map { it.reportId }
+            left = left.drop(part.size)
+            requests++
+        }
+        assertEquals(all, went)
+        assertTrue("$requests", requests > 1)
+    }
+
+    /** The live intake (KVN_LIVE_APP_ERRORS=1, by hand): the signatures of the real journal, with placeholders for addresses, must be taken. */
+    @Test
+    fun liveSignaturesAreTakenByTheIntake() {
+        org.junit.Assume.assumeTrue(System.getenv("KVN_LIVE_APP_ERRORS") == "1")
+        val id = ByteArray(16).also(java.security.SecureRandom()::nextBytes).joinToString("") { "%02x".format(it) }
+        var left = waiting(1, "0.7.0", System.currentTimeMillis())
+        while (left.isNotEmpty()) {
+            val part = ErrorSignatures.takeBatch(left, id, "zapret-kvn", "android")
+            val body = ErrorSignatures.gzipBody(part.map { ErrorSignatures.json(id, "zapret-kvn", "android", it, "direct", "", 0) })
+            val connection = java.net.URL("https://${IngestHosts.FIXED}/v1/reports").openConnection() as java.net.HttpURLConnection
+            connection.requestMethod = "POST"
+            connection.doOutput = true
+            connection.connectTimeout = 15_000
+            connection.readTimeout = 15_000
+            connection.setRequestProperty("Content-Type", "application/json")
+            connection.setRequestProperty("Content-Encoding", "gzip")
+            connection.outputStream.use { it.write(body) }
+            val status = connection.responseCode
+            val reply = (if (status < 400) connection.inputStream else connection.errorStream)?.bufferedReader()?.readText().orEmpty().take(400)
+            println("signatures ${part.size}, ${body.size} B -> HTTP $status $reply")
+            assertEquals(reply, 202, status)
+            left = left.drop(part.size)
+        }
+    }
+
     @Test
     fun aFullWindowEndsInOneOverflowGroupAndTheFirstErrorOpensTheNext() {
         val collector = ErrorCollector { 5L }
