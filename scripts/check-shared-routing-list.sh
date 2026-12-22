@@ -39,6 +39,14 @@ if [[ $# -eq 0 ]] && ! cmp "$PROJECT_ROOT/shared/region-locked-domains.json" "$W
     exit 1
 fi
 
+# The cases of the links of our own service (LinkDevices in both apps). The Windows file comes with the branch that has the Windows part; until it is on main its absence is said, not failed.
+if [[ $# -eq 0 && ! -f "$WINDOWS_ROOT/shared/link-devices-cases.json" ]]; then
+    echo "check-shared-routing-list: note: the Windows app has no shared/link-devices-cases.json yet"
+elif [[ $# -eq 0 ]] && ! cmp "$PROJECT_ROOT/shared/link-devices-cases.json" "$WINDOWS_ROOT/shared/link-devices-cases.json"; then
+    echo "check-shared-routing-list: the cases of the links of our service (LinkDevices of both apps) differ" >&2
+    exit 1
+fi
+
 for file in "$ANDROID_FILE" "$WINDOWS_FILE"; do
     if [[ ! -f "$file" ]]; then
         echo "check-shared-routing-list: missing $file" >&2

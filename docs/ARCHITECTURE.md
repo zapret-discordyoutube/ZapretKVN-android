@@ -885,6 +885,15 @@ Gate: Routing ADR matrix, RU/non-RU IPv4/IPv6, selected/unselected apps и block
 CAMERA только после явного действия. Ни updater, ни subscription refresh не имеют
 фонового scheduler.
 
+The subscription link follows the bot (owner 2026-12-21: «чтобы само KVN тоже обновляло все подписки, без участия человека», «речь ТОЛЬКО о наших подписках!»; off until the service opens its doors on 2026-12-30, `LinkDevices.LIVE`). A person who changed the link in the bot left the app with an address that answers 404. Now the app is bound to the person once, by the link that works at that moment, and asks for the working links before a refresh.
+
+- Whose: only a link of our service, that is its address has the service's shape (`OurLink`) AND its last reply carried `zapret-vpn-service`. The doors are on the host of the link itself, a foreign subscription is never told to anyone.
+- Doors: `POST /devices/v1/bind` with the link and the platform, the answer is a key of this device; `GET /devices/v1/links` with the key, the answer is the person's working links. Neither an install id nor a KVN code nor the phone's model is sent. Through the VPN first, then directly, no redirects.
+- Rules (`LinkDevices`, pure, held with Windows to `shared/link-devices-cases.json`): the link the app has wins while it is in the answer; otherwise the same product and slot; otherwise the only link of the product; otherwise nothing is guessed.
+- Where: `LinkFollowingFetcher` wraps the subscription fetcher, so every way to refresh has it. The new link takes over the profiles, the service mark and the interval of the old one, the old link is no backup.
+- 401 (taken off in the bot): the stored link goes on while it works, the same link does not bind the phone again, and when it dies the person reads what to do. 403 `access_lost`: «Подписка закончилась», the servers stay. Anything else changes nothing.
+- The key lies in `subscriptions/link-devices.json` under the hash of the link, encrypted by a key of the Android key store. A phone whose key store does not work is never bound: otherwise each start would add a device to the person's list.
+
 Точный core содержит Clash subscription parser, но текущий libbox AAR его не
 экспортирует. Kotlin YAML parser намеренно не добавляется: подробная семантика,
 кандидат Hysteria v1 и критерии возврата описаны в

@@ -213,9 +213,10 @@ internal class ImportService(
     suspend fun refreshPreview(profileId: String, profiles: List<ProfileMetadata>): ImportPreviewState {
         val binding = subscriptionSourceStore.binding(profileId)
             ?: throw ImportException("Для этого профиля не сохранён URL ручного обновления.")
-        val subscription = binding.source
         val stored = store.read(profileId)
-        val raw = fetch(subscription)
+        val raw = fetch(binding.source)
+        // The fetch may have moved the profile to a new link (the provider's `new-url`, a link changed in the bot): what is written later must not bring the old one back.
+        val subscription = subscriptionSourceStore.binding(profileId)?.source ?: binding.source
         val candidate = withContext(defaultDispatcher) {
             ImportParser.parse(raw, ProfileSource.Url, stored.metadata.name)
         }

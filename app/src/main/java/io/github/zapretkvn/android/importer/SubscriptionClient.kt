@@ -446,6 +446,31 @@ class SubscriptionSourceStore(
         }
     }
 
+    /** The stored links, each once. Blocking (IO thread). */
+    fun urls(): Set<String> = runBlocking { mutex.withLock { read().values.mapTo(linkedSetOf()) { it.source.url } } }
+
+    /**
+     * The person changed the link in the bot ([LinkFollowingFetcher]): every profile bound to [old] gets [new] with the service mark, the
+     * interval and the notes of the old one. The old link is dead by the person's own will, so it is no backup.
+     */
+    fun replaceLink(old: String, new: String): Set<String> = runBlocking {
+        mutex.withLock {
+            val from = runCatching { HttpSubscriptionFetcher.validatedUrl(old) }.getOrNull() ?: return@withLock emptySet()
+            val to = runCatching { HttpSubscriptionFetcher.validatedUrl(new) }.getOrNull() ?: return@withLock emptySet()
+            val oldHash = urlHash(from)!!
+            val newHash = urlHash(to)!!
+            val entries = read()
+            val moved = entries.filterValues { it.source.url == from }.keys
+            if (moved.isEmpty() || oldHash == newHash) return@withLock emptySet()
+            readMarks().let { if (oldHash in it) writeMarks(it - oldHash + newHash) }
+            readIntervals().let { all -> all[oldHash]?.let { writeIntervals(all - oldHash + (newHash to it)) } }
+            readInfos().let { all -> all[oldHash]?.let { writeInfos(all - oldHash + (newHash to it)) } }
+            readBackups().let { all -> if (oldHash in all) writeBackups(all - oldHash + (newHash to all.getValue(oldHash).filter { it != from })) }
+            write(entries.mapValues { (id, binding) -> if (id in moved) binding.copy(source = binding.source.copy(url = to)) else binding })
+            moved
+        }
+    }
+
     /** The backup links stored for [url] (newest first). Blocking, called from the fetch (IO thread). */
     fun fallbacks(url: String): List<String> = runBlocking {
         mutex.withLock { urlHash(url)?.let { readBackups()[it] }.orEmpty() }
@@ -685,13 +710,6 @@ class SubscriptionSourceStore(
         writer.writeAtomic(serviceFile, JsonConfig.format(json).toByteArray(Charsets.UTF_8))
     }
 
-    private fun urlHash(url: String): String? {
-        val normalized = runCatching { HttpSubscriptionFetcher.validatedUrl(url) }.getOrNull() ?: return null
-        return MessageDigest.getInstance("SHA-256")
-            .digest(normalized.toByteArray(Charsets.UTF_8))
-            .joinToString("") { "%02x".format(it) }
-    }
-
     private fun write(entries: Map<String, SubscriptionBinding>) {
         publishServiceIds(entries, readMarks())
         val json = buildJsonObject {
@@ -748,17 +766,25 @@ class SubscriptionSourceStore(
     private val infoFile: File get() = File(root, "provider-info.json")
     private val backupFile: File get() = File(root, "backup-links.json")
 
-    private companion object {
-        const val URL_KEY = "url"
-        const val CLIENT_PROFILE_KEY = "client_profile"
-        const val SEND_HWID_KEY = "send_hwid"
-        const val HWID_KEY = "hwid"
-        const val USER_AGENT_KEY = "user_agent"
-        const val SPLIT_GROUP_KEY = "split_group"
-        const val SPLIT_MEMBER_KEY = "split_member"
-        const val SPLIT_BASE_NAME_KEY = "split_base_name"
-        const val KNOWN_MEMBERS_KEY = "known_members"
-        const val MAX_BACKUPS = 4
-        const val MOVE_NOTICE_MILLIS = 3L * 24 * 60 * 60 * 1000
+    companion object {
+        /** SHA-256 of the normalised link: other files name a subscription by it, so the link's token is never copied. */
+        internal fun urlHash(url: String): String? {
+            val normalized = runCatching { HttpSubscriptionFetcher.validatedUrl(url) }.getOrNull() ?: return null
+            return MessageDigest.getInstance("SHA-256")
+                .digest(normalized.toByteArray(Charsets.UTF_8))
+                .joinToString("") { "%02x".format(it) }
+        }
+
+        private const val URL_KEY = "url"
+        private const val CLIENT_PROFILE_KEY = "client_profile"
+        private const val SEND_HWID_KEY = "send_hwid"
+        private const val HWID_KEY = "hwid"
+        private const val USER_AGENT_KEY = "user_agent"
+        private const val SPLIT_GROUP_KEY = "split_group"
+        private const val SPLIT_MEMBER_KEY = "split_member"
+        private const val SPLIT_BASE_NAME_KEY = "split_base_name"
+        private const val KNOWN_MEMBERS_KEY = "known_members"
+        private const val MAX_BACKUPS = 4
+        private const val MOVE_NOTICE_MILLIS = 3L * 24 * 60 * 60 * 1000
     }
 }

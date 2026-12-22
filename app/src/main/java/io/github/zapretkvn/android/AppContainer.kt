@@ -223,6 +223,23 @@ class AppContainer(
     val pendingSubscriptionStore = SubscriptionSourceStore(
         File(appContext.noBackupFilesDir, "pending-subscriptions"),
     )
+    /** The subscription link follows the bot ([io.github.zapretkvn.android.importer.LinkDevices]); every refresh of the app goes through this fetcher. */
+    val linkFollowingFetcher = io.github.zapretkvn.android.importer.LinkFollowingFetcher(
+        inner = subscriptionFetcher,
+        sources = subscriptionSourceStore,
+        devices = io.github.zapretkvn.android.importer.LinkDeviceStore(File(appContext.noBackupFilesDir, "subscriptions/link-devices.json")),
+        client = io.github.zapretkvn.android.importer.LinkDevicesClient(
+            routes = {
+                val vpn = vpnNetwork(appContext)
+                val plain = nonVpnNetwork(appContext)
+                listOfNotNull(vpn, plain).map { network -> { url: java.net.URL -> network.openConnection(url) as? HttpURLConnection } }
+                    .ifEmpty { listOf { url: java.net.URL -> url.openConnection() as? HttpURLConnection } }
+            },
+            browserDirect = { url, headers -> browserDoorReply(url, headers) },
+            vpnActive = { vpnNetwork(appContext) != null },
+        ),
+        log = subscriptionFetchJournal::add,
+    )
     val appSelectionStore = AppSelectionStore(appContext)
     val appCatalog = AppCatalog(appContext)
     val vpnAppScopePreflight = VpnAppScopePreflight(
@@ -295,6 +312,10 @@ class AppContainer(
     init {
         // Уведомление VPN может появиться раньше экрана профилей: отметки сервиса читаются сразу.
         backgroundScope.launch { runCatching { subscriptionSourceStore.refreshServiceProfileIds() } }
+        // A subscription of our service was added or its link replaced: this device is bound at once, not at the next refresh.
+        if (io.github.zapretkvn.android.importer.LinkDevices.LIVE) {
+            backgroundScope.launch { subscriptionSourceStore.serviceProfileIds.collect { runCatching { linkFollowingFetcher.bindStored() } } }
+        }
     }
 
     /**
@@ -521,7 +542,7 @@ class AppContainer(
             subscriptionSourceStore.serviceProfileIds.value.mapNotNull { subscriptionSourceStore.get(it) }
         },
         knows = clientReporter.serverIds::knows,
-        fetch = { source -> subscriptionFetcher.fetch(source) },
+        fetch = { source -> linkFollowingFetcher.fetch(source) },
         log = { line -> io.github.zapretkvn.android.diagnostics.RuntimeLog.app(4, line) },
     )
 
@@ -627,7 +648,7 @@ class AppContainer(
                 store = profileStore,
                 validator = configValidator,
                 input = AndroidImportInput(importReader),
-                subscriptionFetcher = subscriptionFetcher,
+                subscriptionFetcher = linkFollowingFetcher,
                 subscriptionSourceStore = subscriptionSourceStore,
                 settings = UiSettingsStorePort(uiSettingsStore),
                 vpn = VpnControllerPort(vpnController),
@@ -653,7 +674,7 @@ class AppContainer(
             uiSettingsStore,
             configValidator,
             importReader,
-            subscriptionFetcher,
+            linkFollowingFetcher,
             subscriptionSourceStore,
             vpnController,
             bootstrapCache,
@@ -711,6 +732,17 @@ private fun browserSubscriptionReply(url: String, headers: Map<String, String>):
         updateIntervalHours = HttpSubscriptionFetcher.updateInterval(response.header(HttpSubscriptionFetcher.UPDATE_INTERVAL_HEADER)),
         providerHeaders = io.github.zapretkvn.android.importer.SubscriptionProviderInfo.HEADERS.mapNotNull { name -> response.header(name)?.let { name to it } }.toMap(),
     )
+}
+
+/** A door of our own service through the browser transport; null = this build has none. A redirect comes back as its own status and is not followed. */
+private fun browserDoorReply(url: String, headers: Map<String, String>): io.github.zapretkvn.android.importer.DoorReply? {
+    val response = try {
+        BrowserTransport.fetch(url = url, headers = headers.toList(), timeoutMillis = 8_000, maxBytes = 256L * 1024)
+    } catch (_: BrowserTransport.UnavailableException) {
+        return null
+    }
+    if (response.truncated) return null
+    return io.github.zapretkvn.android.importer.DoorReply(response.status, response.body.toString(Charsets.UTF_8), response.header("retry-after")?.trim()?.toLongOrNull())
 }
 
 /** Поднятая VPN-сеть: соединение, привязанное к ней, идёт через туннель при любом выборе приложений. */
