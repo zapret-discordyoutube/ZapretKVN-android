@@ -104,6 +104,14 @@ fun SettingsMainScreen(
                     modifier = Modifier.testTag("settings-masking"),
                 )
                 RowDivider()
+                SettingsRow(
+                    title = SettingsPage.Share.title,
+                    subtitle = ui.shareSummary,
+                    icon = ZapretIcons.Share,
+                    onClick = { onOpenPage(SettingsPage.Share) },
+                    modifier = Modifier.testTag("settings-share"),
+                )
+                RowDivider()
                 SwitchRow(
                     title = "Автопереключение медленного сервера",
                     subtitle = "Если скорость долго низкая, переключимся на более быстрый сервер " +

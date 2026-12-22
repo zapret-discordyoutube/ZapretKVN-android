@@ -31,6 +31,7 @@ data class SettingsMainUi(
     val advancedSummary: String,
     val subscriptionUpdateHours: Int = SubscriptionAutoUpdate.DEFAULT_HOURS,
     val maskingSummary: String = "Выключена",
+    val shareSummary: String = "Выключено",
 )
 
 fun buildSettingsMain(
@@ -52,6 +53,7 @@ fun buildSettingsMain(
     aboutSummary = "Zapret KVN $appVersion",
     advancedSummary = ADVANCED_SUMMARY,
     subscriptionUpdateHours = settings.subscriptionAutoUpdateHours,
+    shareSummary = shareSummary(settings.lanShare, settings.lanShareOpen),
 )
 
 /** Подпись строки «Проверка сервисов»: короткий выбор — названиями, длинный — числом. */

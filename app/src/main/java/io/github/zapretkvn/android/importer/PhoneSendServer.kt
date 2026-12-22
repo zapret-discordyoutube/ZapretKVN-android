@@ -3,10 +3,8 @@ package io.github.zapretkvn.android.importer
 import java.io.BufferedInputStream
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
-import java.net.Inet4Address
 import java.net.InetAddress
 import java.net.InetSocketAddress
-import java.net.NetworkInterface
 import java.net.ServerSocket
 import java.net.Socket
 import java.net.SocketException
@@ -92,14 +90,8 @@ class PhoneSendServer(
 
         fun newToken(random: SecureRandom): String = (1..20).map { ALPHABET[random.nextInt(ALPHABET.length)] }.joinToString("")
 
-        /** The first site-local IPv4 of an interface that is up (Wi-Fi or Ethernet of a TV box); never the VPN's own tun. */
-        fun localAddress(): InetAddress? = runCatching {
-            NetworkInterface.getNetworkInterfaces().toList()
-                .filter { it.isUp && !it.isLoopback && !it.isVirtual && !it.name.startsWith("tun") }
-                .sortedBy { if (it.name.startsWith("wlan") || it.name.startsWith("eth")) 0 else 1 }
-                .flatMap { it.inetAddresses.toList() }
-                .firstOrNull { it is Inet4Address && it.isSiteLocalAddress }
-        }.getOrNull()
+        /** The address in the home network (Wi-Fi or Ethernet of a TV box); never the VPN's own tun, never mobile data. */
+        fun localAddress(): InetAddress? = io.github.zapretkvn.android.network.HomeNetworkAddress.current()
 
         /** Private IPv4 (10/8, 172.16/12, 192.168/16), link-local and loopback: the home network only. */
         fun isLocalPeer(address: InetAddress?): Boolean = address != null && (address.isSiteLocalAddress || address.isLinkLocalAddress || address.isLoopbackAddress)

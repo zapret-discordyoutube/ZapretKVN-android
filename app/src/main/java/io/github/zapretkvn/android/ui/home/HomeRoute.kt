@@ -106,6 +106,7 @@ fun HomeRoute(deps: AppDependencies, nav: AppNavigation, padding: PaddingValues)
             LineResultUi(r.name, java.text.SimpleDateFormat("HH:mm", java.util.Locale.ROOT).format(java.util.Date(r.atMillis)), r.side, r.text)
         },
         warpOffer = !state.settings.warpEntryHop,
+        shareSummary = io.github.zapretkvn.android.ui.settings.shareSummary(state.settings.lanShare, state.settings.lanShareOpen),
         // The button disappears once the user turned the setting on (the reconnect clears the hint too).
         ipv6Offer = ipv6Offer
             ?.takeUnless { it.reason == Ipv6OfferReason.SETTING_OFF && state.settings.serverIpv6First }
@@ -145,6 +146,7 @@ fun HomeRoute(deps: AppDependencies, nav: AppNavigation, padding: PaddingValues)
             onOpenServices = { nav.switchTab(AppTab.Services) },
             onOpenAboutUs = { nav.navigator.push(io.github.zapretkvn.android.ui.nav.Route.AboutUs) },
             onSendReport = deps.sendFailureReport,
+            onOpenShare = { nav.openSettingsPage(io.github.zapretkvn.android.ui.settings.SettingsPage.Share.id) },
             onEnableIpv6First = { deps.profiles.settings.setServerIpv6First(true) },
             onOpenWarpSetting = {
                 WarpOfferSpotlight.request()

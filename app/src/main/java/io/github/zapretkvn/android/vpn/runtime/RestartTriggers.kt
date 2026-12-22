@@ -36,6 +36,7 @@ internal object RestartTriggers {
         "Смена режима сервиса" to "service_mode_change",
         "Смена страны сервиса" to "service_country_change",
         "Новый логин раздачи прокси" to "lan_share_login",
+        "Раздача без пароля в домашней сети" to "lan_share_open",
         "Смена DNS-переопределения" to "dns_override_change",
         "Смена защиты от localhost-чекеров" to "endpoint_policy_change",
         "Смена имени VPN-сессии" to "session_name_change",

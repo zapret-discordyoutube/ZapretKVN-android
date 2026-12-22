@@ -153,14 +153,26 @@ object ErrorSignatures {
         if (ClientReportContract.isNetworkToken(networkToken)) put("network_token", networkToken)
         if (g.sig == OVERFLOW) return@buildJsonObject
         put("error_kind", g.errorKind)
-        put("source", g.source)
+        put("source", cleanSource(g.source))
         put("level", g.level)
-        put("type", g.type)
-        put("where", buildJsonArray { g.where.take(MAX_WHERE).forEach { add(JsonPrimitive(it)) } })
-        put("text", g.text)
+        cleanName(g.type).takeIf(String::isNotEmpty)?.let { put("type", it) }
+        put("where", buildJsonArray { g.where.take(MAX_WHERE).map(::cleanName).filter(String::isNotEmpty).forEach { add(JsonPrimitive(it)) } })
+        put("text", printable(g.text))
         put("first", ClientReportJson.isoUtc(g.firstMillis + clockOffsetMillis))
-        put("sample", cut(g.sample))
+        cut(printable(g.sample)).takeIf(String::isNotEmpty)?.let { put("sample", it) }
     }
+
+    // What the intake takes (its rules of 2026-12-22): one sign outside them refuses the whole record.
+    private val notInSource = Regex("[^A-Za-z0-9_.:/ -]")
+    private val notInName = Regex("""[\s/\\]+""")
+
+    internal fun cleanSource(source: String): String = notInSource.replace(source, "_").trim().take(64).ifEmpty { "app" }
+
+    /** An exception's type or a frame: no spaces and no slashes, at most 200 signs. */
+    internal fun cleanName(name: String): String = notInName.replace(printable(name), "").take(200)
+
+    /** Control signs other than a new line and a tab are refused by the intake. */
+    internal fun printable(text: String): String = text.filter { it == '\n' || it == '\t' || !it.isISOControl() }
 }
 
 /**

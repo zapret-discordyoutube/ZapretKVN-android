@@ -1,0 +1,171 @@
+diff --git a/common/trafficcontrol/inbound_devices.go b/common/trafficcontrol/inbound_devices.go
+new file mode 100644
+index 00000000..100465db
+--- /dev/null
++++ b/common/trafficcontrol/inbound_devices.go
+@@ -0,0 +1,65 @@
++package trafficcontrol
++
++import (
++	"encoding/json"
++	"sort"
++
++	"github.com/gofrs/uuid/v5"
++)
++
++// InboundDevice is one device of the home network that uses the VPN through the shared proxy.
++type InboundDevice struct {
++	Address  string `json:"ip"`
++	Active   int    `json:"active"`
++	LastSeen int64  `json:"last"`
++	Upload   int64  `json:"up"`
++	Download int64  `json:"down"`
++}
++
++// InboundDevices groups the connections of one inbound by the address they came from: the live ones and the recently closed
++// ones the manager still keeps, the latest device first. The app asks once when the person looks at the page of the share:
++// there is no subscription to connections (invariant I6-05, like ProxyFlows). Destinations are not part of the answer.
++func (m *Manager) InboundDevices(inbound string, nowMillis int64) []InboundDevice {
++	found := make(map[string]*InboundDevice)
++	note := func(metadata *TrackerMetadata, seen int64, active int) {
++		if inbound == "" || metadata.Metadata.Inbound != inbound || !metadata.Metadata.Source.Addr.IsValid() {
++			return
++		}
++		address := metadata.Metadata.Source.Addr.Unmap().String()
++		device := found[address]
++		if device == nil {
++			device = &InboundDevice{Address: address}
++			found[address] = device
++		}
++		device.Active += active
++		device.LastSeen = max(device.LastSeen, seen)
++		device.Upload += metadata.Upload.Load()
++		device.Download += metadata.Download.Load()
++	}
++	m.connections.Range(func(_ uuid.UUID, tracker Tracker) bool {
++		note(tracker.Metadata(), nowMillis, 1)
++		return true
++	})
++	m.closedConnectionsAccess.Lock()
++	closed := m.closedConnections.Array()
++	m.closedConnectionsAccess.Unlock()
++	for i := range closed {
++		note(&closed[i], closed[i].ClosedAt.UnixMilli(), 0)
++	}
++	devices := make([]InboundDevice, 0, len(found))
++	for _, device := range found {
++		devices = append(devices, *device)
++	}
++	sort.Slice(devices, func(i, j int) bool {
++		if devices[i].LastSeen != devices[j].LastSeen {
++			return devices[i].LastSeen > devices[j].LastSeen
++		}
++		return devices[i].Address < devices[j].Address
++	})
++	return devices
++}
++
++// InboundDevicesJSON is the same list as one JSON array.
++func (m *Manager) InboundDevicesJSON(inbound string, nowMillis int64) ([]byte, error) {
++	return json.Marshal(m.InboundDevices(inbound, nowMillis))
++}
+diff --git a/common/trafficcontrol/inbound_devices_test.go b/common/trafficcontrol/inbound_devices_test.go
+new file mode 100644
+index 00000000..cb7453b7
+--- /dev/null
++++ b/common/trafficcontrol/inbound_devices_test.go
+@@ -0,0 +1,50 @@
++package trafficcontrol
++
++import (
++	"encoding/json"
++	"testing"
++	"time"
++
++	M "github.com/sagernet/sing/common/metadata"
++)
++
++func deviceFlow(m *Manager, inbound, source string, up, down int64) *connTracker {
++	tracker := trackerWith(m, "vless", up, down)
++	tracker.metadata.Metadata.Inbound = inbound
++	tracker.metadata.Metadata.Source = M.ParseSocksaddr(source)
++	return tracker
++}
++
++func TestInboundDevicesGroupsByAddressAndKeepsTheClosedOnes(t *testing.T) {
++	m := NewManager()
++	deviceFlow(m, "lan-share-in", "192.168.1.50:51000", 10, 100)
++	deviceFlow(m, "lan-share-in", "192.168.1.50:51001", 1, 5)
++	deviceFlow(m, "lan-share-in", "[::ffff:192.168.1.50]:51002", 1, 5)
++	deviceFlow(m, "tun-in", "172.19.0.1:40000", 7, 7000)
++	gone := deviceFlow(m, "lan-share-in", "192.168.1.77:42000", 3, 30)
++	before := time.Now().UnixMilli()
++	m.leave(gone)
++	devices := m.InboundDevices("lan-share-in", before+60_000)
++	if len(devices) != 2 {
++		t.Fatalf("devices = %+v, want two", devices)
++	}
++	live, closed := devices[0], devices[1]
++	if live.Address != "192.168.1.50" || live.Active != 3 || live.Download != 110 || live.LastSeen != before+60_000 {
++		t.Fatalf("live = %+v", live)
++	}
++	if closed.Address != "192.168.1.77" || closed.Active != 0 || closed.Download != 30 || closed.LastSeen < before {
++		t.Fatalf("closed = %+v", closed)
++	}
++	if got := m.InboundDevices("", before); len(got) != 0 {
++		t.Fatalf("an empty tag lists %+v", got)
++	}
++	data, err := m.InboundDevicesJSON("no-such-inbound", before)
++	if err != nil || string(data) != "[]" {
++		t.Fatalf("json = %s, %v", data, err)
++	}
++	var parsed []map[string]any
++	data, _ = m.InboundDevicesJSON("lan-share-in", before)
++	if json.Unmarshal(data, &parsed) != nil || len(parsed[0]) != 5 {
++		t.Fatalf("json = %s", data)
++	}
++}
+diff --git a/daemon/started_service.go b/daemon/started_service.go
+index 18589500..71a3d2e6 100644
+--- a/daemon/started_service.go
++++ b/daemon/started_service.go
+@@ -573,6 +573,17 @@ func (s *StartedService) CloseFlowsText(ids string) (int, error) {
+ 	return nowService.trafficManager.CloseFlows(strings.Split(ids, "\n")), nil
+ }
+ 
++// InboundDevicesJSON lists the devices that use the VPN through one inbound (see trafficcontrol.Manager.InboundDevices).
++func (s *StartedService) InboundDevicesJSON(inbound string) ([]byte, error) {
++	s.serviceAccess.RLock()
++	nowService := s.instance
++	s.serviceAccess.RUnlock()
++	if nowService == nil || nowService.trafficManager == nil {
++		return nil, E.New("service is not started")
++	}
++	return nowService.trafficManager.InboundDevicesJSON(inbound, time.Now().UnixMilli())
++}
++
+ func (s *StartedService) readStatus() *Status {
+ 	var status Status
+ 	status.Memory = memory.Total()
+diff --git a/experimental/libbox/command_server.go b/experimental/libbox/command_server.go
+index 18848c4b..9b77fb40 100644
+--- a/experimental/libbox/command_server.go
++++ b/experimental/libbox/command_server.go
+@@ -284,6 +284,17 @@ func (s *CommandServer) HoldOutbound(groupTag string, millis int64) error {
+ 	return s.StartedService.HoldOutbound(groupTag, time.Duration(millis)*time.Millisecond)
+ }
+ 
++// InboundDevices lists the devices of the home network that use the VPN through one inbound, as a JSON array
++// [{"ip":"…","active":1,"last":ms,"up":1,"down":1}]; an empty string = the core is not started. The app asks while the page
++// of the share is on the screen: there is no subscription to connections.
++func (s *CommandServer) InboundDevices(inbound string) string {
++	data, err := s.StartedService.InboundDevicesJSON(inbound)
++	if err != nil {
++		return ""
++	}
++	return string(data)
++}
++
+ func (s *CommandServer) NeedWIFIState() bool {
+ 	instance := s.StartedService.Instance()
+ 	if instance == nil || instance.Box() == nil {

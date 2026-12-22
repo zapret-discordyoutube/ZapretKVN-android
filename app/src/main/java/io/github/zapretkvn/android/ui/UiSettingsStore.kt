@@ -75,6 +75,7 @@ class UiSettingsStore(
                 lanSharePort = preferences[LAN_SHARE_PORT] ?: 10808,
                 lanShareUser = preferences[LAN_SHARE_USER] ?: "",
                 lanSharePassword = preferences[LAN_SHARE_PASSWORD] ?: "",
+                lanShareOpen = preferences[LAN_SHARE_OPEN] ?: false,
                 dnsOverride = DnsOverride(
                     enabled = preferences[DNS_OVERRIDE_ENABLED] ?: true,
                     hostname = preferences[DNS_OVERRIDE_HOSTNAME] ?: DnsOverride.DEFAULT_HOSTNAME,
@@ -260,6 +261,10 @@ class UiSettingsStore(
         }
     }
 
+    suspend fun setLanShareOpen(enabled: Boolean) {
+        dataStore.edit { it[LAN_SHARE_OPEN] = enabled }
+    }
+
     suspend fun renewLanShareLogin() {
         dataStore.edit { preferences -> preferences[LAN_SHARE_USER] = randomWord(8); preferences[LAN_SHARE_PASSWORD] = randomWord(16) }
     }
@@ -428,6 +433,7 @@ class UiSettingsStore(
         val LAN_SHARE_PORT = intPreferencesKey("lan_share_port")
         val LAN_SHARE_USER = stringPreferencesKey("lan_share_user")
         val LAN_SHARE_PASSWORD = stringPreferencesKey("lan_share_password")
+        val LAN_SHARE_OPEN = booleanPreferencesKey("lan_share_open")
         val SLOT_PINS = stringPreferencesKey("slot_pins")
         val DNS_OVERRIDE_ENABLED = booleanPreferencesKey("dns_override_enabled")
         val DNS_OVERRIDE_HOSTNAME = stringPreferencesKey("dns_override_hostname")

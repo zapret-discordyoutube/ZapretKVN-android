@@ -191,6 +191,7 @@ internal class VpnRuntime(
     )
 
     init {
+        controller.inboundDevicesReader = ::inboundDevices
         scope.launch {
             for (message in inbox) {
                 try {
@@ -274,6 +275,9 @@ internal class VpnRuntime(
 
     fun clearDnsCache(startId: Int) = post(Message.ClearDnsCache(startId))
 
+    /** A direct question to the running core, asked by the page of the share (never on a timer). */
+    fun inboundDevices(inbound: String): String = sessions.active()?.inboundDevices(inbound).orEmpty()
+
     fun resume(startId: Int) = post(Message.Resume(startId, manual = true))
 
     /** Экран включён/погашен: «умная проверка» и поток счётчиков трафика сессии следуют за ним. */
@@ -302,6 +306,7 @@ internal class VpnRuntime(
      * незавершённая остановка доводится здесь.
      */
     fun destroy(): VpnConnectionState? {
+        controller.inboundDevicesReader = null
         inbox.close()
         scope.cancel()
         controller.cancelCurrentConnectionDiagnostic()

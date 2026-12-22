@@ -395,6 +395,10 @@ internal class CoreSession(
      */
     fun naiveServerAnswered(): Boolean = runCatching { server?.naiveServerAnswered() }.getOrNull() == true
 
+    /** Who uses the VPN through one inbound of the home share: the core's JSON (core patch 0047), "" when it cannot say. */
+    fun inboundDevices(inbound: String): String =
+        if (closing.get()) "" else runCatching { server?.inboundDevices(inbound) }.getOrNull().orEmpty()
+
     /** Трафик слотов кроме `default` (docs/SERVICE_SLOTS.md); null — слотов нет. */
     private val slotTraffic: SlotTraffic? = slotPlan?.let { plan -> SlotTraffic(ServiceSlotRouter(plan.definitions.ifEmpty { SlotCatalog.builtIn() })) }
 

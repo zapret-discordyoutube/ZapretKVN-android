@@ -44,3 +44,4 @@ b956a8d3f40d17a6078c3b559e4864bc1479c307ca67c2a2038388d2d2de3c0e  core-patches/0
 81f83728b3bdc271fa694744cb824cecd6a4f21fe6f07bba0f5aa079f75d9102  core-patches/0044-dial-race-fresh-socket.patch
 7b5d9c83d11f35aaf1fc65cd9f35ef960363269edc959ee7637faaeb1539c4be  core-patches/0045-selector-hold-while-server-is-silent.patch
 e0edce8df3007ba33fcc794547d3a5f0b9479a999a0755ee20db2b0638f90a69  core-patches/0046-naive-gate-waits-for-an-answer.patch
+fbcc720caeeb18b92b9b1d068f8e874846f09ca249d8a604cf57993d99d11a46  core-patches/0047-inbound-devices.patch

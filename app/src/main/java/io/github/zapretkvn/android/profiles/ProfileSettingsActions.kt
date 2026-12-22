@@ -84,6 +84,9 @@ class ProfileSettingsActions internal constructor(
     fun setLanShare(enabled: Boolean) =
         apply("Раздача прокси в домашнюю сеть") { settingsStore.setLanShare(enabled) }
 
+    fun setLanShareOpen(enabled: Boolean) =
+        apply("Раздача без пароля в домашней сети") { settingsStore.setLanShareOpen(enabled) }
+
     fun renewLanShareLogin() =
         apply("Новый логин раздачи прокси") { settingsStore.renewLanShareLogin() }
 

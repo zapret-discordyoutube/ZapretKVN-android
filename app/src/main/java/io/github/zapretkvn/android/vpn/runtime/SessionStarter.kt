@@ -4,6 +4,7 @@ import io.github.zapretkvn.networkbootstrap.ServerAddressMemory
 import io.github.zapretkvn.networkbootstrap.ServerNameRegistry
 import android.os.SystemClock
 import io.github.zapretkvn.android.AppContainer
+import io.github.zapretkvn.android.ui.lanShareOpenPort
 import io.github.zapretkvn.android.diagnostics.RuntimeLog
 import io.github.zapretkvn.android.masking.MaskingServerKeys
 import io.github.zapretkvn.android.apps.AllowedApplicationSink
@@ -1271,5 +1272,10 @@ internal class SessionStarter(
 internal fun lanShareOptions(settings: io.github.zapretkvn.android.ui.UiSettings): io.github.zapretkvn.android.config.LanShareOptions? {
     if (!settings.lanShare || settings.lanSharePassword.isEmpty()) return null
     val address = io.github.zapretkvn.android.importer.PhoneSendServer.localAddress()?.hostAddress ?: return null
-    return io.github.zapretkvn.android.config.LanShareOptions(address, settings.lanSharePort, settings.lanShareUser, settings.lanSharePassword)
+    // Without a password only in a network known to be a home one: a private address of an unknown kind gets the login port alone.
+    val open = settings.lanShareOpen && io.github.zapretkvn.android.network.HomeNetworkAddress.current(strict = true)?.hostAddress == address
+    return io.github.zapretkvn.android.config.LanShareOptions(
+        address, settings.lanSharePort, settings.lanShareUser, settings.lanSharePassword,
+        openPort = settings.lanShareOpenPort.takeIf { open },
+    )
 }

@@ -178,6 +178,8 @@ data class HomeUi(
     val warpOffer: Boolean = false,
     /** Подсказка «IPv4 не ответил, у сервера есть IPv6»; null — нечего показать. */
     val ipv6Offer: Ipv6OfferUi? = null,
+    /** «Раздать VPN»: включено ли (владелец 2026-12-21: экран раздачи открывается и с Главной). */
+    val shareSummary: String = "Выключено",
 )
 
 class HomeCallbacks(
@@ -202,6 +204,7 @@ class HomeCallbacks(
     val onEnableIpv6First: () -> Unit = {},
     /** «О нас» at the bottom of Home (owner 2026-12-19: moved out of the bottom bar). */
     val onOpenAboutUs: () -> Unit = {},
+    val onOpenShare: () -> Unit = {},
 )
 
 /**
@@ -276,6 +279,19 @@ fun HomeScreen(
         }
         item(key = "shortcuts", contentType = "shortcuts") {
             Shortcuts(ui, callbacks, modifier = Modifier.animateItem())
+        }
+        if (ui.stage != HomeStage.NoProfile) {
+            item(key = "share", contentType = "shortcuts") {
+                ShortcutTile(
+                    title = "Раздать VPN",
+                    value = ui.shareSummary,
+                    detail = "Телефону, компьютеру, телевизору или приставке в вашей домашней сети",
+                    icon = ZapretIcons.Wifi,
+                    color = ZapretColors.accent.session,
+                    onClick = callbacks.onOpenShare,
+                    modifier = Modifier.fillMaxWidth().animateItem().testTag("home-share"),
+                )
+            }
         }
         // Owner 2026-12-19: «О нас» left the bottom bar (its place went to «Подписки») and lives here, at the end of Home.
         item(key = "about", contentType = "shortcuts") {

@@ -83,6 +83,23 @@ class ErrorSignaturesTest {
         dir.deleteRecursively()
     }
 
+    /** The rules of the intake (2026-12-22): one sign outside them refuses the record. The lines are the phone's own, colour codes included. */
+    @Test
+    fun everyRecordOfTheRealJournalIsOneTheIntakeTakes() {
+        val name = Regex("""[^\s/\\]{1,200}""")
+        for (g in collect()) {
+            val dirty = g.copy(type = "java.io.IOException \\ x", where = listOf("a b/File.kt:12", " "), sample = 27.toChar() + "[33m" + g.sample)
+            val json = ErrorSignatures.json("3f9ac21b7e04d5a6b7c8d9e0f1a2b3c4", "zapret-kvn", "android", ErrorGroupStore.Pending("r", "0.7.1", dirty), "direct", "", 0)
+            fun text(key: String) = json.getValue(key).jsonPrimitive.content
+            assertTrue(text("source"), Regex("[A-Za-z0-9_.:/ -]{1,64}").matches(text("source")))
+            assertTrue(name.matches(text("type")))
+            assertEquals(listOf("abFile.kt:12"), (json.getValue("where") as kotlinx.serialization.json.JsonArray).map { it.jsonPrimitive.content })
+            for (key in listOf("text", "sample")) assertTrue(text(key).length in 1..1024 && text(key).none { it.isISOControl() && it != '\n' && it != '\t' })
+        }
+        val bare = ErrorSignatures.json("3f9ac21b7e04d5a6b7c8d9e0f1a2b3c4", "zapret-kvn", "android", ErrorGroupStore.Pending("r", "0.7.1", collect().first().copy(type = "")), "direct", "", 0)
+        assertFalse("an empty type is left out", "type" in bare)
+    }
+
     @Test
     fun aFullWindowEndsInOneOverflowGroupAndTheFirstErrorOpensTheNext() {
         val collector = ErrorCollector { 5L }

@@ -76,6 +76,8 @@ data class UiSettings(
     val lanSharePort: Int = 10808,
     val lanShareUser: String = "",
     val lanSharePassword: String = "",
+    /** Второй порт раздачи, без пароля и только для домашней сети (владелец 2026-12-21: телевизоры и приставки не умеют вводить пароль). */
+    val lanShareOpen: Boolean = false,
     val dnsOverride: DnsOverride = DnsOverride(),
     val updateChannel: UpdateChannel = UpdateChannel.Stable,
     val vpnHiding: VpnHidingOptions = VpnHidingOptions(),
@@ -158,3 +160,6 @@ enum class NetworkTransportSetting {
     Ethernet,
     Other,
 }
+
+/** The port of the home share without a password: the next one after the port with a login. */
+val UiSettings.lanShareOpenPort: Int get() = if (lanSharePort < 65535) lanSharePort + 1 else lanSharePort - 1

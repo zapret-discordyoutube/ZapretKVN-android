@@ -180,9 +180,16 @@ data class AppRouteSpec(val serviceId: String, val viaMain: Boolean, val package
     }
 }
 
-/** A `mixed` inbound on the device's home-network address with one login; other devices of the network use the VPN through it. */
-data class LanShareOptions(val listen: String, val port: Int, val username: String, val password: String) {
-    companion object { const val TAG = "lan-share-in" }
+/**
+ * A `mixed` inbound on the device's home-network address with one login; other devices of the network use the VPN through it.
+ * [openPort] is a second one without a login, for a TV or a console that cannot type one: only private addresses are let in there.
+ * Two ports, because a client that comes with a login cannot agree with a port that asks for none.
+ */
+data class LanShareOptions(val listen: String, val port: Int, val username: String, val password: String, val openPort: Int? = null) {
+    companion object {
+        const val TAG = "lan-share-in"
+        const val OPEN_TAG = "lan-open-in"
+    }
 }
 
 /** [profilePath] закрытый файл аккаунта WARP в каталоге приложения: перезапуск берёт его, а не регистрирует устройство заново. */
@@ -337,7 +344,7 @@ object RuntimeConfigBuilder {
         val runtimeTun = JsonObject(tun.filterKeys { it !in PACKAGE_FIELDS })
         val runtimeInbounds = JsonArray(inbounds.mapIndexed { index, value ->
             if (index == tunIndex) runtimeTun else value
-        } + listOfNotNull(options.lanShare?.let(::lanShareInbound)))
+        } + options.lanShare?.let(::lanShareInbounds).orEmpty())
         val storedOutbounds = root["outbounds"] as? JsonArray
         val managed = storedOutbounds?.any { element ->
             val outbound = element as? JsonObject
@@ -495,7 +502,7 @@ object RuntimeConfigBuilder {
             appRoutes = options.appRoutes,
         )
         if (dnsOverlay is RuntimeConfigResult.Invalid) return dnsOverlay
-        val ready = dnsOverlay as RuntimeConfigResult.Ready
+        val ready = (dnsOverlay as RuntimeConfigResult.Ready).let { if (options.lanShare?.openPort == null) it else guardOpenShare(it) }
         phase("DNS и маршруты")
         if (options.entryHop != null) {
             // WARP is an entry only: it may be nothing but a server's detour. Never start a config that made it an exit.
@@ -806,6 +813,16 @@ object RuntimeConfigBuilder {
         val nextObject = JsonObject(next)
         val json = JsonConfig.format(nextObject)
         return RuntimeConfigResult.Ready(json).withConfig(ParsedConfig.of(nextObject, json))
+    }
+
+    /** The port without a password answers the home network only. The rule stands first: nothing may route such a connection before it. */
+    private fun guardOpenShare(ready: RuntimeConfigResult.Ready): RuntimeConfigResult.Ready {
+        val root = ready.config.root ?: return ready
+        val route = root["route"] as? JsonObject ?: return ready
+        val rules = listOf(openShareGuardRule()) + (route["rules"] as? JsonArray).orEmpty()
+        val guarded = JsonObject(root + ("route" to JsonObject(route + ("rules" to JsonArray(rules)))))
+        val json = JsonConfig.format(guarded)
+        return ready.copy(json = json).withConfig(ParsedConfig.of(guarded, json))
     }
 
     private fun packageRejectRules(packages: Set<String>): List<JsonObject> =
@@ -1561,11 +1578,32 @@ object RuntimeConfigBuilder {
     )
 }
 
-/** The runtime inbound of [LanShareOptions]: SOCKS5 and HTTP on one port, the login is required. */
-internal fun lanShareInbound(share: LanShareOptions): JsonObject = buildJsonObject {
-    put("type", "mixed")
-    put("tag", LanShareOptions.TAG)
-    put("listen", share.listen)
-    put("listen_port", share.port)
-    put("users", buildJsonArray { add(buildJsonObject { put("username", share.username); put("password", share.password) }) })
+/** The runtime inbounds of [LanShareOptions]: SOCKS5 and HTTP on one port with a required login, and the port without one when it is on. */
+internal fun lanShareInbounds(share: LanShareOptions): List<JsonObject> = listOfNotNull(
+    buildJsonObject {
+        put("type", "mixed")
+        put("tag", LanShareOptions.TAG)
+        put("listen", share.listen)
+        put("listen_port", share.port)
+        put("users", buildJsonArray { add(buildJsonObject { put("username", share.username); put("password", share.password) }) })
+    },
+    share.openPort?.let { port ->
+        buildJsonObject {
+            put("type", "mixed")
+            put("tag", LanShareOptions.OPEN_TAG)
+            put("listen", share.listen)
+            put("listen_port", port)
+        }
+    },
+)
+
+/** Refuses a connection to the open port from an address that is not private. "and" of two rules: `invert` turns a whole rule over, its inbound too. */
+internal fun openShareGuardRule(): JsonObject = buildJsonObject {
+    put("type", "logical")
+    put("mode", "and")
+    put("rules", buildJsonArray {
+        add(buildJsonObject { put("inbound", buildJsonArray { add(JsonPrimitive(LanShareOptions.OPEN_TAG)) }) })
+        add(buildJsonObject { put("source_ip_is_private", true); put("invert", true) })
+    })
+    put("action", "reject")
 }

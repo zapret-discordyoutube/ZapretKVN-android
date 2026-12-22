@@ -181,6 +181,13 @@ class VpnController(
         )
     }
 
+    /** Set by the running VPN: who uses it through one inbound of the home share. */
+    @Volatile
+    internal var inboundDevicesReader: ((String) -> String)? = null
+
+    /** The core's JSON list of devices behind [inbound], "" without a running VPN. Call it off the main thread. */
+    fun inboundDevices(inbound: String): String = inboundDevicesReader?.invoke(inbound).orEmpty()
+
     fun clearDnsCache() {
         ContextCompat.startForegroundService(context, ZapretVpnService.clearDnsCacheIntent(context))
     }

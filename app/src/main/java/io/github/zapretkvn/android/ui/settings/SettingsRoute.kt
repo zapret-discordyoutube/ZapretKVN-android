@@ -65,6 +65,7 @@ fun SettingsPageRoute(deps: AppDependencies, nav: AppNavigation, page: String) {
             SettingsPage.Dns -> DnsRoute(deps, padding)
             SettingsPage.Automation -> AutomationRoute(deps, padding)
             SettingsPage.Services -> ServiceChecksRoute(deps, padding)
+            SettingsPage.Share -> ShareVpnRoute(deps, padding)
             SettingsPage.Hiding -> HidingRoute(deps, padding)
             SettingsPage.Masking -> MaskingRoute(deps, padding)
             SettingsPage.Diagnostics -> DiagnosticsRoute(deps, nav, padding)
