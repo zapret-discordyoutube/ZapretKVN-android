@@ -122,7 +122,7 @@ class LinkConnection private constructor(private val socket: SSLSocket, private 
         waiting[id] = wait
         try {
             if (!send(message("req", "id" to JsonPrimitive(id), "m" to JsonPrimitive(method), "p" to args))) throw IOException("нет связи с устройством")
-            val m = wait.get(ANSWER_SECONDS, TimeUnit.SECONDS)
+            val m = wait.get(if (method == "hotspot.set") HOTSPOT_SECONDS else ANSWER_SECONDS, TimeUnit.SECONDS)
             if (!m.flag("ok")) throw LinkRefusedException(m.text("err") ?: "failed")
             return m["r"] ?: JsonNull
         } catch (error: TimeoutException) {
@@ -147,6 +147,9 @@ class LinkConnection private constructor(private val socket: SSLSocket, private 
     companion object {
         const val HANDSHAKE_MILLIS = 8_000
         const val ANSWER_SECONDS = 20L
+
+        /** Windows needs 15-20 s for its hotspot (measured on a real PC on 2026-12-22). */
+        private const val HOTSPOT_SECONDS = 60L
         const val SILENCE_MILLIS = 6 * 60_000
         private val EMPTY = JsonObject(emptyMap())
 

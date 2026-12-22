@@ -427,7 +427,9 @@ class DeviceLinkController(
                     }
                 }
             } catch (error: IOException) {
-                mutableState.update { it.copy(message = words(error)) }
+                // the phone on the hotspot of the PC has just switched it off: the network went before the answer, and that is what was asked for
+                val leaving = method == "hotspot.set" && !args.flag("on") && error !is LinkRefusedException
+                if (!leaving) mutableState.update { it.copy(message = words(error)) }
             } finally {
                 mutableState.update { it.copy(busy = false) }
             }
