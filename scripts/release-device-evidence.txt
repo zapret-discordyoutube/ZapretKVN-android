@@ -1,5 +1,5 @@
 # ADB/device checks actually run for one release (create-release-bundle.sh).
 # The first non-comment line must be "tag: vMAJOR.MINOR.PATCH"; for any other tag the default attestation is used.
-tag: v0.7.4
+tag: v0.7.5
 Release attestation: host-verified; phone emulator (API 36, x86_64) ADB-verified; physical device not verified.
-Эмулятор телефона, API 36, отладочная сборка исходников этого выпуска: один и тот же настоящий сервер NaiveProxy добавлен ссылкой, файлом config.json и профилем sing-box, во всех трёх случаях VPN подключился и запрос прошёл через сервер. Карточка NaiveProxy, предпросмотр и список серверов просмотрены на экране. Физический телефон не проверялся.
+Эмулятор телефона, API 36, отладочная сборка исходников этого выпуска, настоящий сервер VLESS и настоящий WARP. Пакеты UDP к адресам WARP отброшены внутри эмулятора: вход поднялся по MASQUE через TCP 443, запрос прошёл через сервер. Без блокировки вход по WireGuard работает как раньше. Физический телефон не проверялся.

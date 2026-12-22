@@ -249,8 +249,24 @@ class WarpEntryRealServersInstrumentedTest {
         assertTrue("the hop came up over MASQUE, not over a scanned edge${hopLog()}", log.none { "WARP tunnel answered at masque" in it })
     }
 
+    /**
+     * WireGuard is cut (the emulator drops every UDP packet to Cloudflare's WARP blocks, which also cuts MASQUE over QUIC): the hop
+     * must come up over MASQUE on TCP 443 and carry a real server. From the port to the 1.14 core until 0048 no MASQUE candidate
+     * could be built and the hop stayed dead in such a network; only journals from the field showed it.
+     */
+    @Test
+    fun theHopComesUpOverMasqueWhenWireGuardIsCut() = runBlocking {
+        assumeTrue("the emulator must drop UDP to the WARP blocks (kvn-hop-masque)", shell("cat /data/local/tmp/kvn-hop-masque") == "1")
+        assertAnyAnswersThroughTheHop(servers("vless_subscription_url").map { ManagedProfileFactory.subscription(listOf(it)) })
+        val log = coreMessages()
+        assertTrue("no MASQUE candidate answered${hopLog()}", log.any { "WARP tunnel answered at masque-http2" in it })
+        assertTrue("a candidate did not build${hopLog()}", log.none { "did not build" in it || "has no lifecycle" in it })
+    }
+
+    /** The fresh body the other live tests use (`kvn-test-sub-body`) comes first: the test person's own key can be out of date. */
     private fun servers(key: String) = (ImportParser.parse(
-        fetch(JSONObject(subscription()!!).getString(key)),
+        shell("cat $SUBSCRIPTION_BODY").takeIf { key == "vless_subscription_url" && it.length > 100 }
+            ?: fetch(JSONObject(subscription()!!).getString(key)),
         ProfileSource.Url,
     ) as ImportCandidate.Managed).servers
 
@@ -329,12 +345,13 @@ class WarpEntryRealServersInstrumentedTest {
     }
 
     private fun resolveEchoAddress(): String =
-        InetAddress.getAllByName("ifconfig.me").first { it is Inet4Address }.hostAddress!!
+        InetAddress.getAllByName(ECHO_HOST).first { it is Inet4Address }.hostAddress!!
 
+    /** The address the internet sees, from Cloudflare's trace page: our servers refuse the «what is my IP» sites (2026-12-22). */
     private fun egressIp(echo: String): String = shell(
-        "sh -c (printf\${IFS}'GET\\040/ip\\040HTTP/1.1\\r\\nHost:\\040ifconfig.me\\r\\nUser-Agent:\\040curl/8.5.0\\r\\nAccept:\\040*/*\\r\\nConnection:\\040close\\r\\n\\r\\n';sleep\${IFS}4)" +
+        "sh -c (printf\${IFS}'GET\\040/cdn-cgi/trace\\040HTTP/1.1\\r\\nHost:\\040$ECHO_HOST\\r\\nUser-Agent:\\040curl/8.5.0\\r\\nAccept:\\040*/*\\r\\nConnection:\\040close\\r\\n\\r\\n';sleep\${IFS}4)" +
             "|nc\${IFS}-w\${IFS}8\${IFS}$echo\${IFS}80",
-    ).trim().lines().lastOrNull().orEmpty().trim().takeIf { it.matches(Regex("[0-9a-fA-F:.]{7,45}")) }.orEmpty()
+    ).lines().map(String::trim).firstOrNull { it.startsWith("ip=") }?.removePrefix("ip=")?.takeIf { it.matches(Regex("[0-9a-fA-F:.]{7,45}")) }.orEmpty()
 
     private fun coreMessages(): List<String> = container.vpnController.diagnostics.value.coreLogs.map { it.message }
 
@@ -373,6 +390,8 @@ class WarpEntryRealServersInstrumentedTest {
 
     private companion object {
         const val SHELL_PACKAGE = "com.android.shell"
+        const val ECHO_HOST = "www.cloudflare.com"
         const val SUBSCRIPTION = "/data/local/tmp/kvn-test-subscription"
+        const val SUBSCRIPTION_BODY = "/data/local/tmp/kvn-test-sub-body"
     }
 }
