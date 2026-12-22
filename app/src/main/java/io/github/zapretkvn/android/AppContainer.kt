@@ -241,6 +241,14 @@ class AppContainer(
         crashStore = appCrashStore,
         subscriptionFetchJournal = subscriptionFetchJournal,
         extraEntries = pathTestService::lastLogEntries,
+        routingFacts = {
+            val settings = uiSettingsStore.settings.first()
+            io.github.zapretkvn.android.routing.RoutingFacts.of(
+                profileJson = settings.activeProfileId?.let { id -> runCatching { profileStore.read(id).json }.getOrNull() },
+                scope = appSelectionStore.selection.first(),
+                services = io.github.zapretkvn.android.slots.ServiceModes.decode(settings.serviceModes, settings.serviceSlots),
+            )
+        },
     ).also(DiagnosticExporter::cleanupStaleFiles)
     val appForeground = AppForeground(appContext as Application)
     // Обновления идут напрямую даже при включённом VPN; через VPN — только если прямой путь не сработал.
@@ -372,6 +380,15 @@ class AppContainer(
                 io.github.zapretkvn.android.clientreports.AppErrorFacts.exit(io.github.zapretkvn.android.diagnostics.AppProcessExitReader.read(appContext)),
             )
         }
+        // Every WARN and ERROR line of the journal is counted by its signature (contract errors-and-auto-logs-v2); the reporter's own lines are not its problem.
+        io.github.zapretkvn.android.diagnostics.RuntimeLog.onProblem = { record ->
+            val said = io.github.zapretkvn.clientreports.ErrorSignatures.problemOf(record.layer.title, record.text)
+            if (said != null && !said.startsWith("client-report:")) {
+                val level = io.github.zapretkvn.android.diagnostics.RuntimeLog.levelName(record.level)
+                val stamp = java.time.Instant.ofEpochMilli(record.epochMillis).toString()
+                reporter.onProblem("log", record.layer.title, level, "", emptyList(), said, io.github.zapretkvn.android.diagnostics.RuntimeLog.line(stamp, record), record.epochMillis)
+            }
+        }
         reporter.flush()
     }
 
@@ -421,13 +438,16 @@ class AppContainer(
         }
     }
 
-    /** Automatic triggers: only a cleaned summary (no log, no addresses), once per trigger per 24 h. */
-    fun sendAutomaticDiagnostics(trigger: String, detail: kotlinx.serialization.json.JsonObject) {
+    /** Automatic triggers: the summary and the compacted journal of the run ([endedAt]: of the earlier run that crashed then), once per trigger per 6 h. */
+    fun sendAutomaticDiagnostics(trigger: String, detail: kotlinx.serialization.json.JsonObject, endedAt: Long? = null) {
         // the release build only, like the reports (a debug build or a test run never sends on its own; the button, pressed on purpose, still does)
         if (!io.github.zapretkvn.clientreports.DiagnosticsUpload.enabled || !io.github.zapretkvn.android.clientreports.ClientReportSwitch.enabled()) return
         backgroundScope.launch(kotlinx.coroutines.Dispatchers.IO) {
             val summary = kotlinx.serialization.json.JsonObject(mapOf("trigger_detail" to detail, "state" to (diagnosticsSummary()["state"] ?: kotlinx.serialization.json.JsonObject(emptyMap()))))
-            val r = diagnosticsUpload.sendAutomatic(trigger, summary)
+            val journal = runCatching {
+                io.github.zapretkvn.clientreports.JournalCompactor.compact(io.github.zapretkvn.android.diagnostics.RuntimeLog.runLines(RUN_JOURNAL_BYTES, endedAt))
+            }.getOrNull()
+            val r = diagnosticsUpload.sendAutomatic(trigger, summary, journal)
             subscriptionFetchJournal.add("diagnostics: автоматическая «$trigger» ${if (r.sent) "отправлена · ${r.code}" else "не отправлена: ${r.message}"}")
         }
     }
@@ -442,18 +462,21 @@ class AppContainer(
 
     init {
         if (io.github.zapretkvn.clientreports.DiagnosticsUpload.enabled) io.github.zapretkvn.core.designsystem.DiagnosticUploadHook.upload = ::sendDiagnostics
-        // a crash of the previous run: one cleaned summary with its exception type and Kotlin frames (no message: it may carry an address)
     }
 
     private val crashChecked = java.util.concurrent.atomic.AtomicBoolean(false)
-    /** A crash of the previous run: one cleaned summary with its exception type and Kotlin frames (no message: it may carry an address). Once per process, from MainActivity.onStart (the container is built by then). */
+    /** A crash of an earlier run, once: its exception type, Kotlin frames and the journal of that run. From MainActivity.onStart (the container is built by then). */
     fun sendPreviousCrashDiagnostics() {
         if (!crashChecked.compareAndSet(false, true)) return
         runCatching { appCrashStore.read() }.getOrNull()?.let { crash ->
+            // the store keeps the last crash for ever: it is told once, not at every start
+            val told = File(appContext.noBackupFilesDir, "client-reports/crash-told")
+            if (runCatching { told.readText().toLong() }.getOrDefault(0L) >= crash.occurredAtEpochMillis) return
+            runCatching { told.parentFile?.mkdirs(); told.writeText(crash.occurredAtEpochMillis.toString()) }
             sendAutomaticDiagnostics("crash", kotlinx.serialization.json.JsonObject(mapOf(
                 "code" to kotlinx.serialization.json.JsonPrimitive(crash.exceptionType),
                 "frames" to kotlinx.serialization.json.JsonArray(crash.stack.filter { it.className.startsWith("io.github.zapretkvn") }.take(16).map { kotlinx.serialization.json.JsonPrimitive("${it.className}.${it.methodName}:${it.lineNumber}") }),
-            )))
+            )), endedAt = crash.occurredAtEpochMillis)
         }
     }
 
@@ -618,6 +641,8 @@ class AppContainer(
     private companion object {
         /** Служба очереди знает только Stable-версии вида 0.5.5; у Beta суффикс, их она не раздаёт. */
         val STABLE_VERSION = Regex("""^\d+\.\d+\.\d+$""")
+        /** What of the run's journal is read for an automatic upload, before it is compacted. */
+        const val RUN_JOURNAL_BYTES = 3_000_000
         const val RELEASE_WAIT_CONNECT_MILLIS = 15_000
         const val RELEASE_WAIT_MAX_BYTES = 16 * 1024
     }

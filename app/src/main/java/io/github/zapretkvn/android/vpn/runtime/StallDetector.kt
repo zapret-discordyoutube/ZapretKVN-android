@@ -27,10 +27,12 @@ internal sealed interface StallEvent {
  *
  * Сигнал трафика: отсчёты складываются в окна по [windowMillis]. Окно
  * подозрительное, если исходящий трафик вырос не меньше чем на
- * [UPLINK_MIN_BYTES], входящий почти не вырос (меньше [DOWNLINK_FLAT_MAX_BYTES])
- * и в конце окна есть открытые соединения. Подозрение возникает после
- * [stalledWindows] таких окон подряд. Тишина (исходящий не растёт) — не смерть:
- * она обрывает серию, а не продлевает её. Серию обрывает и любой разрыв между
+ * [UPLINK_MIN_BYTES], а входящий почти не вырос (меньше [DOWNLINK_FLAT_MAX_BYTES]).
+ * Открыты ли соединения в конце окна, не важно: программа, не дождавшись ответа, успевает
+ * их закрыть. Подозрение возникает после [stalledWindows] таких окон. Тишина (исходящий не растёт) — не смерть: она серию
+ * не продлевает, но и не обрывает сразу, потому что программы повторяют запросы волнами
+ * и между волнами окно пустое (замер 2026-12-22: сервер молчал, а серия сбрасывалась
+ * 137 с). Серию обрывают [quietWindows] пустых окон подряд, входящий трафик и любой разрыв между
  * отсчётами больше [maxGapMillis] (погашенный экран, doze), и откат счётчиков
  * (новая сессия).
  *
@@ -45,6 +47,7 @@ internal sealed interface StallEvent {
 internal class StallDetector(
     private val windowMillis: Long = WINDOW_MILLIS,
     private val stalledWindows: Int = STALLED_WINDOWS,
+    private val quietWindows: Int = QUIET_WINDOWS,
     private val maxGapMillis: Long = MAX_GAP_MILLIS,
     private val dnsFailures: Int = DNS_FAILURES,
     private val dnsWindowMillis: Long = DNS_WINDOW_MILLIS,
@@ -54,6 +57,7 @@ internal class StallDetector(
     private var windowStartUplink = 0L
     private var windowStartDownlink = 0L
     private var stalledStreak = 0
+    private var quietStreak = 0
 
     private var lastSampleAt = Long.MIN_VALUE
     private var lastSampleDownlink = 0L
@@ -110,7 +114,8 @@ internal class StallDetector(
         }
         if (sample.downlinkTotal - previousDownlink >= DOWNLINK_FLAT_MAX_BYTES) lastDownlinkGrowthAt = now
 
-        if (now - windowStartAt < windowMillis) return null
+        // Отсчёт «раз в 5 с» приходит и через 4999 мс: без допуска окно из-за миллисекунды удваивалось.
+        if (now - windowStartAt < windowMillis - WINDOW_SLACK_MILLIS) return null
 
         val uplink = sample.uplinkTotal - windowStartUplink
         val downlink = sample.downlinkTotal - windowStartDownlink
@@ -121,18 +126,23 @@ internal class StallDetector(
             stalledStreak = 0
             return StallEvent.Recovered
         }
-        val stalled = uplink >= UPLINK_MIN_BYTES && downlink < DOWNLINK_FLAT_MAX_BYTES && sample.connections > 0
-        if (!stalled) {
+        if (downlink >= DOWNLINK_FLAT_MAX_BYTES) {
             stalledStreak = 0
             return null
         }
+        if (uplink < UPLINK_MIN_BYTES) {
+            quietStreak += 1
+            if (quietStreak >= quietWindows) stalledStreak = 0
+            return null
+        }
+        quietStreak = 0
         stalledStreak += 1
         if (stalledStreak < stalledWindows) return null
         stalledStreak = 0
         return suspect(
             now,
             StallKind.Traffic,
-            "исходящий трафик растёт, входящий нет ${stalledWindows} окон подряд " +
+            "исходящий трафик растёт, входящий нет ${stalledWindows} окон " +
                 "(последнее: +${uplink} Б вверх, +${downlink} Б вниз за ${elapsed / 1_000} с, соединений: ${sample.connections})",
         )
     }
@@ -180,8 +190,13 @@ internal class StallDetector(
         /** Длина окна подсчёта; отсчёты ядра идут чаще, окно закрывается первым отсчётом после неё. */
         const val WINDOW_MILLIS = 5_000L
 
-        /** Три окна (~15 с) подряд: короткая пауза или медленная страница не считаются. */
+        const val WINDOW_SLACK_MILLIS = 250L
+
+        /** Три окна (~15 с): короткая пауза или медленная страница не считаются. */
         const val STALLED_WINDOWS = 3
+
+        /** Столько пустых окон подряд значат, что программы ничего не ждут: серия начинается заново. */
+        const val QUIET_WINDOWS = 3
 
         /** Разрыв между отсчётами больше этого (экран погас, doze) обнуляет наблюдение. */
         const val MAX_GAP_MILLIS = 12_000L

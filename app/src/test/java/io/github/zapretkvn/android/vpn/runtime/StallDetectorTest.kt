@@ -47,7 +47,33 @@ class StallDetectorTest {
         assertNull(blackHole())
         assertNull(blackHole())
         assertNull(tick(uplink = 0, downlink = 0))
-        assertEquals(0, detector.streak)
+        assertEquals(2, detector.streak)
+    }
+
+    /** The programs of a real run ask in waves; the empty windows between them kept the alarm away for 137 s. */
+    @Test
+    fun `a real silent server is suspected within twenty seconds`() {
+        val runs = javaClass.getResource("/real_silent_server_traffic.tsv")!!.readText().lines()
+            .filter { it.isNotBlank() && !it.startsWith("#") }.map { it.split('\t').map(String::toLong) }.groupBy { it[0] }
+        assertEquals(2, runs.size)
+        for ((run, windows) in runs) {
+            val fresh = StallDetector()
+            var now = 100_000L
+            var sent = 0L
+            var got = 0L
+            fresh.onSample(TrafficSample(now, sent, got, 1))
+            var silentSince = 0L
+            var told: Long? = null
+            for ((_, millis, uplink, downlink, open) in windows) {
+                now += millis
+                sent += uplink
+                got += downlink
+                val event = fresh.onSample(TrafficSample(now, sent, got, open.toInt()))
+                if (downlink > 0) silentSince = now
+                if (event is StallEvent.Suspected) { told = now - silentSince; break }
+            }
+            assertTrue("run $run: ${told}", told != null && told <= 20_000)
+        }
     }
 
     @Test
@@ -62,19 +88,20 @@ class StallDetectorTest {
     }
 
     @Test
-    fun `silence between stalled windows breaks the streak`() {
+    fun `a long silence between stalled windows breaks the streak`() {
         tick(0, 0)
         blackHole()
         blackHole()
-        assertNull(tick(uplink = 10, downlink = 0))
+        repeat(StallDetector.QUIET_WINDOWS) { assertNull(tick(uplink = 10, downlink = 0)) }
         assertNull(blackHole())
         assertNull(blackHole())
     }
 
     @Test
-    fun `no open connections is not a stall`() {
+    fun `requests that were already given up at the end of the window are a stall too`() {
         tick(0, 0)
-        repeat(6) { assertNull(tick(uplink = 2_000, downlink = 0, connections = 0)) }
+        repeat(2) { assertNull(tick(uplink = 2_000, downlink = 0, connections = 0)) }
+        assertTrue(tick(uplink = 2_000, downlink = 0, connections = 0) is StallEvent.Suspected)
     }
 
     @Test

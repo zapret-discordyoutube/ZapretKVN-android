@@ -22,8 +22,8 @@ import kotlinx.serialization.json.put
 /**
  * One button sends the app's diagnostics to the server, automatic triggers send a cleaned summary, and the install's short code is shown everywhere (owner 2026-12-07 17:41-17:42).
  * The contract is zapret-kvn/next docs/design/diagnostics-upload.md, agreed with the report intake (vpnbot); the Windows app does the same (DiagnosticsUpload.cs).
- * POST /v1/diagnostics, gzip JSON parts of at most 256 KB, 4 MB per upload, live tail for 10 minutes after the button; automatic uploads carry no log and no address at all, once per
- * trigger per 24 h. Only JDK and kotlinx-json: the network belongs to [send] (the app's ClientReporter route).
+ * POST /v1/diagnostics, gzip JSON parts of at most 256 KB, 4 MB per upload, live tail for 10 minutes after the button; automatic uploads carry the compacted journal of the run (contract v2,
+ * owner 2026-12-21 «более полные логи»), once per trigger per 6 h. Only JDK and kotlinx-json: the network belongs to [send] (the app's ClientReporter route).
  */
 class DiagnosticsUpload(
     private val send: (ByteArray) -> Triple<Int?, String, Int?>,
@@ -75,10 +75,26 @@ class DiagnosticsUpload(
     }
     @Volatile private var usedBytes = 0L
 
-    /** An automatic trigger: only the cleaned summary (empty log), at most once per trigger per 24 h. */
-    fun sendAutomatic(trigger: String, summary: JsonObject): Result {
+    /**
+     * An automatic trigger: the summary and the compacted [journal] of the run (contract v2, the intake takes it since 2026-12-21), at most
+     * once per trigger per 6 h and [MAX_AUTOMATIC_PER_DAY] a day; without a journal only the cleaned summary.
+     */
+    fun sendAutomatic(trigger: String, summary: JsonObject, journal: List<String>? = null): Result {
         if (!enabled) return Result(false, code, "off", "", 0)
-        if (!allow(trigger, 1)) return Result(false, code, "already sent today", "", 0)
+        if (!allow(trigger, 1, AUTOMATIC_EVERY_MILLIS)) return Result(false, code, "already sent for this trigger", "", 0)
+        if (automaticToday() >= MAX_AUTOMATIC_PER_DAY) return Result(false, code, "eight automatic uploads today already", "", 0)
+        if (!journal.isNullOrEmpty()) {
+            val id = newId()
+            val chunks = chunks(journal, AUTOMATIC_JOURNAL_BYTES)
+            var shown = code
+            chunks.forEachIndexed { i, chunk ->
+                val r = sendPart(part(id, i + 1, chunks.size, i == chunks.lastIndex, trigger, if (i == 0) summary else null, chunk))
+                r.second?.let { return Result(false, shown, it, id, i) }
+                if (r.first.isNotEmpty()) shown = r.first
+            }
+            note(trigger)
+            return Result(true, shown, "sent", id, chunks.size)
+        }
         val cleaned = clean(summary) as JsonObject
         if (carriesRaw(cleaned.toString())) return Result(false, code, "summary still carries an address", "", 0)
         val uploadId = newId(); val r = sendPart(part(uploadId, 1, 1, true, trigger, cleaned, ""))
@@ -110,14 +126,20 @@ class DiagnosticsUpload(
     }.getOrElse { mutableMapOf() }
 
     @Synchronized
-    private fun allow(trigger: String, perDay: Int): Boolean {
-        val cutoff = now() - AUTOMATIC_EVERY_MILLIS
-        return (readState()[trigger] ?: emptyList()).count { it >= cutoff } < perDay
+    private fun allow(trigger: String, times: Int, windowMillis: Long = DAY_MILLIS): Boolean {
+        val cutoff = now() - windowMillis
+        return (readState()[trigger] ?: emptyList()).count { it >= cutoff } < times
+    }
+
+    @Synchronized
+    private fun automaticToday(): Int {
+        val cutoff = now() - DAY_MILLIS
+        return readState().filterKeys { it != "button" && it != "live" }.values.sumOf { at -> at.count { it >= cutoff } }
     }
 
     @Synchronized
     private fun note(trigger: String) {
-        val cutoff = now() - AUTOMATIC_EVERY_MILLIS; val st = readState()
+        val cutoff = now() - DAY_MILLIS; val st = readState()
         st[trigger] = ((st[trigger] ?: mutableListOf()).filter { it >= cutoff } + now()).toMutableList()
         runCatching { stateFile.parentFile?.mkdirs(); stateFile.writeText(JsonObject(st.mapValues { (_, v) -> JsonArray(v.map(::JsonPrimitive)) }).toString()) }
     }
@@ -130,7 +152,11 @@ class DiagnosticsUpload(
         const val BUTTON_TAIL_BYTES = 1_250_000
         const val LIVE_FOR_MILLIS = 10 * 60 * 1000L
         const val LIVE_EVERY_MILLIS = 30 * 1000L
-        const val AUTOMATIC_EVERY_MILLIS = 24 * 60 * 60 * 1000L
+        const val DAY_MILLIS = 24 * 60 * 60 * 1000L
+        const val AUTOMATIC_EVERY_MILLIS = 6 * 60 * 60 * 1000L
+        const val MAX_AUTOMATIC_PER_DAY = 8
+        /** The compacted journal an automatic upload carries at most (a phone pays for its traffic: about 150 KB on the wire). */
+        const val AUTOMATIC_JOURNAL_BYTES = 1_250_000
 
         /** How long the live tail runs; only the whole-cycle device test shortens it (DiagnosticsUploadLiveTest), so its closing part (final=true) is seen. */
         @Volatile var liveForMillis: Long = LIVE_FOR_MILLIS

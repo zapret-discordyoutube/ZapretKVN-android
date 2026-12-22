@@ -52,6 +52,8 @@ class DiagnosticExporter(
     private val subscriptionFetchJournal: SubscriptionFetchJournal = SubscriptionFetchJournal(),
     /** Extra archive entries (name to bytes), e.g. the last path-test log: one file carries everything. */
     private val extraEntries: () -> List<Pair<String, ByteArray>> = { emptyList() },
+    /** How the routing is set up (`RoutingFacts`): kinds and counts, no names. */
+    private val routingFacts: suspend () -> JsonObject = { JsonObject(emptyMap()) },
 ) {
     private val appContext = context.applicationContext
     private val exportDirectory = File(appContext.cacheDir, DIRECTORY_NAME)
@@ -124,6 +126,7 @@ class DiagnosticExporter(
         val diagnostics = vpnController.diagnostics.value
         val (network, decoy) = readCurrentNetwork(diagnostics.network)
         val now = System.currentTimeMillis()
+        val routing = routingFacts()
         val root = buildJsonObject {
             put("report_version", 12)
             put("runtime_errors", JsonArray(vpnController.runtimeErrors.entries.value.map { record ->
@@ -236,6 +239,7 @@ class DiagnosticExporter(
                     put("provider_dns_decoy", decoy.wire)
                 },
             )
+            put("routing", routing)
             put("last_error", failureJson(diagnostics.lastFailure))
             put(
                 "log_stats",

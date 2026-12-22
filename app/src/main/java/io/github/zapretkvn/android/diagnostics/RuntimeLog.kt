@@ -67,6 +67,7 @@ object RuntimeLog {
         synchronized(this) {
             if (store != null) return
             history = SpeedHistory(historyFile)
+            openedAt = System.currentTimeMillis()
             store = RuntimeLogStore(
                 directory = directory,
                 transform = { record -> record.copy(text = SecretRedactor.redactInline(record.text)) },
@@ -79,11 +80,53 @@ object RuntimeLog {
 
     private val repeats = RepeatFold()
 
+    /** Every line of level WARN or ERROR, secrets masked, before the repeats are folded; called on the writer thread (see ErrorSignatures). */
+    @Volatile
+    var onProblem: ((record: LogRecord) -> Unit)? = null
+
+    private fun noteProblem(record: LogRecord) {
+        val told = onProblem ?: return
+        runCatching { told(record.copy(text = SecretRedactor.redactInline(record.text))) }
+    }
+
+    /** When this process opened the journal: what is older belongs to an earlier run. */
+    @Volatile
+    private var openedAt = 0L
+
+    /**
+     * The journal of one run as readable lines (`yyyy-MM-dd HH:mm:ss.SSS LEVEL source text`, the shape of the Windows journal), at most
+     * [maxBytes] of the newest: of this run, or of the earlier one that ended at [endedAt] (a crash is told by the next start).
+     */
+    fun runLines(maxBytes: Int, endedAt: Long? = null): List<String> {
+        val records = store?.tailRecords(maxBytes).orEmpty()
+        val run = if (endedAt != null) {
+            val before = records.filter { it.epochMillis < openedAt && it.epochMillis <= endedAt + 5_000 }
+            before.drop(before.indexOfLast { it.layer == LogLayer.App && it.text.startsWith(START_PREFIX) }.coerceAtLeast(0))
+        } else {
+            records.filter { it.epochMillis >= openedAt }
+        }
+        val time = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", java.util.Locale.ROOT)
+        return run.map { line(time.format(java.util.Date(it.epochMillis)), it) }
+    }
+
+    fun line(stamp: String, record: LogRecord): String = "$stamp ${levelName(record.level).padEnd(5)} ${record.layer.title.padEnd(8)} ${record.text}"
+
+    fun levelName(level: Int): String = when {
+        level <= 2 -> "ERROR"
+        level == 3 -> "WARN"
+        level == 4 -> "INFO"
+        else -> "DEBUG"
+    }
+
+    /** The first line of a run (ZapretApplication). */
+    const val START_PREFIX = "приложение "
+
     /**
      * The same complaint of the core again and again is one event (owner 2026-12-22 «а не сыпать бесконечно»): the first three lines of a
      * kind in a minute are written, the rest are counted in one line. The app's own lines, the network and the traffic are never folded.
      */
     private fun foldRepeats(record: LogRecord): List<LogRecord>? {
+        if (record.level <= 3) noteProblem(record)
         if (record.layer == LogLayer.App || record.layer == LogLayer.Network || record.layer == LogLayer.Traffic) return null
         val level = if (record.level <= 2) "ERROR" else if (record.level == 3) "WARN" else "INFO"
         val verdict = repeats.pass(level, record.layer.name, record.text, record.epochMillis)

@@ -119,6 +119,27 @@ class RuntimeLogStore(
      * The newest lines of the journal, at most [maxBytes] of them, oldest first, as the segments hold them (the diagnostics upload, owner 2026-12-07: one button sends the log to the
      * server). Flushes first, so what was just written is in; a segment being written is read as far as it is on disk.
      */
+    /** The newest records, decoded, oldest first: at most [maxBytes] of the files. */
+    fun tailRecords(maxBytes: Int): List<LogRecord> {
+        flush()
+        val parts = ArrayDeque<List<LogRecord>>()
+        var total = 0L
+        for (segment in segments.values.reversed()) {
+            val lines = runCatching { segment.file.readLines(Charsets.UTF_8) }.getOrDefault(emptyList())
+            val base = lines.firstOrNull()?.let(RuntimeLogCodec::parseHeader) ?: continue
+            val kept = ArrayDeque<LogRecord>()
+            for (i in lines.indices.reversed()) {
+                if (i == 0) break
+                total += lines[i].length + 1L
+                if (total > maxBytes) break
+                RuntimeLogCodec.decode(base, lines[i])?.let(kept::addFirst)
+            }
+            parts.addFirst(kept)
+            if (total > maxBytes) break
+        }
+        return parts.flatten()
+    }
+
     fun tailLines(maxBytes: Int): List<String> {
         flush()
         val kept = ArrayDeque<String>(); var total = 0L

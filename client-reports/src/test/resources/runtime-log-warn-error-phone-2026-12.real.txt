@@ -1,0 +1,150 @@
+1795296965937	traffic	3	ждут ответ (1): host1.example tcp жив 3м37с, вверх 39Б, всего вниз 12КБ
+1795296986005	traffic	3	ждут ответ (1): host2.example tcp жив 3м57с, вверх 4КБ, всего вниз 858КБ
+1795297034173	traffic	3	ждут ответ (1): host3.example tcp жив 2м00с, вверх 16КБ, всего вниз 2КБ
+1795297042190	traffic	3	ждут ответ (1): host2.example tcp жив 4м54с, вверх 16КБ, всего вниз 900КБ
+1795297058228	traffic	3	ждут ответ (1): host4.example tcp жив 12м13с, вверх 29Б, всего вниз 3КБ
+1795297074308	traffic	3	ждут ответ (1): host5.example tcp жив 1м36с, вверх 466Б, всего вниз 414КБ
+1795300429319	routing	2	[31mERROR[0m[0000] [[38;5;171m1882568091[0m 0ms] router: process DNS packet: unpack request: bad question name: dns: buffer size too small
+1795300429568	routing	2	[31mERROR[0m[0001] [[38;5;194m3329344252[0m 0ms] router: process DNS packet: unpack request: bad question name: dns: buffer size too small
+1795300429586	routing	2	[31mERROR[0m[0001] [[38;5;111m1242503775[0m 0ms] router: process DNS packet: unpack request: bad question name: dns: buffer size too small
+1795300429870	routing	2	[31mERROR[0m[0001] [[38;5;203m3412374715[0m 0ms] router: process DNS packet: unpack request: bad question name: dns: bad rdata
+1795300430195	routing	2	[31mERROR[0m[0001] [[38;5;216m1052500936[0m 0ms] router: process DNS packet: unpack request: bad question name: dns: bad rdata
+1795300430201	routing	2	[31mERROR[0m[0001] [[38;5;50m2659604917[0m 0ms] router: process DNS packet: unpack request: bad question name: dns: bad rdata
+1795303250430	outbound	2	[31mERROR[0m[2612] [[38;5;193m2410562301[0m 1ms] outbound/hysteria2[Сервер 1]: connection closed: received a stateless reset
+1795303250462	core	2	[31mERROR[0m[2612] [[38;5;193m2410562301[0m 14ms] connection: open connection to 192.0.2.3:443 using outbound/selector[zapret-proxy]: connection closed: received a stateless reset
+1795303798425	outbound	2	[31mERROR[0m[3116] [[38;5;219m3656466379[0m 0ms] outbound/hysteria2[Сервер 1]: connection closed: received a stateless reset
+1795303798434	core	2	[31mERROR[0m[3116] [[38;5;219m3656466379[0m 2ms] connection: open connection to 192.0.2.3:443 using outbound/selector[zapret-proxy]: connection closed: received a stateless reset
+1795303938248	outbound	2	[31mERROR[0m[3126] [[38;5;230m1430271233[0m 0ms] outbound/hysteria2[Сервер 1]: connection closed: received a stateless reset
+1795303938262	core	2	[31mERROR[0m[3126] [[38;5;230m1430271233[0m 1ms] connection: open connection to 192.0.2.2:443 using outbound/selector[zapret-proxy]: connection closed: received a stateless reset
+1795307469791	dns	2	[31mERROR[0m[3265] [[38;5;179m4141144739[0m 60ms] dns: exchange failed for host9.example. IN A: dial TCP connection: connection closed: received a stateless reset
+1795309437342	outbound	2	[31mERROR[0m[3367] [[38;5;36m682534379[0m 1ms] outbound/hysteria2[Сервер 1]: connection closed: timeout: no recent network activity
+1795309437356	network	2	[31mERROR[0m[3367] [[38;5;36m682534379[0m 10ms] connection: open connection to 192.0.2.2:5222 using outbound/selector[zapret-proxy]: connection closed: timeout: no recent network activity
+1795310489578	dns	2	[31mERROR[0m[3404] [[38;5;51m3455935482[0m 231ms] dns: exchange failed for host10.example. IN A: EOF
+1795313060449	outbound	2	[31mERROR[0m[3484] [[38;5;71m2935565879[0m 0ms] outbound/hysteria2[Сервер 1]: connection closed: timeout: no recent network activity
+1795313060451	network	2	[31mERROR[0m[3484] [[38;5;71m2935565879[0m 0ms] connection: open connection to 192.0.2.2:443 using outbound/selector[zapret-proxy]: connection closed: timeout: no recent network activity
+1795314703738	outbound	2	[31mERROR[0m[3539] [[38;5;228m2595802883[0m 3ms] outbound/hysteria2[Сервер 1]: connection closed: timeout: no recent network activity
+1795323656406	network	2	[31mERROR[0m[3844] [[38;5;133m3754245749[0m 0ms] connection: open connection to 192.0.2.2:5222 using outbound/selector[zapret-proxy]: connection closed: timeout: no recent network activity
+1795329375384	dns	2	[31mERROR[0m[4109] [[38;5;33m1292073489[0m 105ms] dns: exchange failed for host11.example. IN A: dial TCP connection: connection closed: received a stateless reset
+1795339799590	network	2	[31mERROR[0m[4566] [[38;5;221m890325709[0m 3ms] connection: open connection to [2001:db8::4]:443 using outbound/selector[zapret-proxy]: connection closed: timeout: no recent network activity
+1795340344723	core	2	[31mERROR[0m[4883] [[38;5;189m1355360173[0m 1ms] connection: open connection to [2001:db8::4]:443 using outbound/selector[zapret-proxy]: connection closed: received a stateless reset
+1795342120280	network	2	[31mERROR[0m[6489] [[38;5;227m3748881115[0m 5ms] connection: open connection to [2001:db8::4]:443 using outbound/selector[zapret-proxy]: connection closed: timeout: no recent network activity
+1795343545202	network	2	[31mERROR[0m[7851] network: missing default interface
+1795346073601	dns	2	[31mERROR[0m[2345] [[38;5;227m1879983315[0m 69ms] dns: exchange failed for host12.example. IN A: EOF
+1795346073604	dns	2	[31mERROR[0m[2345] [[38;5;119m2873946480[0m 70ms] dns: exchange failed for host13.example. IN A: EOF
+1795349915562	core	2	[31mERROR[0m[4879] [[38;5;219m892793803[0m 5ms] connection: open connection to [2001:db8::4]:5222 using outbound/selector[zapret-proxy]: connection closed: received a stateless reset
+1795351196439	network	2	[31mERROR[0m[5120] [[38;5;192m597981735[0m 9ms] connection: open connection to [2001:db8::4]:443 using outbound/selector[zapret-proxy]: connection closed: timeout: no recent network activity
+1795358342673	dns	2	[31mERROR[0m[6270] [[38;5;38m1032520726[0m 74ms] dns: exchange failed for host18.example. IN A: dial TCP connection: connection closed: received a stateless reset
+1795367972719	dns	2	[31mERROR[0m[8897] [[38;5;134m2645534070[0m 10.0s] dns: exchange failed for host19.example. IN HTTPS: context deadline exceeded
+1795367972730	dns	2	[31mERROR[0m[8897] [[38;5;157m3814189386[0m 10.0s] dns: exchange failed for host19.example. IN A: context deadline exceeded
+1795367972955	dns	2	[31mERROR[0m[8897] [[38;5;119m403634791[0m 10.0s] dns: exchange failed for host19.example. IN HTTPS: context deadline exceeded
+1795367972961	dns	2	[31mERROR[0m[8897] [[38;5;122m818811501[0m 10.0s] dns: exchange failed for host19.example. IN A: context deadline exceeded
+1795367972965	dns	2	[31mERROR[0m[8897] [[38;5;98m3274914898[0m 6.45s] dns: exchange failed for host19.example. IN A: context deadline exceeded
+1795367972968	dns	2	[31mERROR[0m[8897] [[38;5;230m3226608344[0m 9.76s] dns: exchange failed for host19.example. IN HTTPS: context deadline exceeded
+1795429625894	core	2	[31mERROR[0m[2362] [[38;5;32m2676289767[0m 5.0s] connection: open connection to [2001:db8::c]:443 using outbound/direct[direct]: dial wlan0 (47): dial tcp [2001:db8::c]:443: i/o timeout
+1795429631931	core	2	[31mERROR[0m[2368] [[38;5;119m687122791[0m 5.0s] connection: open connection to [2001:db8::c]:443 using outbound/direct[direct]: dial wlan0 (47): dial tcp [2001:db8::c]:443: i/o timeout
+1795429955804	network	2	[31mERROR[0m[2692] network: missing default interface
+1795439147720	outbound	2	[31mERROR[0m[4873] [[38;5;51m145906682[0m 11.16s] outbound/hysteria2[Сервер 2]: connect error: timeout: no recent network activity
+1795439147730	network	2	[31mERROR[0m[4873] [[38;5;51m145906682[0m 11.16s] connection: open connection to 192.0.2.2:443 using outbound/selector[zapret-proxy]: connect error: timeout: no recent network activity
+1795439152721	outbound	2	[31mERROR[0m[4878] [[38;5;228m3852824788[0m 16.16s] outbound/hysteria2[Сервер 2]: connect error: timeout: no recent network activity
+1795439152725	network	2	[31mERROR[0m[4878] [[38;5;228m3852824788[0m 16.16s] connection: open connection to 192.0.2.14:443 using outbound/selector[zapret-proxy]: connect error: timeout: no recent network activity
+1795439157729	outbound	2	[31mERROR[0m[4883] [[38;5;140m3209227132[0m 21.15s] outbound/hysteria2[Сервер 2]: connect error: timeout: no recent network activity
+1795439162751	network	2	[31mERROR[0m[4888] [[38;5;108m2640656988[0m 26.15s] connection: open connection to 192.0.2.15:443 using outbound/selector[zapret-proxy]: connect error: timeout: no recent network activity
+1795439182778	app	3	стадия dns_udp: recovered, SocketTimeoutException
+1795439185291	app	3	стадия dns_tcp: failed, SocketTimeoutException
+1795439188828	app	3	стадия dns_udp: recovered, SocketTimeoutException
+1795439195005	app	3	стадия dns_udp: recovered, SocketTimeoutException
+1795439197518	app	3	стадия dns_tcp: failed, SocketTimeoutException
+1795439207801	app	3	стадия dns_tcp: failed, SocketTimeoutException
+1795439215587	outbound	2	[31mERROR[0m[0005] [[38;5;166m1686368918[0m 5.1s] outbound/hysteria2[Сервер 3]: connect error: timeout: no recent network activity
+1795440785810	network	2	[31mERROR[0m[0945] network: missing default interface
+1795442995360	outbound	2	[31mERROR[0m[0053] [[38;5;102m2910388566[0m 2ms] outbound/hysteria2[Сервер 4]: connection closed: received a stateless reset
+1795443075091	outbound	2	[31mERROR[0m[0061] [[38;5;122m2497292394[0m 0ms] outbound/hysteria2[Сервер 4]: connection closed: received a stateless reset
+1795443075101	core	2	[31mERROR[0m[0061] [[38;5;122m2497292394[0m 0ms] connection: open connection to [2001:db8::10]:443 using outbound/selector[zapret-proxy]: connection closed: received a stateless reset
+1795443155015	outbound	2	[31mERROR[0m[0064] [[38;5;215m600842695[0m 0ms] outbound/hysteria2[Сервер 4]: connection closed: received a stateless reset
+1795452376203	app	3	Сервер не ответил на пустое TCP-соединение за 1,5 с; подключаемся всё равно — решают рукопожатие ядра и проверка связи.
+1795452378054	core	3	[33mWARN[0m[0000] xray: [Warning] common/errors: The feature gRPC transport (with unnecessary costs, etc.) is deprecated, not recommended for using and might be removed. Please migrate to XHTTP stream-up H2 as soon as possible.
+1795452378057	core	3	[33mWARN[0m[0000] xray: [Warning] common/errors: The feature gRPC transport (with unnecessary costs, etc.) is deprecated, not recommended for using and might be removed. Please migrate to XHTTP stream-up H2 as soon as possible.
+1795452378060	core	3	[33mWARN[0m[0000] xray: [Warning] common/errors: The feature gRPC transport (with unnecessary costs, etc.) is deprecated, not recommended for using and might be removed. Please migrate to XHTTP stream-up H2 as soon as possible.
+1795452378081	core	3	[33mWARN[0m[0000] xray: [Warning] common/errors: The feature WebSocket transport (with ALPN http/1.1, etc.) is deprecated, not recommended for using and might be removed. Please migrate to XHTTP H2 & H3 as soon as possible.
+1795452378082	core	3	[33mWARN[0m[0000] xray: [Warning] common/errors: This feature "host" in "headers" is deprecated, will be removed soon and being migrated to independent "host". Please update your config(s) according to release note and documentation before removal.
+1795452378084	core	3	[33mWARN[0m[0000] xray: [Warning] common/errors: The feature WebSocket transport (with ALPN http/1.1, etc.) is deprecated, not recommended for using and might be removed. Please migrate to XHTTP H2 & H3 as soon as possible.
+1795452378086	core	3	[33mWARN[0m[0000] xray: [Warning] common/errors: This feature "host" in "headers" is deprecated, will be removed soon and being migrated to independent "host". Please update your config(s) according to release note and documentation before removal.
+1795452378091	core	3	[33mWARN[0m[0000] xray: [Warning] common/errors: The feature WebSocket transport (with ALPN http/1.1, etc.) is deprecated, not recommended for using and might be removed. Please migrate to XHTTP H2 & H3 as soon as possible.
+1795452378091	core	3	[33mWARN[0m[0000] xray: [Warning] common/errors: This feature "host" in "headers" is deprecated, will be removed soon and being migrated to independent "host". Please update your config(s) according to release note and documentation before removal.
+1795452378204	outbound	3	[33mWARN[0m[0000] xray: [Warning] core: Xray 26.11.9 started
+1795452378206	outbound	3	[33mWARN[0m[0000] xray: [Warning] core: Xray 26.11.9 started
+1795452378207	outbound	3	[33mWARN[0m[0000] xray: [Warning] core: Xray 26.11.9 started
+1795452385254	dns	2	[31mERROR[0m[0007] [[38;5;80m1730431040[0m 7.1s] dns: exchange failed for host29.example. IN A: read response: io: read/write on closed pipe
+1795452385256	dns	2	[31mERROR[0m[0007] [[38;5;34m2440769001[0m 4.99s] dns: exchange failed for host19.example. IN A: io: read/write on closed pipe
+1795452385266	dns	2	[31mERROR[0m[0007] [[38;5;145m426200705[0m 6.0s] dns: exchange failed for host30.example. IN A: io: read/write on closed pipe
+1795452387260	dns	2	[31mERROR[0m[0009] [[38;5;221m2971712778[0m 3.0s] dns: exchange failed for host30.example. IN A: io: read/write on closed pipe
+1795452387290	dns	2	[31mERROR[0m[0009] [[38;5;157m1270124941[0m 6.49s] dns: exchange failed for host29.example. IN A: read response: io: read/write on closed pipe
+1795452387295	dns	2	[31mERROR[0m[0009] [[38;5;175m58896031[0m 4.0s] dns: exchange failed for host29.example. IN A: read response: io: read/write on closed pipe
+1795452388448	app	3	стадия dns_tcp: failed, EOFException
+1795452393568	app	3	стадия dns_tcp: failed, EOFException
+1795452393569	app	3	стадия https_probe: failed, cancelled=server_silent
+1795452411528	app	3	стадия https_probe: failed, cancelled=server_silent
+1795452423115	app	3	стадия dns_tcp: failed, EOFException
+1795452428949	app	3	стадия https_probe: failed, cancelled=server_silent
+1795452429078	dns	2	[31mERROR[0m[0051] [[38;5;31m1698535142[0m 719ms] dns: exchange failed for host29.example. IN A: io: read/write on closed pipe
+1795452429097	dns	2	[31mERROR[0m[0051] [[38;5;80m2551937856[0m 528ms] dns: exchange failed for host30.example. IN A: read response: io: read/write on closed pipe
+1795452429285	app	2	ОТКАЗ подключения: Сервер не отвечает: за время проверки через него не пришло ни одного ответа.
+1795469441073	core	2	[31mERROR[0m[9026] xray: [Error] transport/internet/websocket: failed to dial to 192.0.2.19:26875 > context canceled
+1795469441102	core	2	[31mERROR[0m[9026] xray: [Error] transport/internet/websocket: failed to dial to 192.0.2.19:26875 > context canceled
+1795469467920	core	2	[31mERROR[0m[9053] xray: [Error] transport/internet/websocket: failed to dial to 192.0.2.19:26875 > context canceled
+1795475009468	app	2	ОТКАЗ подключения: Разрешение Android VPN отозвано.
+1795475730295	app	2	ОТКАЗ подключения: Разрешение Android VPN отозвано.
+1795475759336	app	2	ОТКАЗ подключения: Разрешение Android VPN отозвано.
+1795534425405	core	2	[31mERROR[0m[0737] xray: [Error] transport/internet/websocket: failed to dial to host33.example:443 > context canceled
+1795534440415	core	2	[31mERROR[0m[0752] xray: [Error] transport/internet/websocket: failed to dial to host33.example:8443 > context canceled
+1795542480005	outbound	2	[31mERROR[0m[0005] [[38;5;31m3740627942[0m 5.0s] outbound/hysteria2[Сервер 5]: connect error: timeout: no recent network activity
+1795542487297	outbound	2	[31mERROR[0m[0005] [[38;5;85m3221030469[0m 5.0s] outbound/hysteria2[Сервер 5]: connect error: timeout: no recent network activity
+1795542492313	outbound	2	[31mERROR[0m[0010] [[38;5;71m1332153143[0m 10.1s] outbound/hysteria2[Сервер 5]: connect error: timeout: no recent network activity
+1795542516740	outbound	2	[31mERROR[0m[0005] [[38;5;84m4003803716[0m 5.0s] outbound/hysteria2[Сервер 3]: connect error: timeout: no recent network activity
+1795545689357	dns	2	[31mERROR[0m[2819] [[38;5;66m3501549106[0m 1.47s] dns: exchange failed for host34.example. IN A: EOF
+1795547654362	outbound	2	[31mERROR[0m[2896] [[38;5;33m1925873169[0m 5.3s] outbound/hysteria2[Сервер 3]: connect error: timeout: no recent network activity
+1795553569261	dns	2	[31mERROR[0m[3236] [[38;5;157m32493965[0m 2.49s] dns: exchange failed for host29.example. IN A: EOF
+1795553569268	dns	2	[31mERROR[0m[3236] [[38;5;81m3990027073[0m 5.66s] dns: exchange failed for host35.example. IN A: EOF
+1795613812089	core	2	[31mERROR[0m[7280] xray: [Error] transport/internet/websocket: failed to dial to host39.example:8443 > context canceled
+1795632745313	core	2	[31mERROR[0m[3436] [[38;5;199m3720593335[0m 5.0s] connection: open connection to [2001:db8::c]:443 using outbound/direct[direct]: dial wlan0 (47): dial tcp [2001:db8::c]:443: i/o timeout
+1795689606488	app	3	Сервер не ответил на пустое TCP-соединение за 1,5 с; подключаемся всё равно — решают рукопожатие ядра и проверка связи.
+1795703101779	app	3	Сервер не ответил на пустое TCP-соединение за 1,5 с; подключаемся всё равно — решают рукопожатие ядра и проверка связи.
+1795715952450	dns	2	[31mERROR[0m[0017] [[38;5;204m2850769340[0m 136ms] dns: exchange failed for host30.example. IN A: io: read/write on closed pipe
+1795715986357	dns	2	[31mERROR[0m[0050] [[38;5;106m2206917466[0m 21ms] dns: exchange failed for host29.example. IN A: io: read/write on closed pipe
+1795715986677	app	2	ОТКАЗ подключения: Сервер не отвечает: за время проверки через него не пришло ни одного ответа.
+1795716491620	dns	2	[31mERROR[0m[0217] [[38;5;80m3091658304[0m 104ms] dns: exchange failed for host42.example. IN A: context deadline exceeded
+1795718179413	dns	2	[31mERROR[0m[0327] [[38;5;159m3956454287[0m 312ms] dns: exchange failed for host35.example. IN A: context deadline exceeded
+1795719619935	dns	2	[31mERROR[0m[1367] [[38;5;84m2386232132[0m 196ms] dns: exchange failed for host43.example. IN A: context deadline exceeded
+1795723640190	dns	2	[31mERROR[0m[0017] [[38;5;187m2364671020[0m 595ms] dns: exchange failed for host30.example. IN A: read response: io: read/write on closed pipe
+1795723683828	core	3	[33mWARN[0m[0034] endpoint/warp[Сервер 6]: WARP tunnel at 192.0.2.21:500 stopped carrying connections, moving to the next candidate
+1795723690882	core	2	[31mERROR[0m[0041] endpoint/warp[Сервер 6]: Post "•••": context canceled
+1795723697837	core	2	[31mERROR[0m[0048] endpoint/warp[Сервер 6]: Post "•••": context canceled
+1795723701492	app	2	ОТКАЗ подключения: Сервер не отвечает: за время проверки через него не пришло ни одного ответа.
+1795727080791	core	3	[33mWARN[0m[0011] endpoint/warp[Сервер 6]: WARP tunnel at 192.0.2.21:2408 stopped carrying connections, moving to the next candidate
+1795727088156	dns	2	[31mERROR[0m[0017] [[38;5;80m2167786560[0m 183ms] dns: exchange failed for host19.example. IN A: read response: io: read/write on closed pipe
+1795727100795	core	2	[31mERROR[0m[0031] endpoint/warp[Сервер 6]: Post "•••": context canceled
+1795731448817	core	3	[33mWARN[0m[0011] endpoint/warp[Сервер 6]: WARP tunnel at 192.0.2.21:500 stopped carrying connections, moving to the next candidate
+1795777880983	core	2	[31mERROR[0m[0016] endpoint/warp[Сервер 6]: Failed to connect tunnel: context deadline exceeded
+1795777887987	core	2	[31mERROR[0m[0023] endpoint/warp[Сервер 6]: Failed to connect tunnel: context deadline exceeded
+1795777894998	core	2	[31mERROR[0m[0030] endpoint/warp[Сервер 6]: Failed to connect tunnel: context deadline exceeded
+1795814498319	routing	2	[31mERROR[0m[0301] [[38;5;167m2445495191[0m 19ms] router: UDP is not supported by outbound: zapret-proxy
+1795814503290	routing	2	[31mERROR[0m[0306] [[38;5;180m3208767140[0m 0ms] router: UDP is not supported by outbound: zapret-proxy
+1795814508281	routing	2	[31mERROR[0m[0311] [[38;5;189m4194227498[0m 0ms] router: UDP is not supported by outbound: zapret-proxy
+1795885830056	core	3	[33mWARN[0m[3159] outbound/naive[Сервер 7]: naive: [1128/201030.055569:INFO:net/tools/naive/naive_proxy.cc:288] Connection 189 closed: ERR_CONNECTION_RESET
+1795886007434	core	3	[33mWARN[0m[3337] outbound/naive[Сервер 7]: naive: [1128/201327.432880:INFO:net/tools/naive/naive_proxy.cc:288] Connection 293 closed: ERR_CONNECTION_RESET
+1795886047653	core	3	[33mWARN[0m[3377] outbound/naive[Сервер 7]: naive: [1128/201407.651277:INFO:net/tools/naive/naive_proxy.cc:288] Connection 333 closed: ERR_CONNECTION_RESET
+1795898802791	core	3	[33mWARN[0m[0355] outbound/naive[Сервер 8]: naive: cannot reach the server: connect tcp 192.0.2.22:443: operation aborted
+1795898802796	core	3	[33mWARN[0m[0355] outbound/naive[Сервер 8]: naive: cannot reach the server: connect tcp 192.0.2.22:443: operation aborted
+1795898802803	core	3	[33mWARN[0m[0355] outbound/naive[Сервер 8]: naive: cannot reach the server: connect tcp 192.0.2.22:443: operation aborted
+1795898802810	core	3	[33mWARN[0m[0355] outbound/naive[Сервер 8]: naive: [1128/234642.786928:ERROR:net/socket/ssl_client_socket_impl.cc:949] handshake failed; returned -1, SSL error code 1, net_error -101
+1795898802886	core	3	[33mWARN[0m[0355] outbound/naive[Сервер 8]: naive: [1128/234642.796189:ERROR:net/socket/ssl_client_socket_impl.cc:949] handshake failed; returned -1, SSL error code 1, net_error -101
+1795898802893	core	3	[33mWARN[0m[0355] outbound/naive[Сервер 8]: naive: [1128/234642.804846:ERROR:net/socket/ssl_client_socket_impl.cc:949] handshake failed; returned -1, SSL error code 1, net_error -101
+1795915669648	core	2	[31mERROR[0m[2004] endpoint/warp[Сервер 6]: connection closed while reading from IP connection: EOF
+1795915970104	core	2	[31mERROR[0m[2022] endpoint/warp[Сервер 6]: connection closed while reading from IP connection: EOF
+1795916270560	core	2	[31mERROR[0m[2041] endpoint/warp[Сервер 6]: connection closed while reading from IP connection: EOF
+1795947607275	core	3	[33mWARN[0m[0026] outbound/naive[Сервер 9]: naive: [1129/132007.196351:INFO:net/tools/naive/naive_proxy.cc:288] Connection 42 closed: ERR_CONNECTION_CLOSED
+1795947607280	core	3	[33mWARN[0m[0026] outbound/naive[Сервер 9]: naive: [1129/132007.198328:INFO:net/tools/naive/naive_proxy.cc:288] Connection 41 closed: ERR_CONNECTION_CLOSED
+1795947607283	core	3	[33mWARN[0m[0026] outbound/naive[Сервер 9]: naive: [1129/132007.198439:INFO:net/tools/naive/naive_proxy.cc:288] Connection 43 closed: ERR_CONNECTION_CLOSED
+1795955928081	core	3	[33mWARN[0m[0311] outbound/naive[Сервер 10]: naive: [1129/153848.079540:INFO:net/tools/naive/naive_proxy.cc:288] Connection 19 closed: ERR_TUNNEL_CONNECTION_FAILED
+1795955931995	core	3	[33mWARN[0m[0315] outbound/naive[Сервер 10]: naive: [1129/153851.995166:INFO:net/tools/naive/naive_proxy.cc:288] Connection 22 closed: ERR_TUNNEL_CONNECTION_FAILED
+1795955938412	core	3	[33mWARN[0m[0322] outbound/naive[Сервер 10]: naive: [1129/153858.410439:INFO:net/tools/naive/naive_proxy.cc:288] Connection 28 closed: ERR_TUNNEL_CONNECTION_FAILED

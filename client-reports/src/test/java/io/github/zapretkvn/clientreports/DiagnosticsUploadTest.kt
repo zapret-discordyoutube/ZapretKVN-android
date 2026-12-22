@@ -45,7 +45,7 @@ class DiagnosticsUploadTest {
             assertEquals(id, sent[0]["install_id"]!!.jsonPrimitive.content); assertEquals("failures", sent[0]["trigger"]!!.jsonPrimitive.content)
             assertFalse(upload.sendAutomatic("failures", summary).sent)
             assertTrue(upload.sendAutomatic("crash", summary).sent)
-            clock += 25 * 60 * 60 * 1000L; assertTrue(upload.sendAutomatic("failures", summary).sent)
+            clock += 7 * 60 * 60 * 1000L; assertTrue(upload.sendAutomatic("failures", summary).sent)
         } finally { DiagnosticsUpload.enabled = false }
     }
 

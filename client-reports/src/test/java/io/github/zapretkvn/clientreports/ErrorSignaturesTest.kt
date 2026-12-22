@@ -1,0 +1,121 @@
+package io.github.zapretkvn.clientreports
+
+import java.io.File
+import java.nio.file.Files
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import kotlinx.serialization.json.jsonPrimitive
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * Error signatures and the compacted journal on real WARN/ERROR lines of the owner's phone (runtime log of autumn 2026; addresses, site and
+ * server names replaced by placeholders, nothing else changed): time, source, level, text.
+ */
+class ErrorSignaturesTest {
+    private data class Line(val at: Long, val source: String, val level: Int, val text: String)
+
+    private val real = javaClass.getResourceAsStream("/runtime-log-warn-error-phone-2026-12.real.txt")!!.bufferedReader().readLines()
+        .map { it.split('\t', limit = 4) }.map { Line(it[0].toLong(), it[1], it[2].toInt(), it[3]) }
+
+    private fun collect(): List<ErrorGroup> {
+        val collector = ErrorCollector { 0L }
+        real.forEach { line ->
+            val said = ErrorSignatures.problemOf(line.source, line.text) ?: return@forEach
+            collector.note("log", line.source, if (line.level <= 2) "ERROR" else "WARN", "", emptyList(), said, line.text, line.at)
+        }
+        return collector.take()
+    }
+
+    @Test
+    fun remindersOfTheCoreAndWhatASiteDidAreNotProblems() {
+        assertTrue(real.any { "Xray 26.11.9 started" in it.text } && real.any { "is deprecated" in it.text } && real.any { it.source == "traffic" })
+        real.filter { "started" in it.text || "deprecated" in it.text || it.source == "traffic" }.forEach { assertNull(it.text, ErrorSignatures.problemOf(it.source, it.text)) }
+    }
+
+    @Test
+    fun theSameErrorWithOtherNumbersNamesAndTimesIsOneGroup() {
+        val groups = collect()
+        fun one(part: String) = groups.filter { part in it.text }
+        // real lines of several servers, each with its own connection id, colour, uptime and duration
+        val hysteria = one("outbound/hysteria#[…]: connect error: timeout: no recent network activity")
+        assertEquals(groups.joinToString("; ") { it.text }, 1, hysteria.size)
+        assertEquals(real.count { "outbound/hysteria2[" in it.text && "connect error: timeout" in it.text }, hysteria.single().count)
+        assertEquals(1, one("router: UDP is not supported by outbound: zapret-proxy").size)
+        assertEquals(1, one("dns: exchange failed for <host>. IN A: EOF").size)
+        assertEquals(1, one("Connection # closed: ERR_CONNECTION_RESET").size)
+        assertEquals(1, one("Сервер не ответил на пустое TCP-соединение за #; подключаемся всё равно").size)
+        assertEquals(groups.size, groups.map { it.sig }.toSet().size)
+        groups.forEach { group ->
+            assertTrue(group.sig, Regex("^[0-9a-f]{16}$").matches(group.sig))
+            assertFalse("a value is left in the signature: ${group.text}", Regex("""\d|\.example|Сервер #""").containsMatchIn(group.text))
+        }
+        // other errors stay apart
+        assertTrue(one("connection closed: received a stateless reset").map { it.source }.toSet().containsAll(setOf("outbound", "core")))
+    }
+
+    @Test
+    fun theRecordHasTheAgreedFieldsAndEveryFieldSurvivesTheDisk() {
+        val group = collect().first { it.count > 2 }.copy(where = listOf("SessionHealthVerifier.verify:42"), type = "crash:IOException")
+        val dir = Files.createTempDirectory("groups").toFile()
+        val clock = group.lastMillis + 60_000
+        ErrorGroupStore(File(dir, "g.json")) { clock }.add(listOf(group), "0.7.1")
+        val store = ErrorGroupStore(File(dir, "g.json")) { clock }
+        val back = store.due(10).single()
+        assertEquals(group, back.group)
+        assertEquals("0.7.1", back.version)
+        val json = ErrorSignatures.json("3f9ac21b7e04d5a6b7c8d9e0f1a2b3c4", "zapret-kvn", "android", back, "direct", "", 0)
+        assertEquals(
+            setOf("kind", "schema", "install_id", "report_id", "app", "sig", "count", "occurred_at", "sent_via", "error_kind", "source", "level", "type", "where", "text", "first", "sample"),
+            json.keys,
+        )
+        assertEquals("app_error", json.getValue("kind").jsonPrimitive.content)
+        assertEquals("2", json.getValue("schema").jsonPrimitive.content)
+        store.sent(listOf(back))
+        assertEquals(0, store.size())
+        // older than the intake takes: dropped, not refused together with the good ones
+        store.add(listOf(group), "0.7.1")
+        assertEquals(0, ErrorGroupStore(File(dir, "g.json")) { clock + 7L * 24 * 3600 * 1000 }.due(10).size)
+        dir.deleteRecursively()
+    }
+
+    @Test
+    fun aFullWindowEndsInOneOverflowGroupAndTheFirstErrorOpensTheNext() {
+        val collector = ErrorCollector { 5L }
+        val text = real[0].text
+        assertTrue(collector.note("log", "app", "WARN", "", emptyList(), text, text, 1))
+        assertFalse(collector.note("log", "app", "WARN", "", emptyList(), text, text, 2))
+        repeat(ErrorSignatures.MAX_GROUPS + 3) { i -> collector.note("log", "s$i", "WARN", "", emptyList(), text, text, 3) }
+        val groups = collector.take()
+        assertEquals(ErrorSignatures.MAX_GROUPS + 1, groups.size)
+        assertEquals(4, groups.last().count)
+        assertEquals(ErrorSignatures.OVERFLOW, groups.last().sig)
+        assertTrue("a new window", collector.note("log", "app", "WARN", "", emptyList(), text, text, 9))
+    }
+
+    @Test
+    fun aRebuildDoesNotSplitASignatureByItsLineNumbers() {
+        assertEquals(ErrorSignatures.sig("exception", "app", "x", "y", listOf("A.b:10")), ErrorSignatures.sig("exception", "app", "x", "y", listOf("A.b:12")))
+    }
+
+    @Test
+    fun aSampleIsCutOnACharacter() {
+        val cut = ErrorSignatures.cut(real.joinToString(" ") { it.text }.take(100) + "🇳🇱".repeat(300))
+        assertTrue(cut.toByteArray().size <= ErrorSignatures.MAX_SAMPLE_BYTES && cut.endsWith("…"))
+        assertFalse(cut.dropLast(1).last().isHighSurrogate())
+    }
+
+    @Test
+    fun theCompactedJournalKeepsEveryErrorAndTheOrder() {
+        val time = SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.ROOT)
+        val lines = real.sortedBy { it.at }.map { "${time.format(Date(it.at))} WARN  ${it.source.padEnd(8)} ${it.text}" }
+        val compact = JournalCompactor.compact(lines)
+        assertTrue("${compact.size} of ${lines.size}", compact.size < lines.size)
+        assertEquals(lines.map(JournalCompactor::key).toSet(), compact.map { JournalCompactor.key(it.substringBefore(" ×")) }.toSet())
+        assertEquals(compact.map { it.take(23) }.sorted(), compact.map { it.take(23) })
+    }
+}

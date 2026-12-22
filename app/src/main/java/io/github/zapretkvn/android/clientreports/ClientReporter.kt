@@ -4,6 +4,9 @@ import io.github.zapretkvn.clientreports.AppError
 import io.github.zapretkvn.clientreports.AppErrorRecord
 import io.github.zapretkvn.clientreports.AppErrorStore
 import io.github.zapretkvn.clientreports.AppErrors
+import io.github.zapretkvn.clientreports.ErrorCollector
+import io.github.zapretkvn.clientreports.ErrorGroupStore
+import io.github.zapretkvn.clientreports.ErrorSignatures
 import io.github.zapretkvn.clientreports.AppIdentity
 import io.github.zapretkvn.clientreports.AttemptFacts
 import io.github.zapretkvn.clientreports.AttemptOutcome
@@ -35,6 +38,7 @@ import java.security.SecureRandom
 import kotlin.random.asKotlinRandom
 import android.net.Network
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -136,6 +140,10 @@ internal class ClientReporter(
 
     /** App errors not about a server (vpnbot «app_error live» 2026-11-20): counted, one send per code a day. */
     private val appErrors = AppErrorStore(File(root, "app-errors.json"), now)
+
+    /** Error signatures (app_error schema 2, [ErrorSignatures]): grouped for 15 minutes in memory, then on disk until the intake took them. */
+    private val problems = ErrorCollector(now)
+    private val errorGroups = ErrorGroupStore(File(root, "error-groups.json"), now)
     // «-2»: vpnbot's v2 (2026-11-19 19:37 UTC) no longer places a v1 value in any network, so one kept by an
     // older version is left behind and a fresh one is asked (the value itself stays opaque).
     private val tokens = NetworkTokenCache(File(root, "network-token-2"))
@@ -592,11 +600,36 @@ internal class ClientReporter(
         }
     }
 
+    /**
+     * One problem of the app itself: a journal line of level WARN or ERROR, a crash, an ANR. The first of a window sets the one timer that
+     * closes it: a quiet app has no timer at all.
+     */
+    fun onProblem(errorKind: String, source: String, level: String, type: String, where: List<String>, text: String, sample: String, atMillis: Long = now()) {
+        if (!enabled || !problems.note(errorKind, source, level, type, where, text, sample, atMillis)) return
+        scope.launch {
+            delay(ErrorSignatures.WINDOW_MILLIS)
+            closeProblems()
+        }
+    }
+
+    /** The open window goes to the disk, and to the intake once it takes schema 2. */
+    private suspend fun closeProblems() {
+        runCatching {
+            val groups = problems.take()
+            errorGroups.add(groups, app.version)
+            if (groups.isEmpty() || !ErrorSignatures.live) return
+            stoppedUntilNextAttempt = false
+            flushLocked()
+        }
+    }
+
     /** Crashes and exits of an earlier run, turned into app errors once ([AppErrorStore.seenUntil]). */
     fun onPreviousRun(crash: Pair<Long, AppError>?, exit: Pair<Long, AppError>?) {
         val seen = appErrors.seenUntil()
         listOfNotNull(crash, exit).filter { (at, _) -> at > seen }.sortedBy { it.first }.forEach { (at, error) ->
             onAppError(error, at)
+            val kind = if (error.code == "crash:anr") "stall" else if (error.code == "crash:native_crash") "core" else "exception"
+            onProblem(kind, "app", "ERROR", error.code, error.frames, error.code, error.code + " " + error.frames.take(ErrorSignatures.MAX_WHERE).joinToString(" < "), at)
         }
         listOfNotNull(crash?.first, exit?.first).maxOrNull()?.let(appErrors::see)
     }
@@ -617,6 +650,7 @@ internal class ClientReporter(
                 }
                 if (batch.isEmpty()) {
                     flushAppErrors()
+                    flushErrorGroups()
                     flushZeroDown()
                     return
                 }
@@ -712,12 +746,38 @@ internal class ClientReporter(
         }
     }
 
-    private fun sendAppErrorsOnce(batch: List<AppErrorRecord>): SendAction? {
+    private fun flushErrorGroups() {
+        if (!ErrorSignatures.live) return
+        while (true) {
+            val due = errorGroups.due(ERROR_GROUPS_PER_BATCH)
+            if (due.isEmpty()) return
+            val stopped = BatchDelivery.deliver(due, { part -> sendCorrected(part, ::sendErrorGroupsOnce) }, { part, action ->
+                errorGroups.sent(part)
+                if (action == SendAction.Drop) log("client-report: приёмник отклонил ${part.size} подп. ошибок, убраны")
+            }) ?: continue
+            stoppedUntilNextAttempt = stopped == SendAction.KeepAndStop
+            return
+        }
+    }
+
+    private fun sendErrorGroupsOnce(batch: List<ErrorGroupStore.Pending>): SendAction? {
+        val token = tokens.current(networkKey(), now())
+        return sendAppRecords("подписи ошибок", batch.size) { installId, via, offset ->
+            batch.map { ErrorSignatures.json(installId, APP_NAME, PLATFORM, it, via, token, offset) }
+        }
+    }
+
+    private fun sendAppErrorsOnce(batch: List<AppErrorRecord>): SendAction? = sendAppRecords("ошибки приложения", batch.size) { installId, via, offset ->
+        batch.map { AppErrors.json(installId, APP_NAME, PLATFORM, it, via, offset) }
+    }
+
+    /** One batch of records about the app: directly, then through the tunnel, over the names of the intake. */
+    private fun sendAppRecords(what: String, count: Int, records: (installId: String, via: String, offset: Long) -> List<JsonObject>): SendAction? {
         val installId = installId()
         for ((via, open) in listOf(ClientReportContract.SENT_DIRECT to directConnection, ClientReportContract.SENT_TUNNEL to tunnelConnection)) {
             val offset = clock.applied()
             val body = buildJsonObject {
-                put("reports", buildJsonArray { batch.forEach { add(AppErrors.json(installId, APP_NAME, PLATFORM, it, via, offset)) } })
+                put("reports", buildJsonArray { records(installId, via, offset).forEach { add(it) } })
             }.toString().toByteArray(Charsets.UTF_8)
             for (host in hostOrder().take(IngestHosts.TRIES_PER_PATH)) {
                 val (status, _) = post(open, host, body) ?: run {
@@ -729,7 +789,7 @@ internal class ClientReporter(
                     noteFailed(host)
                     continue
                 }
-                log("client-report: ошибки приложения ${batch.size}, ${body.size} Б ($via, ${IngestHosts.domainOf(host)}) → HTTP $status")
+                log("client-report: $what $count, ${body.size} Б ($via, ${IngestHosts.domainOf(host)}) → HTTP $status")
                 return action
             }
         }
@@ -964,6 +1024,9 @@ internal class ClientReporter(
 
         /** App errors per batch: 16 frames each keep a batch far under the ingest's body ceiling. */
         private const val APP_ERRORS_PER_BATCH = 20
+
+        /** A signature with its sample is about 2 KB: 25 keep a batch under the ingest's body ceiling. */
+        private const val ERROR_GROUPS_PER_BATCH = 25
         private const val TIMEOUT_MILLIS = 15_000
         private const val MAX_ANSWER_BYTES = 4096
 
