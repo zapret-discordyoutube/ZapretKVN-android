@@ -589,6 +589,7 @@ internal class VpnRuntime(
         stopInProgress = true
         // The stop diagnostic lives only in memory: this line keeps the reason in the on-disk log.
         timeline(stopLogLine(message.trigger, message.errorMessage))
+        container.clientReporter.closeWindow()
         val token = controller.nextGeneration()
         automation.cancelDebounce()
         recovery.cancel()

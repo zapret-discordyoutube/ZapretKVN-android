@@ -38,7 +38,6 @@ import java.security.SecureRandom
 import kotlin.random.asKotlinRandom
 import android.net.Network
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -601,26 +600,31 @@ internal class ClientReporter(
     }
 
     /**
-     * One problem of the app itself: a journal line of level WARN or ERROR, a crash, an ANR. The first of a window sets the one timer that
-     * closes it: a quiet app has no timer at all.
+     * One problem of the app itself: a journal line of level WARN or ERROR, a crash, an ANR. There is no timer: a window that has lasted 15
+     * minutes is closed by the next problem or the next send, and by the end of the VPN session or of the screen ([closeWindow], [saveWindow]).
      */
     fun onProblem(errorKind: String, source: String, level: String, type: String, where: List<String>, text: String, sample: String, atMillis: Long = now()) {
         if (!enabled || !problems.note(errorKind, source, level, type, where, text, sample, atMillis)) return
+        closeWindow()
+    }
+
+    /** The open window goes to the disk and to the intake (the VPN session ended, or the window is over). */
+    fun closeWindow() {
+        if (!enabled) return
         scope.launch {
-            delay(ErrorSignatures.WINDOW_MILLIS)
-            closeProblems()
+            runCatching {
+                val groups = problems.take()
+                errorGroups.add(groups, app.version)
+                if (groups.isEmpty() || !ErrorSignatures.live) return@runCatching
+                stoppedUntilNextAttempt = false
+                flushLocked()
+            }
         }
     }
 
-    /** The open window goes to the disk, and to the intake once it takes schema 2. */
-    private suspend fun closeProblems() {
-        runCatching {
-            val groups = problems.take()
-            errorGroups.add(groups, app.version)
-            if (groups.isEmpty() || !ErrorSignatures.live) return
-            stoppedUntilNextAttempt = false
-            flushLocked()
-        }
+    /** The open window goes to the disk only (the app left the screen and may be killed): the next send takes it along. */
+    fun saveWindow() {
+        if (enabled) scope.launch { runCatching { errorGroups.add(problems.take(), app.version) } }
     }
 
     /** Crashes and exits of an earlier run, turned into app errors once ([AppErrorStore.seenUntil]). */
@@ -631,7 +635,10 @@ internal class ClientReporter(
             val kind = if (error.code == "crash:anr") "stall" else if (error.code == "crash:native_crash") "core" else "exception"
             onProblem(kind, "app", "ERROR", error.code, error.frames, error.code, error.code + " " + error.frames.take(ErrorSignatures.MAX_WHERE).joinToString(" < "), at)
         }
-        listOfNotNull(crash?.first, exit?.first).maxOrNull()?.let(appErrors::see)
+        listOfNotNull(crash?.first, exit?.first).maxOrNull()?.let {
+            appErrors.see(it)
+            closeWindow()
+        }
     }
 
     fun flush() {
@@ -748,6 +755,7 @@ internal class ClientReporter(
 
     private fun flushErrorGroups() {
         if (!ErrorSignatures.live) return
+        if (problems.isOver()) errorGroups.add(problems.take(), app.version)
         while (true) {
             val due = ErrorSignatures.takeBatch(errorGroups.due(ErrorSignatures.PER_BATCH), installId(), APP_NAME, PLATFORM)
             if (due.isEmpty()) return

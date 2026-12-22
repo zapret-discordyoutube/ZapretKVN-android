@@ -4,6 +4,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
@@ -13,6 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
@@ -40,7 +42,8 @@ import io.github.zapretkvn.core.designsystem.ZapretIcons
 
 /**
  * «Раздать VPN» (owner 2026-12-21): other devices of the home network use the VPN of this phone. The person picks the device, reads
- * the steps for it, copies what has to be typed there and sees whether the device came.
+ * the steps for it, sees what has to be typed there and whether the device came. The app never writes to the clipboard: the values can
+ * be selected by a long press, the link goes through the system «Поделиться».
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -53,7 +56,7 @@ fun ShareVpnScreen(
     onEnabledChange: (Boolean) -> Unit,
     onOpenChange: (Boolean) -> Unit,
     onRenewLogin: () -> Unit,
-    onCopy: (label: String, value: String, secret: Boolean) -> Unit,
+    onSendLink: (link: String) -> Unit,
     onRefreshDevices: () -> Unit,
 ) {
     var kindId by rememberSaveable { mutableStateOf(ShareKind.Phone.id) }
@@ -121,7 +124,7 @@ fun ShareVpnScreen(
                         }
                         HintText("В коде адрес этого телефона, логин и пароль. Показывайте его только своим.")
                         ui.link?.let { link ->
-                            OutlinedButton(onClick = { onCopy("Ссылка", link, true) }, modifier = Modifier.testTag("share-copy-link")) { Text("Скопировать ссылку") }
+                            OutlinedButton(onClick = { onSendLink(link) }, modifier = Modifier.testTag("share-send-link")) { Text("Отправить ссылку") }
                         }
                     }
                 }
@@ -130,14 +133,14 @@ fun ShareVpnScreen(
                     val withoutPassword = kind == ShareKind.Tv
                     if (!withoutPassword || ui.open) {
                         RowsCard {
-                            CopyRow("Адрес (сервер, хост)", ui.address, secret = false, onCopy)
+                            ValueRow("Адрес (сервер, хост)", ui.address)
                             RowDivider()
-                            CopyRow("Порт", (if (withoutPassword) ui.openPort else ui.port).toString(), secret = false, onCopy)
+                            ValueRow("Порт", (if (withoutPassword) ui.openPort else ui.port).toString())
                             if (!withoutPassword) {
                                 RowDivider()
-                                CopyRow("Логин", ui.user, secret = false, onCopy)
+                                ValueRow("Логин", ui.user)
                                 RowDivider()
-                                CopyRow("Пароль", ui.password, secret = true, onCopy)
+                                ValueRow("Пароль", ui.password)
                             }
                         }
                     }
@@ -201,14 +204,11 @@ private fun StepRow(number: Int, text: String) {
 }
 
 @Composable
-private fun CopyRow(label: String, value: String, secret: Boolean, onCopy: (String, String, Boolean) -> Unit) {
-    SettingsRow(
-        title = value,
-        subtitle = label,
-        onClick = { onCopy(label, value, secret) },
-        showChevron = false,
-        trailing = { Text("Скопировать", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary) },
-    )
+private fun ValueRow(label: String, value: String) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = Spacing.l, vertical = Spacing.m)) {
+        SelectionContainer { Text(value, style = MaterialTheme.typography.titleMedium, fontFamily = FontFamily.Monospace) }
+        Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
 }
 
 @Composable

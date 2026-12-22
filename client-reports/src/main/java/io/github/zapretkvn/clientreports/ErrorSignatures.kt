@@ -193,13 +193,15 @@ object ErrorSignatures {
 
 /**
  * The client's rollup: every error noted from any thread is added to its group; [take] hands over the groups so far (at most
- * [ErrorSignatures.MAX_GROUPS], the rest as one «overflow» group) and starts a new window.
+ * [ErrorSignatures.MAX_GROUPS], the rest as one «overflow» group) and starts a new window. Nothing here waits for the end of a window: the
+ * next error or the next send finds it over ([isOver]), so an app without errors does no work at all.
  */
 class ErrorCollector(private val now: () -> Long = System::currentTimeMillis) {
     private val open = LinkedHashMap<String, ErrorGroup>()
     private var overflow = 0
+    private var openedAt = 0L
 
-    /** True when this error opened a new window: the caller sets the one timer that will [take] it. */
+    /** True when the window this error was added to is over: the caller takes and sends it. */
     fun note(
         errorKind: String,
         source: String,
@@ -215,16 +217,22 @@ class ErrorCollector(private val now: () -> Long = System::currentTimeMillis) {
         val frames = where.take(ErrorSignatures.MAX_WHERE)
         val sig = ErrorSignatures.sig(errorKind, source, type, normalized, frames)
         synchronized(open) {
-            val first = open.isEmpty() && overflow == 0
+            if (open.isEmpty() && overflow == 0) openedAt = now()
             val known = open[sig]
             when {
                 known != null -> open[sig] = known.copy(count = known.count + 1, lastMillis = maxOf(known.lastMillis, atMillis))
                 open.size >= ErrorSignatures.MAX_GROUPS -> overflow++
                 else -> open[sig] = ErrorGroup(sig, errorKind, source, level, type, frames, normalized, 1, atMillis, atMillis, ErrorSignatures.cut(sample))
             }
-            return first
+            return over()
         }
     }
+
+    /** Something is noted and its window has lasted [ErrorSignatures.WINDOW_MILLIS]. */
+    fun isOver(): Boolean = synchronized(open) { over() }
+
+    // A clock set back must not keep a window open for ever.
+    private fun over(): Boolean = (open.isNotEmpty() || overflow > 0) && (now() - openedAt).let { it >= ErrorSignatures.WINDOW_MILLIS || it < 0 }
 
     fun take(): List<ErrorGroup> = synchronized(open) {
         val list = open.values.toMutableList()

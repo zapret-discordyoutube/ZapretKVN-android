@@ -108,6 +108,11 @@ class MainActivity : ComponentActivity() {
         (application as ZapretApplication).container.sendPreviousCrashDiagnostics()
     }
 
+    override fun onStop() {
+        (application as ZapretApplication).container.clientReporter.saveWindow()
+        super.onStop()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()

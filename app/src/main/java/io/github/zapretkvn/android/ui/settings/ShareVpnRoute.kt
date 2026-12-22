@@ -1,11 +1,7 @@
 package io.github.zapretkvn.android.ui.settings
 
-import android.content.ClipData
-import android.content.ClipDescription
-import android.content.ClipboardManager
 import android.content.Context
-import android.os.Build
-import android.os.PersistableBundle
+import android.content.Intent
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -36,7 +32,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.long
 
-/** The Android side of «Раздать VPN»: the address, the QR picture, the clipboard and the core's list of devices (asked when the page opens and by the button). */
+/** The Android side of «Раздать VPN»: the address, the QR picture, the system «Поделиться» and the core's list of devices (asked when the page opens and by the button). */
 @Composable
 internal fun ShareVpnRoute(deps: AppDependencies, padding: PaddingValues) {
     val settings by rememberUiSettings(deps)
@@ -86,7 +82,7 @@ internal fun ShareVpnRoute(deps: AppDependencies, padding: PaddingValues) {
         onEnabledChange = deps.profiles.settings::setLanShare,
         onOpenChange = deps.profiles.settings::setLanShareOpen,
         onRenewLogin = deps.profiles.settings::renewLanShareLogin,
-        onCopy = { label, value, secret -> copy(context, label, value, secret) },
+        onSendLink = { link -> sendLink(context, link) },
         onRefreshDevices = ::refresh,
     )
 }
@@ -109,12 +105,8 @@ private fun parseDevices(json: String, withoutPassword: Boolean): List<ShareDevi
     }
 }.getOrDefault(emptyList())
 
-private fun copy(context: Context, label: String, value: String, secret: Boolean) {
-    val clip = ClipData.newPlainText(label, value)
-    if (secret) {
-        // Android 13+ shows the copied text on the screen: not a password.
-        val key = if (Build.VERSION.SDK_INT >= 33) ClipDescription.EXTRA_IS_SENSITIVE else "android.content.extra.IS_SENSITIVE"
-        clip.description.extras = PersistableBundle().apply { putBoolean(key, true) }
-    }
-    (context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager)?.setPrimaryClip(clip)
+/** The person picks who gets the link: it holds the login and the password of the share. */
+private fun sendLink(context: Context, link: String) {
+    val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, link)
+    runCatching { context.startActivity(Intent.createChooser(send, "Отправить ссылку")) }
 }

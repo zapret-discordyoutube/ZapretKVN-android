@@ -150,18 +150,41 @@ class ErrorSignaturesTest {
         }
     }
 
+    /** No timer closes a window: the first error after 15 minutes, or a send that finds it over, does. */
     @Test
-    fun aFullWindowEndsInOneOverflowGroupAndTheFirstErrorOpensTheNext() {
+    fun aWindowIsOverAfterFifteenMinutesAndOnlyWhenSomethingWasNoted() {
+        var clock = 1_000L
+        val collector = ErrorCollector { clock }
+        val text = real[0].text
+        fun note() = collector.note("log", "app", "WARN", "", emptyList(), text, text, clock)
+        clock += ErrorSignatures.WINDOW_MILLIS * 10
+        assertFalse("a quiet app has no window", collector.isOver())
+        assertFalse("the first error opens a window", note())
+        clock += ErrorSignatures.WINDOW_MILLIS - 1
+        assertFalse(note())
+        assertFalse(collector.isOver())
+        clock += 1
+        assertTrue(collector.isOver())
+        assertTrue("the error after the end closes it, itself included", note())
+        assertEquals(3, collector.take().single().count)
+        assertFalse(collector.isOver())
+        assertFalse("a new window", note())
+        clock -= 60_000
+        assertTrue("a clock set back does not keep it open", collector.isOver())
+    }
+
+    @Test
+    fun aFullWindowEndsInOneOverflowGroup() {
         val collector = ErrorCollector { 5L }
         val text = real[0].text
-        assertTrue(collector.note("log", "app", "WARN", "", emptyList(), text, text, 1))
-        assertFalse(collector.note("log", "app", "WARN", "", emptyList(), text, text, 2))
+        collector.note("log", "app", "WARN", "", emptyList(), text, text, 1)
+        collector.note("log", "app", "WARN", "", emptyList(), text, text, 2)
         repeat(ErrorSignatures.MAX_GROUPS + 3) { i -> collector.note("log", "s$i", "WARN", "", emptyList(), text, text, 3) }
         val groups = collector.take()
         assertEquals(ErrorSignatures.MAX_GROUPS + 1, groups.size)
         assertEquals(4, groups.last().count)
         assertEquals(ErrorSignatures.OVERFLOW, groups.last().sig)
-        assertTrue("a new window", collector.note("log", "app", "WARN", "", emptyList(), text, text, 9))
+        assertEquals(emptyList<ErrorGroup>(), collector.take())
     }
 
     @Test
