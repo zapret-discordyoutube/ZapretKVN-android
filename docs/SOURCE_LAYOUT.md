@@ -21,6 +21,7 @@ app/src/main/java/io/github/zapretkvn/android/
 ├── diagnostics/         исходные ошибки, журнал, метрики и экспорт
 ├── profiles/            хранение и редактирование профилей
 ├── importer/            импорт ключей, QR и подписок
+├── link/                связь с компьютером: ключ, команды, служба «Всегда доступен»
 ├── config/, routing/    native JSON и правила
 ├── updates/             обновления приложения
 └── ui/                  AppRoot, ZapretApp (редактор JSON), nav/, UiSettingsStore и
@@ -55,7 +56,8 @@ Gradle-модули тоже не создаются; исключения — `
 сторы, ViewModel и `AppContainer`.
 
 Существующие `app-updater`, `network-bootstrap`, `wireguard-import`
-остаются независимыми библиотеками; к ним добавлен `runtime-log` (подробный журнал на диске,
+остаются независимыми библиотеками; `device-link` — канал управления между ПК и телефоном
+(протокол, сопряжение, поиск, см. `DEVICE_LINK.md`), только JDK; к ним добавлен `runtime-log` (подробный журнал на диске,
 см. `RUNTIME_LOG.md`): только JDK, без Android API и без зависимости от `app`. Тесты перенесённых компонентов также
 распределены по соответствующим пакетам.
 
@@ -78,7 +80,7 @@ ADB необязателен; сборка instrumentation APK не считае
 ```text
 :app ──► :feature:{home,servers,routing,settings} ──► :core:designsystem ──► :core:ui-model ──► :core:model
 :app ──► :app-updater ──► :core:model
-:app ──► :core:{designsystem,ui-model,model}, :network-bootstrap, :runtime-log, :wireguard-import
+:app ──► :core:{designsystem,ui-model,model}, :device-link, :network-bootstrap, :runtime-log, :wireguard-import
 ```
 
 - `:core:model` — только данные, enum, sealed-типы и тривиальные чистые функции

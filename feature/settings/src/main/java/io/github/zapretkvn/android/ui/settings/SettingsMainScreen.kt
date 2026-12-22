@@ -112,6 +112,14 @@ fun SettingsMainScreen(
                     modifier = Modifier.testTag("settings-share"),
                 )
                 RowDivider()
+                SettingsRow(
+                    title = SettingsPage.Devices.title,
+                    subtitle = "Управлять VPN компьютера с телефона и наоборот",
+                    icon = ZapretIcons.Servers,
+                    onClick = { onOpenPage(SettingsPage.Devices) },
+                    modifier = Modifier.testTag("settings-devices"),
+                )
+                RowDivider()
                 SwitchRow(
                     title = "Автопереключение медленного сервера",
                     subtitle = "Если скорость долго низкая, переключимся на более быстрый сервер " +

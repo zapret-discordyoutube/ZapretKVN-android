@@ -143,6 +143,7 @@ class MainActivity : ComponentActivity() {
             installCode = container.clientReporter.installCode,
             lineResults = container.clientReporter.lineResults,
             sendFailureReport = container.clientReporter::forceReport,
+            deviceLink = container.deviceLink,
         )
         observeUpdates()
         syncExternalControlComponent(container)

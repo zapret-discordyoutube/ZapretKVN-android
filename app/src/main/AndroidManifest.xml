@@ -9,8 +9,7 @@
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SYSTEM_EXEMPTED" />
-    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SYSTEM_EXEMPTED" />    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Verified updates are installed through a PackageInstaller session; Android decides whether a confirmation is needed. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- Lets the background update session ask Android 12+ to skip the confirmation when its own rules allow it. -->
@@ -151,6 +150,13 @@
                 android:name="android.net.VpnService.SUPPORTS_ALWAYS_ON"
                 android:value="false" />
         </service>
+
+        <!-- «Устройства», «Всегда доступен»: keeps this VPN app reachable for the paired PC. The same type as the VPN service: Android allows it to an app with the VPN consent. -->
+        <service
+            android:name=".link.DeviceLinkService"
+            android:exported="false"
+            android:foregroundServiceType="systemExempted"
+            tools:ignore="ForegroundServicePermission" />
 
         <!-- Daily update check (platform JobScheduler); the system binds it, nothing else may. -->
         <service

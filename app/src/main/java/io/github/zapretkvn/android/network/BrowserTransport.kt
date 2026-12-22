@@ -146,8 +146,12 @@ internal object BrowserTransport {
         @Volatile
         private var service: VpnService? = null
 
+        /** Called when the VPN service comes up, before its tunnel: a socket that is already open has to be taken out of it now. */
+        @Volatile var onAttach: (() -> Unit)? = null
+
         fun attach(vpn: VpnService) {
             service = vpn
+            onAttach?.invoke()
         }
 
         fun detach(vpn: VpnService) {
@@ -158,6 +162,9 @@ internal object BrowserTransport {
 
         /** The same for a plain socket of the app (the home computer check): bound first, so it has a descriptor to protect. */
         fun protect(socket: java.net.Socket): Boolean = service?.protect(socket) ?: true
+
+        /** And for a datagram socket of the app (the search of paired devices in the home network). */
+        fun protect(socket: java.net.DatagramSocket): Boolean = service?.protect(socket) ?: true
     }
 }
 

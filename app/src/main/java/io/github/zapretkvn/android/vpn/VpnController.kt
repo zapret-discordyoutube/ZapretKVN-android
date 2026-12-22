@@ -273,7 +273,18 @@ class VpnController(
         }
     }
 
-    fun setHomeVisible(visible: Boolean) {
+    private var homeShown = false
+    private var linkWatched = false
+
+    fun setHomeVisible(visible: Boolean) = wantStatus { homeShown = visible }
+
+    /** A paired PC looks at the live state of this phone (docs/DEVICE_LINK.md): the traffic stream runs as if Home were on the screen. */
+    fun setLinkWatched(watched: Boolean) = wantStatus { linkWatched = watched }
+
+    @Synchronized
+    private fun wantStatus(change: () -> Unit) {
+        change()
+        val visible = homeShown || linkWatched
         mutableHomeVisible.value = visible
         if (!visible) {
             synchronized(trafficLock) {

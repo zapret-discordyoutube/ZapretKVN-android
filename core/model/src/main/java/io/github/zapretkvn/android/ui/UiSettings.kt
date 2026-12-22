@@ -78,6 +78,10 @@ data class UiSettings(
     val lanSharePassword: String = "",
     /** Второй порт раздачи, без пароля и только для домашней сети (владелец 2026-12-21: телевизоры и приставки не умеют вводить пароль). */
     val lanShareOpen: Boolean = false,
+    /** «Устройства» (owner 2026-12-22): a paired PC may command this phone. */
+    val allowDeviceControl: Boolean = true,
+    /** «Всегда доступен»: a permanent notification keeps this phone reachable for a paired PC while the VPN is off and the app is closed. */
+    val deviceLinkAlways: Boolean = false,
     val dnsOverride: DnsOverride = DnsOverride(),
     val updateChannel: UpdateChannel = UpdateChannel.Stable,
     val vpnHiding: VpnHidingOptions = VpnHidingOptions(),

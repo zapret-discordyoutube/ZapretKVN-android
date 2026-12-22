@@ -34,6 +34,11 @@ if [[ $# -eq 0 ]] && ! cmp "$PROJECT_ROOT/shared/outage-cases.json" "$WINDOWS_RO
     exit 1
 fi
 
+if [[ $# -eq 0 ]] && ! cmp "$PROJECT_ROOT/shared/device-link-cases.json" "$WINDOWS_ROOT/shared/device-link-cases.json"; then
+    echo "check-shared-routing-list: the device link cases (the :device-link module and Kvn.Link speak one protocol) differ or are missing" >&2
+    exit 1
+fi
+
 if [[ $# -eq 0 ]] && ! cmp "$PROJECT_ROOT/shared/region-locked-domains.json" "$WINDOWS_ROOT/shared/region-locked-domains.json"; then
     echo "check-shared-routing-list: the names of the services that refuse a Russian address (RegionLockedDomains, Kvn.Slots/RegionLocked) differ or are missing" >&2
     exit 1

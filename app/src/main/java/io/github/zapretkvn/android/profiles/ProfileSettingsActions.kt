@@ -84,6 +84,10 @@ class ProfileSettingsActions internal constructor(
     fun setLanShare(enabled: Boolean) =
         apply("Раздача прокси в домашнюю сеть") { settingsStore.setLanShare(enabled) }
 
+    /** Без перезапуска: связь с компьютером живёт вне VPN и читает настройки сразу. */
+    fun setAllowDeviceControl(enabled: Boolean) = apply { settingsStore.setAllowDeviceControl(enabled) }
+    fun setDeviceLinkAlways(enabled: Boolean) = apply { settingsStore.setDeviceLinkAlways(enabled) }
+
     fun setLanShareOpen(enabled: Boolean) =
         apply("Раздача без пароля в домашней сети") { settingsStore.setLanShareOpen(enabled) }
 

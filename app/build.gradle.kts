@@ -206,6 +206,7 @@ dependencies {
     implementation(project(":network-bootstrap"))
     implementation(project(":runtime-log"))
     implementation(project(":outage"))
+    implementation(project(":device-link"))
     implementation(project(":client-reports"))
     implementation(project(":masking"))
     implementation(project(":wireguard-import"))

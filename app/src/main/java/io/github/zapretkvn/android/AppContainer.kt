@@ -535,6 +535,12 @@ class AppContainer(
         definitions = { ServiceCatalog.resolve(vpnController.enabledServices.value) },
     )
 
+    /** The paired PC of the home network sees and commands this phone, and the other way round (docs/DEVICE_LINK.md). */
+    internal val deviceLink = io.github.zapretkvn.android.link.DeviceLinkController(
+        context = appContext, scope = backgroundScope, vpn = vpnController, profiles = profileStore, settings = uiSettingsStore,
+        countries = serverCountryStore, foreground = appForeground.foreground, appVersion = BuildConfig.VERSION_NAME,
+    ).also { it.start() }
+
     /** Service subscriptions fetched before the server-ids header existed learn the ids once (ServerIdBackfill). */
     private val serverIdBackfill = io.github.zapretkvn.android.clientreports.ServerIdBackfill(
         serviceSources = {
