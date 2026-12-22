@@ -1,7 +1,9 @@
 package io.github.zapretkvn.android.config
 
 import io.github.zapretkvn.android.diagnostics.SecretRedactor
+import io.github.zapretkvn.android.profiles.NaiveKeyException
 import kotlinx.serialization.SerializationException
+import kotlinx.serialization.json.JsonObject
 
 sealed interface ConfigValidationResult {
     data object Valid : ConfigValidationResult
@@ -15,8 +17,11 @@ fun interface ConfigValidator {
 
 class LibboxConfigValidator : ConfigValidator {
     override fun validate(config: String): ConfigValidationResult {
-        try {
-            JsonConfig.parse(config)
+        val checked = try {
+            val root = JsonConfig.parse(config) as? JsonObject
+            root?.let(NaiveRuntimeOutbound::checkedCopy)?.toString() ?: config
+        } catch (error: NaiveKeyException) {
+            return ConfigValidationResult.Invalid(error.message.orEmpty())
         } catch (_: SerializationException) {
             return ConfigValidationResult.Invalid("JSON содержит синтаксическую ошибку.")
         } catch (_: IllegalArgumentException) {
@@ -24,7 +29,7 @@ class LibboxConfigValidator : ConfigValidator {
         }
 
         return try {
-            CoreConfigCheck.check(config)
+            CoreConfigCheck.check(checked)
             ConfigValidationResult.Valid
         } catch (error: Exception) {
             ConfigValidationResult.Invalid(formatCoreError(error.message))

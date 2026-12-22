@@ -1,5 +1,6 @@
 package io.github.zapretkvn.android.config
 
+import io.github.zapretkvn.android.profiles.NaiveKeyException
 import io.github.zapretkvn.android.slots.SlotDns
 import io.github.zapretkvn.android.slots.SlotRouteSpec
 import io.github.zapretkvn.android.slots.SlotRoutes
@@ -393,7 +394,11 @@ object RuntimeConfigBuilder {
         if (runtimeOutbounds?.any { (it as? JsonObject)?.string("type") == NAIVE_TYPE } == true) {
             val path = options.naiveExecutablePath
                 ?: return invalid(NAIVE_MISSING_MESSAGE)
-            runtimeOutbounds = applyNaiveExecutable(checkNotNull(runtimeOutbounds), path)
+            runtimeOutbounds = try {
+                applyNaiveExecutable(checkNotNull(runtimeOutbounds), path)
+            } catch (error: NaiveKeyException) {
+                return invalid(error.message ?: NAIVE_MISSING_MESSAGE)
+            }
         }
         phase("проверки и подготовка серверов")
         val slotRoutes = if (managed && selectedProxyTag != null && options.slotRoutes.isNotEmpty()) {
@@ -417,7 +422,11 @@ object RuntimeConfigBuilder {
             val naivePath = options.naiveExecutablePath
             if (naiveExtras && naivePath == null) return invalid(NAIVE_MISSING_MESSAGE)
             val readyExtras = if (naiveExtras && naivePath != null) {
-                applyNaiveExecutable(JsonArray(extras), naivePath).map { it as JsonObject }
+                try {
+                    applyNaiveExecutable(JsonArray(extras), naivePath).map { it as JsonObject }
+                } catch (error: NaiveKeyException) {
+                    return invalid(error.message ?: NAIVE_MISSING_MESSAGE)
+                }
             } else {
                 extras
             }
@@ -1414,7 +1423,7 @@ object RuntimeConfigBuilder {
         outbounds.map { element ->
             val outbound = element as? JsonObject ?: return@map element
             if (outbound.string("type") != NAIVE_TYPE) return@map element
-            JsonObject(outbound + ("executable_path" to JsonPrimitive(path)))
+            NaiveRuntimeOutbound.of(outbound, path)
         },
     )
 

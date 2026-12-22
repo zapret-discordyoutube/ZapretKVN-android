@@ -12,6 +12,7 @@ import io.github.zapretkvn.android.ZapretApplication
 import io.github.zapretkvn.android.importer.ImportCandidate
 import io.github.zapretkvn.android.importer.ImportParser
 import io.github.zapretkvn.android.profiles.ManagedProfileFactory
+import io.github.zapretkvn.android.profiles.NaiveKey
 import io.github.zapretkvn.android.profiles.ProfileMetadata
 import io.github.zapretkvn.android.profiles.ProfileSource
 import java.io.FileInputStream
@@ -61,9 +62,30 @@ class NaiveLiveInstrumentedTest {
     }
 
     @Test
-    fun aRealKeyBringsARealAnswerThroughTheStockClient() = runBlocking {
-        val candidate = ImportParser.parse(key()!!, ProfileSource.Link) as ImportCandidate.Managed
-        val raw = ManagedProfileFactory.subscription(candidate.servers)
+    fun aRealKeyBringsARealAnswerThroughTheStockClient() = connectsAndCarries(stored(key()!!))
+
+    /** Owner 2026-12-22 («полноценная поддержка naive»): the same server as naive's own config.json, every byte of the login percent-encoded. */
+    @Test
+    fun theSameServerAsTheClientsConfigFileConnectsToo() {
+        val key = NaiveKey.parse(key()!!)
+        fun every(value: String) = value.toByteArray().joinToString("") { "%%%02X".format(it) }
+        val proxy = "https://${every(key.clientId)}:${every(key.secret)}@${key.host}:${key.port}"
+        connectsAndCarries(stored("{\n \"listen\": \"socks://127.0.0.1:1080\",\n \"proxy\": \"$proxy\"\n}"))
+    }
+
+    /** A profile written by hand for sing-box carries `tls`, which the core refuses for the stock client: the runtime copy drops it. */
+    @Test
+    fun aProfileWrittenForSingBoxConnectsToo() {
+        val login = "\"username\":"
+        val raw = stored(key()!!)
+        assertTrue(login in raw.replace(" ", ""))
+        connectsAndCarries(raw.replaceFirst(Regex("\"username\"\\s*:"), "\"tls\":{\"enabled\":true},\"username\":"))
+    }
+
+    private fun stored(input: String): String =
+        ManagedProfileFactory.subscription((ImportParser.parse(input, ProfileSource.Link) as ImportCandidate.Managed).servers)
+
+    private fun connectsAndCarries(raw: String) = runBlocking {
         val echo = resolveEchoAddress()
         val direct = egressIp(echo)
         assertTrue("no direct internet to compare with", direct.isNotEmpty())
@@ -95,12 +117,12 @@ class NaiveLiveInstrumentedTest {
     }
 
     private fun resolveEchoAddress(): String =
-        InetAddress.getAllByName("ifconfig.me").first { it is Inet4Address }.hostAddress!!
+        InetAddress.getAllByName(ECHO_HOST).first { it is Inet4Address }.hostAddress!!
 
     private fun egressIp(echo: String): String = shell(
-        "sh -c (printf\${IFS}'GET\\040/ip\\040HTTP/1.1\\r\\nHost:\\040ifconfig.me\\r\\nUser-Agent:\\040curl/8.5.0\\r\\nAccept:\\040*/*\\r\\nConnection:\\040close\\r\\n\\r\\n';sleep\${IFS}4)" +
+        "sh -c (printf\${IFS}'GET\\040/cdn-cgi/trace\\040HTTP/1.1\\r\\nHost:\\040$ECHO_HOST\\r\\nUser-Agent:\\040curl/8.5.0\\r\\nAccept:\\040*/*\\r\\nConnection:\\040close\\r\\n\\r\\n';sleep\${IFS}4)" +
             "|nc\${IFS}-w\${IFS}8\${IFS}$echo\${IFS}80",
-    ).trim().lines().lastOrNull().orEmpty().trim().takeIf { it.matches(Regex("[0-9a-fA-F:.]{7,45}")) }.orEmpty()
+    ).lines().firstOrNull { it.startsWith("ip=") }.orEmpty().trim().removePrefix("ip=").takeIf { it.matches(Regex("[0-9a-fA-F:.]{7,45}")) }.orEmpty()
 
     /** Only the stock client's own lines, with every address and the key taken out: failure messages must not print servers. */
     private fun naiveLog(): String = "\ncore log:\n" + container.vpnController.diagnostics.value.coreLogs.map { it.message }
@@ -129,6 +151,9 @@ class NaiveLiveInstrumentedTest {
 
     private companion object {
         const val SHELL_PACKAGE = "com.android.shell"
+
+        /** Not a «what is my address» service: the exits of our keys close those at once (measured 2026-12-22), and this one answers. */
+        const val ECHO_HOST = "cp.cloudflare.com"
         const val KEY_FILE = "/data/local/tmp/kvn-test-naive-key"
     }
 }

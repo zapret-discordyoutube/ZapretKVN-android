@@ -34,6 +34,16 @@ class ProtocolCardsTest {
     }
 
     @Test
+    fun `the NaiveProxy card also takes the client's own address and its config file`() {
+        val naive = card("naive")
+        assertTrue(ProtocolCards.accepts(naive, "https://user:pass@host.example.com"))
+        assertEquals("naive+https://user:pass@host.example.com", ProtocolCards.prepared(naive, " https://user:pass@host.example.com "))
+        assertTrue(ProtocolCards.accepts(naive, "{ \"proxy\": \"https://user:pass@host.example.com\" }"))
+        assertFalse("a subscription address is not a key", ProtocolCards.accepts(naive, "https://host.example.com/sub/token"))
+        assertEquals("other cards pass the text as it is", "vless://a@h:1#x", ProtocolCards.prepared(card("vless"), "vless://a@h:1#x"))
+    }
+
+    @Test
     fun `empty text is never accepted`() {
         ProtocolCards.all.filter { it.id != ProtocolCards.SUBSCRIPTION_ID }.forEach {
             assertFalse(it.id, ProtocolCards.accepts(it, "   "))

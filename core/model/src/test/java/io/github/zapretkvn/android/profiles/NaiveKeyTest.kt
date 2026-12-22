@@ -38,34 +38,75 @@ class NaiveKeyTest {
     }
 
     @Test
-    fun `what the bot refuses is refused`() {
-        val refused = listOf(
-            "naive+https://a:$secret@192.0.2.7:443#n",
-            "naive+https://a:$secret@localhost:443#n",
-            "naive+https://a:$secret@Q417.example.com:443#n",
-            "naive+https://a:$secret@[2001:db8::1]:443#n",
-            "naive+https://a:short@h.example.com#n",
-            "naive+https://k%207f3a:$secret@h.example.com#n",
-            "naive+https://:$secret@h.example.com#n",
-            "naive+https://a:$secret@h.example.com?padding=true#n",
-            "naive+https://a:$secret@h.example.com?insecure-concurrency=2&insecure-concurrency=3#n",
-            "naive+https://a:$secret@h.example.com?insecure-concurrency=0#n",
-            "naive+https://a:$secret@h.example.com?insecure-concurrency=100#n",
-            "naive+https://a:$secret@h.example.com/path#n",
-            "naive+https://a:$secret@h.example.com#",
-            "https://a:$secret@h.example.com#n",
-            "naive+https://a:$secret@h.example.com:99999#n",
-            "naive+https://a:$secret@h.example.com #n",
-        )
-        for (line in refused) {
-            assertThrows(line.replace(secret, "<secret>"), NaiveKeyException::class.java) { NaiveKey.parse(line) }
-        }
+    fun `a key of another provider is read too`() {
+        val key = NaiveKey.parse("naive+https://us%40er:p%3Aa%2Fss@Proxy.Example.COM?padding=true&uot=1&sni=proxy.example.com#Мой сервер")
+        assertEquals("us@er", key.clientId)
+        assertEquals("p:a/ss", key.secret)
+        assertEquals("proxy.example.com", key.host)
+        assertEquals(443, key.port)
+        assertEquals("Мой сервер", key.name)
+        assertEquals("https://us%40er:p%3Aa%2Fss@proxy.example.com:443", key.proxyUrl)
+        assertEquals("203.0.113.7", NaiveKey.parse("naive+https://u:p@203.0.113.7:8443").host)
+        assertEquals(8443, NaiveKey.parse("naive+https://u:p@203.0.113.7:8443").port)
+        val six = NaiveKey.parse("naive+https://u:p@[2001:DB8:0:0::1]:443")
+        assertEquals("2001:db8::1", six.host)
+        assertEquals("https://u:p@[2001:db8::1]:443", six.proxyUrl)
+        assertEquals("", NaiveKey.parse("naive+https://u:p@h.example.com").name)
     }
 
     @Test
-    fun `errors never carry the secret`() {
-        val error = assertThrows(NaiveKeyException::class.java) { NaiveKey.parse("naive+https://a:$secret@192.0.2.7:443#n") }
-        assertFalse(error.message.orEmpty().contains(secret))
+    fun `what cannot be handed to the client is refused with its reason and never shows the password`() {
+        fun refusal(line: String): String {
+            val error = assertThrows(line.replace(secret, "<secret>"), NaiveKeyException::class.java) { NaiveKey.parse(line) }
+            assertFalse(error.message.orEmpty().contains(secret))
+            return error.message.orEmpty()
+        }
+        assertTrue("QUIC" in refusal("naive+quic://u:$secret@h.example.com:443#n"))
+        assertTrue("extra-headers" in refusal("naive+https://u:$secret@h.example.com?extra-headers=X-A%3A%201#n"))
+        assertTrue("sni" in refusal("naive+https://u:$secret@h.example.com?sni=other.example.com#n"))
+        assertTrue("insecure" in refusal("naive+https://u:$secret@h.example.com?insecure=1#n"))
+        listOf(
+            "https://u:$secret@h.example.com#n",
+            "naive+https://u:$secret@h.example.com/path#n",
+            "naive+https://:$secret@h.example.com#n",
+            "naive+https://u@h.example.com#n",
+            "naive+https://h.example.com#n",
+            "naive+https://u:$secret@localhost#n",
+            "naive+https://u:$secret@999.1.1.1#n",
+            "naive+https://u:$secret@h.example.com:0#n",
+            "naive+https://u:$secret@h.example.com:99999#n",
+            "naive+https://u:$secret@h.example.com?insecure-concurrency=0#n",
+            "naive+https://u:$secret@h.example.com?insecure-concurrency=100#n",
+            "naive+https://u:$secret@h.example.com?insecure-concurrency=2&insecure-concurrency=3#n",
+            "naive+https://u:$secret@h.exa mple.com#n",
+            "naive+https://u:$secret@h.example.com#a\nb",
+            "naive+https://u%0A:$secret@h.example.com#n",
+        ).forEach { refusal(it) }
+    }
+
+    private fun json(text: String) = kotlinx.serialization.json.Json.parseToJsonElement(text) as kotlinx.serialization.json.JsonObject
+
+    @Test
+    fun `naive's own config file and a sing-box outbound give the key of the stock client`() {
+        val config = json("""{"listen":"socks://127.0.0.1:1080","proxy":"https://us%40er:p%3Ass@h.example.com","insecure-concurrency":2,"log":""}""")
+        assertTrue(NaiveKey.isClientConfig(config))
+        assertEquals(NaiveKey("us@er", "p:ss", "h.example.com", 443, 2, ""), NaiveKey.fromClientConfig(config))
+        val box = json(
+            """{"type":"naive","tag":"box one","server":"h.example.com","server_port":8443,"username":"u","password":"p@ss",""" +
+                """"udp_over_tcp":true,"tls":{"enabled":true,"server_name":"h.example.com"}}""",
+        )
+        assertFalse(NaiveKey.isClientConfig(box))
+        assertEquals(NaiveKey("u", "p@ss", "h.example.com", 8443, 1, "box one"), NaiveKey.fromSingBox(box))
+        listOf(
+            """{"proxy":"quic://u:p@h.example.com"}""",
+            """{"proxy":"https://u:p@a.example.com,https://u:p@b.example.com"}""",
+            """{"proxy":"https://u:p@h.example.com","extra-headers":"X: 1"}""",
+        ).forEach { text -> assertThrows(text, NaiveKeyException::class.java) { NaiveKey.fromClientConfig(json(text)) } }
+        listOf(
+            """{"type":"naive","server":"h.example.com","server_port":443,"username":"u","password":"p","tls":{"enabled":true,"insecure":true}}""",
+            """{"type":"naive","server":"h.example.com","server_port":443,"username":"u","password":"p","quic":true}""",
+            """{"type":"naive","server":"h.example.com","server_port":443}""",
+        ).forEach { text -> assertThrows(text, NaiveKeyException::class.java) { NaiveKey.fromSingBox(json(text)) } }
     }
 
     @Test

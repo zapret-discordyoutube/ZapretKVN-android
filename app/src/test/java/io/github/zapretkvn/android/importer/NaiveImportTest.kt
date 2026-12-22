@@ -1,5 +1,6 @@
 package io.github.zapretkvn.android.importer
 
+import io.github.zapretkvn.android.config.NaiveRuntimeOutbound
 import io.github.zapretkvn.android.config.ParsedConfig
 import io.github.zapretkvn.android.config.RealSubscription
 import io.github.zapretkvn.android.config.RuntimeConfigBuilder
@@ -8,8 +9,10 @@ import io.github.zapretkvn.android.config.RuntimeConfigResult
 import io.github.zapretkvn.android.profiles.ManagedProfileFactory
 import io.github.zapretkvn.android.profiles.ProfileSource
 import java.io.File
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
@@ -65,8 +68,8 @@ class NaiveImportTest {
     @Test
     fun `a bad naive line in a list does not take the other keys with it`() {
         val good = "naive+https://k-7f3b:Q2xpZW50U2VjcmV0MDEyMzQ1Njc4QQ@q418.de1.example.com:443#Beta"
-        val ipHost = "naive+https://a:Q2xpZW50U2VjcmV0MDEyMzQ1Njc4OQ@192.0.2.7:443#ip-host"
-        val candidate = ImportParser.parse("$ipHost\n$good\n", ProfileSource.Subscription) as ImportCandidate.Managed
+        val quicLine = "naive+quic://a:Q2xpZW50U2VjcmV0MDEyMzQ1Njc4OQ@h.example.com:443#quic"
+        val candidate = ImportParser.parse("$quicLine\n$good\n", ProfileSource.Subscription) as ImportCandidate.Managed
         // the good key is imported and the bad one is reported, never silently dropped and never taking the list down
         assertEquals(1, candidate.servers.size)
         assertEquals(1, candidate.importWarnings.size)
@@ -74,7 +77,7 @@ class NaiveImportTest {
 
     @Test
     fun `a bad key is a clear import error without the secret`() {
-        val bad = "naive+https://a:Q2xpZW50U2VjcmV0MDEyMzQ1Njc4OQ@192.0.2.7:443#n"
+        val bad = "naive+https://a:Q2xpZW50U2VjcmV0MDEyMzQ1Njc4OQ@localhost:443#n"
         val error = runCatching { ImportParser.parse(bad, ProfileSource.Link) }.exceptionOrNull()
         assertTrue(error is ImportException)
         assertFalse(error!!.message.orEmpty().contains("Q2xpZW50U2VjcmV0MDEyMzQ1Njc4OQ"))
@@ -98,6 +101,39 @@ class NaiveImportTest {
         val naive = (ParsedConfig.parse(ready.json).root!!["outbounds"] as JsonArray)
             .map { it as JsonObject }.single { it["type"]?.jsonPrimitive?.content == "naive" }
         assertEquals("/data/app/lib/arm64/libnaive.so", naive["executable_path"]?.jsonPrimitive?.content)
+    }
+
+    @Test
+    fun `the client's own config file and a key without a name become servers`() {
+        val config = ImportParser.parse("{\n \"listen\": \"socks://127.0.0.1:1080\",\n \"proxy\": \"https://u:p%40ss@h.example.com\"\n}", ProfileSource.File)
+        val server = (config as ImportCandidate.Managed).servers.single()
+        assertEquals("p@ss", server.outbound["password"]?.jsonPrimitive?.content)
+        assertEquals("NaiveProxy 1", managed("naive+https://u:p@h.example.com").servers.single().displayName)
+        val quic = runCatching { managed("naive+quic://u:p@h.example.com") }.exceptionOrNull()
+        assertTrue(quic?.message.orEmpty(), quic is ImportException && "QUIC" in quic.message.orEmpty())
+    }
+
+    @Test
+    fun `the runtime copy is what the core and the client accept`() {
+        val path = "/data/app/lib/arm64/libnaive.so"
+        val stored = Json.parseToJsonElement(
+            """{"type":"naive","tag":"a","server":"H.example.com","server_port":443,"username":"us@er","password":"p:a/s s%",""" +
+                """"udp_over_tcp":true,"detour":"hop","tls":{"enabled":true,"server_name":"h.example.com"}}""",
+        ).jsonObject
+        val ready = NaiveRuntimeOutbound.of(stored, path)
+        // the core puts them into a URL as they are; TLS belongs to the client and the core refuses the field
+        assertEquals("us%40er", ready["username"]?.jsonPrimitive?.content)
+        assertEquals("p%3Aa%2Fs%20s%25", ready["password"]?.jsonPrimitive?.content)
+        assertEquals("h.example.com", ready["server"]?.jsonPrimitive?.content)
+        assertEquals(setOf("type", "tag", "server", "server_port", "username", "password", "detour", "executable_path"), ready.keys)
+        assertEquals("a copy fed back in is not encoded twice", ready, NaiveRuntimeOutbound.of(ready, path))
+        val root = JsonObject(mapOf("outbounds" to JsonArray(listOf(stored, Json.parseToJsonElement("""{"type":"direct","tag":"d"}""")))))
+        val seen = (NaiveRuntimeOutbound.checkedCopy(root)!!["outbounds"] as JsonArray).map { it.jsonObject }
+        assertEquals("the check of a saved profile sees the same server, without the path", JsonObject(ready - "executable_path"), seen[0])
+        assertEquals(null, NaiveRuntimeOutbound.checkedCopy(JsonObject(mapOf("outbounds" to JsonArray(listOf(seen[1]))))))
+        val bot = managed().servers.single().outbound
+        val same = NaiveRuntimeOutbound.of(bot, path)
+        assertEquals("a key of the bot goes to the core as before", JsonObject(bot + ("executable_path" to JsonPrimitive(path))), same)
     }
 
     @Test

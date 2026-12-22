@@ -68,6 +68,8 @@ data class ProtocolCardSpec(
 
 object ProtocolCards {
     const val SUBSCRIPTION_ID = "subscription"
+    private const val NAIVE_ID = "naive"
+    private val NAIVE_ADDRESS = Regex("^https://[^\\s/@]+:[^\\s/@]+@\\S+$", RegexOption.IGNORE_CASE)
 
     val all: List<ProtocolCardSpec> = listOf(
         ProtocolCardSpec(SUBSCRIPTION_ID, "Подписка", "Адрес https://…", emptyList(), DesignR.drawable.ic_glyph_list, "URL"),
@@ -81,7 +83,7 @@ object ProtocolCards {
             listOf("hysteria2://", "hy2://"), DesignR.drawable.ic_proto_hysteria, "HY",
         ),
         ProtocolCardSpec("tuic", "TUIC", "tuic://…", listOf("tuic://"), DesignR.drawable.ic_glyph_bolt, "TU"),
-        ProtocolCardSpec("naive", "NaiveProxy", "naive+https://…", listOf("naive+https://"), DesignR.drawable.ic_glyph_globe, "NP"),
+        ProtocolCardSpec(NAIVE_ID, "NaiveProxy", "naive+https://… или config.json", listOf("naive+https://"), DesignR.drawable.ic_glyph_globe, "NP"),
         ProtocolCardSpec(
             "wireguard", "WireGuard", "Текст файла .conf", emptyList(),
             DesignR.drawable.ic_proto_wireguard, "WG", config = true,
@@ -97,13 +99,29 @@ object ProtocolCards {
         val value = text.trim()
         if (value.isEmpty()) return false
         if (card.config) return value.contains("[Interface]", ignoreCase = true)
+        if (card.id == NAIVE_ID && isNaiveOwnForm(value)) return true
         return value.lineSequence().any { line ->
             val start = line.trim()
             card.schemes.any { start.startsWith(it, ignoreCase = true) }
         }
     }
 
-    fun mismatchMessage(card: ProtocolCardSpec): String = if (card.config) {
+    /**
+     * What the card hands over to the import. naive writes its server as `https://user:password@host`, which without the card would be
+     * read as a subscription address: chosen on the NaiveProxy card it is a NaiveProxy key (owner 2026-12-22: «полноценная поддержка naive»).
+     */
+    fun prepared(card: ProtocolCardSpec, text: String): String {
+        val value = text.trim()
+        return if (card.id == NAIVE_ID && NAIVE_ADDRESS.containsMatchIn(value)) "naive+$value" else value
+    }
+
+    /** The two forms of naive itself: the address with a login, and its config.json. */
+    private fun isNaiveOwnForm(value: String): Boolean =
+        NAIVE_ADDRESS.containsMatchIn(value) || (value.startsWith("{") && "\"proxy\"" in value)
+
+    fun mismatchMessage(card: ProtocolCardSpec): String = if (card.id == NAIVE_ID) {
+        "Нужна ссылка naive+https://имя:пароль@сервер или текст config.json клиента naive."
+    } else if (card.config) {
         "Нужен текст конфигурации с разделом [Interface]."
     } else {
         "Ссылка должна начинаться с ${card.schemes.joinToString(" или ")}"
@@ -171,7 +189,7 @@ fun AddServerSheet(
             onSubmit = { text ->
                 asking = null
                 onChosen()
-                onLink(text)
+                onLink(ProtocolCards.prepared(card, text))
             },
         )
     }

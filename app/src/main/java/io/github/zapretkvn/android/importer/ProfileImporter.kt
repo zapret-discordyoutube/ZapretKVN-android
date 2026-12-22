@@ -137,6 +137,15 @@ object ImportParser {
             } catch (error: Exception) {
                 throw ImportException("Файл не содержит корректный JSON.", error)
             }
+            parseNaiveJson(parsed)?.let { server ->
+                return ImportCandidate.Managed(
+                    servers = listOf(server),
+                    suggestedName = server.displayName,
+                    source = if (source == ProfileSource.Url) source else ProfileSource.Link,
+                    importWarnings = server.importWarnings,
+                    importNotes = server.importNotes,
+                )
+            }
             parseJsonCandidates(parsed, source, suggestedName)?.let { return it }
             if (parsed !is JsonObject) {
                 throw ImportException("JSON-массив должен содержать ссылки конфигураций.")
@@ -260,6 +269,16 @@ object ImportParser {
         )
     }
 
+    /** One NaiveProxy server written as JSON: the client's own config.json or a lone sing-box outbound; null for any other document. */
+    private fun parseNaiveJson(root: JsonElement): ManagedServer? {
+        val json = root as? JsonObject ?: return null
+        return when {
+            NaiveKey.isClientConfig(json) -> ShareLinkParser.naiveServer(0) { NaiveKey.fromClientConfig(json) }
+            (json["type"] as? JsonPrimitive)?.contentOrNull == "naive" -> ShareLinkParser.naiveServer(0) { NaiveKey.fromSingBox(json) }
+            else -> null
+        }
+    }
+
     private fun parseJsonCandidates(
         root: JsonElement,
         source: ProfileSource,
@@ -362,6 +381,7 @@ object ImportParser {
         "hy2",
         "tuic",
         "naive+https",
+        "naive+quic",
         "socks5",
         "socks",
     )
@@ -400,7 +420,9 @@ object ShareLinkParser {
             link.startsWith("hysteria2://", ignoreCase = true) ||
                 link.startsWith("hy2://", ignoreCase = true) -> parseHysteria2(link, index)
             link.startsWith("tuic://", ignoreCase = true) -> parseTuic(link, index)
-            link.startsWith("naive+https://", ignoreCase = true) -> parseNaive(link)
+            link.startsWith("naive+https://", ignoreCase = true) -> parseNaive(link, index)
+            // Refused with its own words by the key parser: "not supported scheme" would not say what to ask the provider for.
+            link.startsWith("naive+quic://", ignoreCase = true) -> parseNaive(link, index)
             link.startsWith("socks5://", ignoreCase = true) ||
                 link.startsWith("socks://", ignoreCase = true) -> parseSocks(link, index)
             else -> throw ImportException("Неподдерживаемый тип ссылки.")
@@ -411,17 +433,21 @@ object ShareLinkParser {
         throw ImportException("Не удалось разобрать ссылку №${index + 1}.", error)
     }
 
+    private fun parseNaive(link: String, index: Int): ManagedServer = naiveServer(index) { NaiveKey.parse(link) }
+
     /**
-     * Ключ NaiveProxy бота (владелец решения 2026-11-27: родной клиент naive, не sing-box). Секрет не попадает в текст ошибок.
-     * Предупреждение о числе соединений выше рекомендованного показывается в preview, ключ исполняется как выдан.
+     * A NaiveProxy server (owner decision 2026-11-27: the stock naive client, not sing-box) from a link or from JSON: naive's own
+     * config.json or a sing-box outbound. The secret never gets into an error text. A number of connections above the advised one is
+     * a warning of the preview, the key runs as it was issued.
      */
-    private fun parseNaive(link: String): ManagedServer {
+    fun naiveServer(index: Int, read: () -> NaiveKey): ManagedServer {
         val key = try {
-            NaiveKey.parse(link)
+            read()
         } catch (error: NaiveKeyException) {
             throw ImportException(error.message ?: "Неверный ключ NaiveProxy.")
         }
-        return ProtocolOutboundBuilders.naive(key).withWarnings(listOfNotNull(key.concurrencyWarning))
+        val named = if (key.name.isEmpty()) key.copy(name = "NaiveProxy ${index + 1}") else key
+        return ProtocolOutboundBuilders.naive(named).withWarnings(listOfNotNull(key.concurrencyWarning))
     }
 
     private fun parseVless(link: String, index: Int): ManagedServer {
