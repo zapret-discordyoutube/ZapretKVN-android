@@ -95,6 +95,13 @@ class LinkDeviceStore(
         return save(all().filterKeys { it != from } + (to to device))
     }
 
+    /** The service does not know this key any more: every link that had it starts clean. */
+    @Synchronized
+    fun forget(credential: String) {
+        val kept = all().filterValues { it.credential != credential }
+        if (kept.size != all().size) save(kept)
+    }
+
     /** Forgets the links that belong to no subscription any more. */
     @Synchronized
     fun retain(urls: Collection<String>) {

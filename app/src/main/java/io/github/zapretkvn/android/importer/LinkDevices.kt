@@ -9,17 +9,18 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
 
 /**
- * The link of OUR OWN service: `https://<host>/<product>/v1/<public id>/<token>` (vpnbot, note link-devices 2026-12-21).
+ * The link of OUR OWN service: `https://<host>/<product>/v1/<public id>/<token>`, Mihomo `https://<host>/mihomo/v1/<token>/config.yaml`
+ * (vpnbot, docs/architecture/link-devices.md, final 2026-12-22).
  * [origin] is where its doors `/devices/v1/…` are: always the host of the link itself, so a link is never told to another host.
  */
 data class OurLink(val origin: String, val product: String) {
     companion object {
-        private val SHAPE = Regex("^/(vless|mihomo|hysteria2|naive)/v1/[A-Za-z0-9_-]{4,128}/[A-Za-z0-9_-]{16,256}/?$")
+        private val SHAPE = Regex("^/(?:(vless|hysteria2|naive)/v1/[A-Za-z0-9_-]{4,128}/[A-Za-z0-9_-]{16,256}|(mihomo)/v1/[A-Za-z0-9_-]{16,256}/config\\.yaml)/?$")
 
         fun of(url: String?): OurLink? {
             val uri = runCatching { URI(url.orEmpty().trim()) }.getOrNull() ?: return null
             if (!uri.scheme.equals("https", ignoreCase = true) || uri.host.isNullOrBlank() || uri.rawUserInfo != null) return null
-            val product = SHAPE.find(uri.rawPath.orEmpty())?.groupValues?.get(1) ?: return null
+            val product = SHAPE.find(uri.rawPath.orEmpty())?.let { it.groupValues[1] + it.groupValues[2] } ?: return null
             return OurLink("https://${uri.host.lowercase()}" + if (uri.port > 0 && uri.port != 443) ":${uri.port}" else "", product)
         }
     }
@@ -32,13 +33,16 @@ enum class DevicesReply {
     /** 200: the links are in the answer. */
     Ok,
 
-    /** 401: the service does not know this device any more (the person took it off in the bot, or it did not ask for 90 days). */
+    /** 401 `revoked`: the person took this device off in the bot (or it did not ask for 90 days). It must not bind itself again. */
     Refused,
+
+    /** 401 `unknown`: the service has forgotten this key. The device may bind itself again. */
+    Unknown,
 
     /** 403: the person's access ended. */
     AccessLost,
 
-    /** No answer, 429, 503 or anything the contract does not name: the stored link goes on, the next refresh asks again. */
+    /** No answer, 409 (thirty devices already), 503 or anything the contract does not name: the stored link goes on, the next refresh asks again. */
     Later,
 }
 
@@ -67,7 +71,14 @@ object LinkDevices {
     fun parse(status: Int, body: String): DevicesAnswer {
         val json = runCatching { JsonConfig.parse(body) as? JsonObject }.getOrNull()
         return when (status) {
-            401 -> DevicesAnswer(DevicesReply.Refused)
+            // Another 401 is not a word about this device: a login page on the way, a link that is not current.
+            401 -> DevicesAnswer(
+                when (json.text("reason")) {
+                    "revoked" -> DevicesReply.Refused
+                    "unknown" -> DevicesReply.Unknown
+                    else -> DevicesReply.Later
+                },
+            )
             // Another 403 is a filter on the way, not the service's word.
             403 -> DevicesAnswer(if (json.text("reason") == "access_lost") DevicesReply.AccessLost else DevicesReply.Later)
             200 -> {
@@ -87,16 +98,20 @@ object LinkDevices {
 
     /**
      * Which of the person's links this subscription is now. The link the app already has wins; otherwise the same product and the slot it
-     * had; otherwise the only link of that product. Several and no slot known: null, nothing is guessed.
+     * had; when no slot is known, the only link of that product. Null = the stored link stays: a slot or a product that is not in the
+     * answer is not a removal (the service cannot name some old links).
      */
     fun choose(current: String, slot: Int?, links: List<DeviceLink>): DeviceLink? {
         val our = OurLink.of(current) ?: return null
         links.firstOrNull { sameLink(it.url, current) }?.let { return it }
         val product = links.filter { it.product == our.product }
-        return product.firstOrNull { slot != null && it.slot == slot } ?: product.singleOrNull()
+        return if (slot != null) product.firstOrNull { it.slot == slot } else product.singleOrNull()
     }
 
-    fun sameLink(a: String, b: String): Boolean = a.trim().trimEnd('/') == b.trim().trimEnd('/')
+    /** The link without the name of the profile after «#». */
+    fun bare(url: String): String = url.substringBefore('#').trim().trimEnd('/')
+
+    fun sameLink(a: String, b: String): Boolean = bare(a) == bare(b)
 
     private fun JsonObject?.text(key: String): String = (this?.get(key) as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull.orEmpty()
 }

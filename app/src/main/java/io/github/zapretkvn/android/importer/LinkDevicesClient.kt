@@ -29,7 +29,7 @@ class LinkDevicesClient(
         val our = OurLink.of(link) ?: return LATER
         val json = buildJsonObject {
             put("schema", 1)
-            put("link", link.trim())
+            put("link", LinkDevices.bare(link))
             put("platform", "android")
         }
         return send(our.origin + "/devices/v1/bind", "", json.toString())
@@ -38,10 +38,11 @@ class LinkDevicesClient(
     fun links(origin: String, credential: String): DevicesAnswer = send("$origin/devices/v1/links", credential, null)
 
     private fun send(url: String, credential: String, json: String?): DevicesAnswer {
-        val door = url + credential.hashCode()
+        val door = url + credential.hashCode() + json.hashCode()
         synchronized(pausedUntil) { if ((pausedUntil[door] ?: 0) > now()) return LATER }
         val reply = exchange(url, credential, json) ?: return LATER
-        reply.retryAfterSeconds?.let { synchronized(pausedUntil) { pausedUntil[door] = now() + it.coerceIn(1, MAX_PAUSE_SECONDS) * 1000 } }
+        // 409: the person has thirty devices. The app works on without a binding and does not knock at every refresh.
+        (if (reply.status == 409) MAX_PAUSE_SECONDS else reply.retryAfterSeconds)?.let { synchronized(pausedUntil) { pausedUntil[door] = now() + it.coerceIn(1, MAX_PAUSE_SECONDS) * 1000 } }
         return LinkDevices.parse(reply.status, reply.body)
     }
 
@@ -161,6 +162,11 @@ class LinkFollowingFetcher(
                 devices.put(url, LinkDevice(refused = true))
                 url to LinkDevices.BIND_AGAIN
             }
+            DevicesReply.Unknown -> {
+                // Forgotten by the service: a link that still works binds this phone again right after the refresh.
+                devices.forget(device.credential)
+                url to LinkDevices.BIND_AGAIN
+            }
             DevicesReply.AccessLost -> url to LinkDevices.ACCESS_ENDED
             DevicesReply.Ok -> apply(url, device, answer) to ""
             DevicesReply.Later -> url to ""
@@ -173,10 +179,11 @@ class LinkFollowingFetcher(
             if (device.slot != link.slot) devices.put(url, device.copy(slot = link.slot))
             return url
         }
-        devices.move(url, link.url, device.copy(slot = link.slot))
-        sources.replaceLink(url, link.url)
+        val fresh = LinkDevices.bare(link.url)
+        devices.move(url, fresh, device.copy(slot = link.slot))
+        sources.replaceLink(url, fresh)
         log("subscription: ссылку сменили в боте, приложение взяло новую само")
-        return link.url
+        return fresh
     }
 
     /** Once per subscription. A key another subscription already has is tried first: two subscriptions of one person are one device, a family's get one each. */

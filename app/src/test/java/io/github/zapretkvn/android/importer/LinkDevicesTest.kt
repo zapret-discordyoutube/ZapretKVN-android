@@ -84,6 +84,8 @@ class LinkDevicesTest {
         val devices = ConcurrentHashMap<String, String>()
         val seen = CopyOnWriteArrayList<String>()
         @Volatile var accessLost = false
+        @Volatile var full = false
+        @Volatile var forgets = false
 
         init {
             server.createContext("/") { exchange ->
@@ -103,7 +105,7 @@ class LinkDevicesTest {
         fun open(url: URL) = URL("http://127.0.0.1:${server.address.port}${url.path}").openConnection() as HttpURLConnection
 
         fun newLink(person: String, product: String = "vless", slot: Int = 0): String {
-            val path = "/$product/v1/person$person$slot/${secret(32)}"
+            val path = if (product == "mihomo") "/mihomo/v1/${secret(32)}/config.yaml" else "/$product/v1/person$person$slot/${secret(32)}"
             val links = people.getOrPut(person) { CopyOnWriteArrayList() }
             links.removeAll { it.first == product && it.second == slot }
             links += Triple(product, slot, path)
@@ -117,17 +119,19 @@ class LinkDevicesTest {
                     val json = Json.parseToJsonElement(request).jsonObject
                     assertEquals(setOf("schema", "link", "platform"), json.keys) // nothing else leaves the phone
                     assertEquals("", authorization)
+                    assertFalse('#' in json.getValue("link").jsonPrimitive.content)
+                    if (full) return 409 to """{"reason":"device_limit"}"""
                     val person = personOf(URI(json.getValue("link").jsonPrimitive.content).path) ?: return 401 to """{"reason":"link_not_current"}"""
                     val credential = secret(32)
                     devices[credential] = person
                     return 200 to """{"schema":1,"credential":"$credential","device":"1"}"""
                 }
                 "/devices/v1/links" -> {
-                    val person = devices[authorization.removePrefix("Bearer ")] ?: return 401 to """{"reason":"revoked"}"""
+                    val person = devices[authorization.removePrefix("Bearer ")] ?: return 401 to if (forgets) """{"reason":"unknown"}""" else """{"reason":"revoked"}"""
                     if (accessLost) return 403 to """{"reason":"access_lost"}"""
                     return 200 to buildJsonObject {
                         put("schema", 1)
-                        put("links", buildJsonArray { people.getValue(person).forEach { (product, slot, p) -> addJsonObject { put("product", product); put("slot", slot); put("url", "https://$name$p") } } })
+                        put("links", buildJsonArray { people.getValue(person).forEach { (product, slot, p) -> addJsonObject { put("product", product); put("slot", slot); put("url", "https://$name$p#%D0%9C%D0%BE%D0%B9%20VPN") } } })
                     }.toString()
                 }
             }
@@ -248,6 +252,31 @@ class LinkDevicesTest {
         phone.refresh("p")
         phone.refresh("p")
         assertEquals(1, service.devices.size)
+    }
+
+    @Test
+    fun `a device the service forgot binds itself again by the link that works`() {
+        val service = service().apply { forgets = true }
+        val phone = Phone()
+        phone.add("p", service.newLink("A") + "#VPN")
+        val before = service.devices.keys.single()
+        service.devices.clear()
+        assertEquals(body, phone.refresh("p"))
+        assertNotEquals(before, service.devices.keys.single())
+        val fresh = service.newLink("A")
+        phone.refresh("p")
+        assertEquals(fresh, phone.link("p"))
+        assertEquals(1, service.devices.size)
+    }
+
+    @Test
+    fun `with thirty devices already the subscription works on and the door is not knocked at every refresh`() {
+        val service = service().apply { full = true }
+        val phone = Phone()
+        phone.add("p", service.newLink("A"))
+        repeat(3) { assertEquals(body, phone.refresh("p")) }
+        assertNull(phone.devices.get(phone.link("p")))
+        assertEquals(1, service.seen.count { "/devices/v1/bind" in it })
     }
 
     @Test
