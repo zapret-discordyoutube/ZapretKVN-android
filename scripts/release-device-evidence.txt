@@ -1,7 +1,4 @@
 # ADB/device checks actually run for one release (create-release-bundle.sh).
-# The first non-comment line must be "tag: vX.Y.Z" of the release being built;
-# for any other tag the notes fall back to "ADB device tests not verified".
-# Never claim a check that did not run.
-tag: v0.7.1
-Release attestation: host-verified; Android emulator (API 36, x86_64) ADB-verified; physical device not verified.
-Эмулятор API 36, сборка исходников этого выпуска, настоящий сервер подписки: LanShareLiveInstrumentedTest 1 из 1 (раздача VPN: порт с паролем и порт без пароля, список устройств, страница в обеих темах), SilentServerInstrumentedTest 1 из 1 (замолчавший сервер: сообщение через 31 с, запросы придержаны, связь вернулась через 22 с после сервера). Unit-тесты debug пройдены. Физическое устройство не проверялось.
+# The first non-comment line must be "tag: v0.7.2
+Release attestation: host-verified; Android TV emulator (API 36, x86_64) ADB-verified; physical device not verified.
+Эмулятор Android TV, API 36, отладочная сборка исходников этого выпуска: 0.7.1 в списке программ ТВ нет, новая сборка есть (баннер на экране «Apps»), открывается, управляется пультом (вкладки, настройки, главная кнопка, «С телефона»). В размере телефона окно «Отправить с телефона» прежнее. Подключение VPN на этом эмуляторе не проверялось. Физический телевизор не проверялся.

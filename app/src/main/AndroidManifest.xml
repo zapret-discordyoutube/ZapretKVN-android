@@ -20,6 +20,19 @@
     <uses-feature
         android:name="android.hardware.camera.any"
         android:required="false" />
+    <!-- Android TV: driven by a remote, no touch screen, often no location hardware (a permission alone would make it required). -->
+    <uses-feature
+        android:name="android.software.leanback"
+        android:required="false" />
+    <uses-feature
+        android:name="android.hardware.touchscreen"
+        android:required="false" />
+    <uses-feature
+        android:name="android.hardware.location"
+        android:required="false" />
+    <uses-feature
+        android:name="android.hardware.location.gps"
+        android:required="false" />
     <!-- Required only to build the on-device per-app VPN allowlist. -->
     <uses-permission
         android:name="android.permission.QUERY_ALL_PACKAGES"
@@ -43,6 +56,7 @@
     <application
         android:name=".ZapretApplication"
         android:allowBackup="false"
+        android:banner="@drawable/tv_banner"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="false"
         android:icon="@mipmap/ic_launcher"
@@ -66,6 +80,8 @@
                 <action android:name="android.intent.action.MAIN" />
 
                 <category android:name="android.intent.category.LAUNCHER" />
+                <!-- The home screen of Android TV shows only activities of this category, with the application banner. -->
+                <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
             </intent-filter>
 
             <!-- Telegram and file managers usually expose .conf as text or generic binary data. -->

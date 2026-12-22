@@ -241,6 +241,7 @@ internal fun PowerOrb(
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val focused by interaction.collectIsFocusedAsState()
+    val focusRing = MaterialTheme.colorScheme.onSurface
     val press by animateFloatAsState(if (pressed) 0.92f else 1f, spring(dampingRatio = 0.5f, stiffness = 700f), label = "orbPress")
 
     val icon: ImageVector = when (action) {
@@ -250,7 +251,7 @@ internal fun PowerOrb(
     }
     Column(
         modifier = Modifier
-            // No rectangle ripple: the shape itself answers the finger (it squeezes); a remote control sees a bright rim on focus.
+            // No rectangle ripple: the shape itself answers the finger (it squeezes); a remote control sees a ring on focus.
             .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onClick)
             .padding(Spacing.s)
             .semantics(mergeDescendants = true) { role = Role.Button },
@@ -260,7 +261,9 @@ internal fun PowerOrb(
         Box(
             modifier = Modifier
                 .size(184.dp)
-                .then(if (busy && !animationsOff) Modifier.breathingHalo(halo) else Modifier.staticHalo(halo, if (on) 0.38f else 0.16f)),
+                .then(if (busy && !animationsOff) Modifier.breathingHalo(halo) else Modifier.staticHalo(halo, if (on) 0.38f else 0.16f))
+                // The place of a remote control or a keyboard (never of a finger): seen from the sofa, whatever the state and the colours of the rim are.
+                .drawBehind { if (focused) drawCircle(focusRing, radius = size.minDimension / 2 - 2.dp.toPx(), style = Stroke(3.dp.toPx())) },
             contentAlignment = Alignment.Center,
         ) {
             Box(

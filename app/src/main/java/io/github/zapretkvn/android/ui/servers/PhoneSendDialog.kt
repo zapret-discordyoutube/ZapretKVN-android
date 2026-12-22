@@ -8,9 +8,13 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -25,8 +29,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
 import com.google.zxing.BarcodeFormat
 import com.journeyapps.barcodescanner.BarcodeEncoder
 import io.github.zapretkvn.android.importer.PhoneSendServer
@@ -51,24 +57,42 @@ internal fun PhoneSendDialog(onDismiss: () -> Unit, onText: (String) -> Unit) {
         }.start()
         onDispose { server.stop() }
     }
+    // A television and a phone on its side are wide and low: the code stands beside the text there, otherwise the address under it does not fit.
+    val low = LocalConfiguration.current.screenHeightDp < LOW_SCREEN_DP
+    val code: @Composable (Int) -> Unit = { side ->
+        qr?.let {
+            Box(Modifier.background(Color.White, RoundedCornerShape(12.dp)).padding(10.dp)) {
+                Image(it.asImageBitmap(), contentDescription = "QR-код страницы для отправки ссылки", modifier = Modifier.size(side.dp))
+            }
+        }
+    }
+    val address: @Composable () -> Unit = {
+        Text("Или откройте в браузере телефона:", style = MaterialTheme.typography.bodySmall)
+        Text(url.orEmpty(), style = MaterialTheme.typography.bodyMedium, fontFamily = FontFamily.Monospace)
+        Text("Страница работает 10 минут и только в домашней сети.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
     AlertDialog(
         onDismissRequest = onDismiss,
+        modifier = if (low) Modifier.widthIn(max = 640.dp).padding(horizontal = 24.dp) else Modifier,
+        properties = DialogProperties(usePlatformDefaultWidth = !low),
         title = { Text("Отправить с телефона") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            if (low && url != null && !failed) {
+                Row(horizontalArrangement = Arrangement.spacedBy(20.dp), verticalAlignment = Alignment.CenterVertically) {
+                    code(180)
+                    Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(INSTRUCTION)
+                        address()
+                    }
+                }
+            } else Column(verticalArrangement = Arrangement.spacedBy(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 when {
                     failed -> Text("Устройство не подключено к домашней сети (Wi-Fi или кабель): телефону не к чему подключиться. Подключите сеть и откройте снова.")
                     url == null -> Text("Открываю страницу в домашней сети…")
                     else -> {
-                        Text("Отсканируйте код камерой телефона, подключённого к той же сети. На открывшейся странице вставьте ссылку подписки или ключ и нажмите «Отправить».")
-                        qr?.let {
-                            Box(Modifier.background(Color.White, RoundedCornerShape(12.dp)).padding(10.dp)) {
-                                Image(it.asImageBitmap(), contentDescription = "QR-код страницы для отправки ссылки", modifier = Modifier.size(240.dp))
-                            }
-                        }
-                        Text("Или откройте в браузере телефона:", style = MaterialTheme.typography.bodySmall)
-                        Text(url.orEmpty(), style = MaterialTheme.typography.bodyMedium, fontFamily = FontFamily.Monospace)
-                        Text("Страница работает 10 минут и только в домашней сети.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(INSTRUCTION)
+                        code(240)
+                        address()
                     }
                 }
             }
@@ -76,3 +100,7 @@ internal fun PhoneSendDialog(onDismiss: () -> Unit, onText: (String) -> Unit) {
         confirmButton = { TextButton(onClick = onDismiss) { Text("Закрыть") } },
     )
 }
+
+private const val LOW_SCREEN_DP = 600
+private const val INSTRUCTION =
+    "Отсканируйте код камерой телефона, подключённого к той же сети. На открывшейся странице вставьте ссылку подписки или ключ и нажмите «Отправить»."
