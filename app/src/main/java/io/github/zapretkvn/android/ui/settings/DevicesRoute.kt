@@ -109,7 +109,7 @@ private fun remoteUi(name: String, said: JsonObject, state: DeviceLinkState): Re
         allowed = said.yes("control"),
         usable = vpn == "on",
         share = said.yes("share"),
-        hotspot = HotspotUi(hotspot.yes("possible"), hotspot.yes("on"), hotspot.yes("vpn"), hotspot?.word("name")?.ifEmpty { null }, hotspot?.word("password")?.ifEmpty { null }),
+        hotspot = HotspotUi(hotspot.yes("possible"), hotspot.yes("on"), hotspot?.word("name")?.ifEmpty { null }, hotspot?.word("password")?.ifEmpty { null }),
         servers = state.servers?.get("servers")?.jsonArray?.mapNotNull { it as? JsonObject }?.map { s ->
             val ping = (s["ping"] as? JsonPrimitive)?.intOrNull ?: 0
             RemoteServerUi(s.word("id"), s.word("name"), listOf(s.word("proto"), subs[s.word("sub")].orEmpty(), if (ping in 1..9998) "$ping мс" else "").filter(String::isNotEmpty).joinToString(" · "), s.word("id") == current)

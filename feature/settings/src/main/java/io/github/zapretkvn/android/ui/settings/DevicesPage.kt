@@ -42,7 +42,7 @@ import io.github.zapretkvn.core.designsystem.ZapretIcons
 data class DeviceUi(val id: String, val name: String, val online: Boolean, val picked: Boolean)
 data class FoundUi(val id: String, val name: String, val address: String)
 data class RemoteServerUi(val id: String, val name: String, val detail: String, val current: Boolean)
-data class HotspotUi(val possible: Boolean, val on: Boolean, val throughVpn: Boolean, val name: String?, val password: String?)
+data class HotspotUi(val possible: Boolean, val on: Boolean, val name: String?, val password: String?)
 
 /** The picked PC as its own state says it. */
 data class RemoteUi(
@@ -263,7 +263,7 @@ private fun HomeSharing(remote: RemoteUi, busy: Boolean, actions: DevicesActions
             RowDivider()
             SwitchRow(
                 title = "Точка доступа Wi‑Fi на компьютере",
-                subtitle = if (hotspot.on && !hotspot.throughVpn) "Работает, но сама по себе без VPN: для этого на компьютере нужны включённый VPN и режим TUN" else "Телефон подключается к Wi‑Fi компьютера и получает его VPN",
+                subtitle = if (hotspot.on) "Сеть включена. Для VPN подключитесь к ней и нажмите «Выходить в интернет через этот компьютер»" else "Телефон подключается к Wi‑Fi компьютера, даже если вы в разных домашних сетях",
                 icon = ZapretIcons.Wifi, checked = hotspot.on, enabled = !busy, onCheckedChange = actions.onHotspot, modifier = Modifier.testTag("device-hotspot"),
             )
             if (hotspot.name != null) {
