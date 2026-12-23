@@ -143,6 +143,10 @@ class SilentServerInstrumentedTest {
             assertEquals(PathStatus.Lost, container.vpnController.pathStatus.value)
             withTimeout(60_000) { container.serverLatencyStore.entries.first { marks(it) == 1 } }
             log("the line is marked")
+            // The report of it says «stopped answering», not «did not start» (field `phase`; a debug build sends nothing).
+            val report = withTimeout(10_000) { container.clientReporter.failureReport.first { it != null } }!!
+            log("report: running=${report.running}")
+            assertTrue("the report calls a dead session a failed start", report.running)
             shot("marked")
             relay("open")
             val openAt = System.currentTimeMillis()

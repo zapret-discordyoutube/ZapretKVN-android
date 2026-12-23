@@ -314,6 +314,7 @@ internal class ClientReporter(
             runCatching {
                 val ref = serverIds.lookup(tag, outboundType)
                 val facts = AttemptFacts(coreCode = code.takeIf(String::isNotBlank), networkLost = false, udpTransport = target?.udp == true)
+                log("client-report: the server of the session went silent, ${if (answered) "it had answered in this connection" else "it had never answered"}")
                 onFailure(PendingFailure(generation, tag, ref, facts, 0, at, target, outboundType, null, null, keyFp = if (ref != null) keyFp else "", running = answered))
             }.onFailure { log("client-report: a server that died was not recorded: ${it.javaClass.simpleName}") }
         }
@@ -492,6 +493,7 @@ internal class ClientReporter(
             detail = verdict?.detail,
             status = pending.status,
             line = pending.tag,
+            running = pending.running,
             notice = noticeOf(pending, verdict?.text),
         ).also { report ->
             report.notice?.let { n -> putLineResult(LineResult(pending.tag, now(), sideOf(n.code), n.text.removePrefix("«${pending.tag}»: "))) }
@@ -1097,6 +1099,8 @@ data class FailureReport(
     val status: SendStatus,
     /** The line's name (its tag in the profile). */
     val line: String = "",
+    /** The server had answered in this connection and then went silent; false = a failed start. */
+    val running: Boolean = false,
     /** What the person is told ([io.github.zapretkvn.clientreports.FailureNotice]): the local causes at once, otherwise the neutral line until vpnbot's verdict replaces it. */
     val notice: io.github.zapretkvn.clientreports.Notice? = null,
 )
