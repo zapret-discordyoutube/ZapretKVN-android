@@ -1,5 +1,5 @@
 diff --git a/go.mod b/go.mod
-index 2557ec33..9e1ff26a 100644
+index 2557ec33..1c3cbf5b 100644
 --- a/go.mod
 +++ b/go.mod
 @@ -1,6 +1,6 @@
@@ -14,7 +14,7 @@ index 2557ec33..9e1ff26a 100644
  	github.com/AliRizaAynaci/gorl/v2 v2.2.0
  	github.com/Diniboy1123/connect-ip-go v0.0.0-20260409225322-8d7bb0a858a2
  	github.com/ameshkov/dnscrypt/v2 v2.4.0
-+	github.com/amnezia-vpn/amneziawg-go/v3 v3.1.20261116
++	github.com/amnezia-vpn/amneziawg-go/v3 v3.1.20261221
  	github.com/anytls/sing-anytls v0.0.11
 +	github.com/apernet/hysteria/core/v2 v2.14.1
 +	github.com/apernet/hysteria/extras/v2 v2.14.1
@@ -198,15 +198,15 @@ index 2557ec33..9e1ff26a 100644
 +
 +replace github.com/xtls/xray-core => ./third_party/xray-core
 diff --git a/go.sum b/go.sum
-index cdcfaec3..6275cffa 100644
+index cdcfaec3..08833a05 100644
 --- a/go.sum
 +++ b/go.sum
 @@ -32,14 +32,22 @@ github.com/alexbrainman/sspi v0.0.0-20231016080023-1a75b4708caa h1:LHTHcTQiSGT7V
  github.com/alexbrainman/sspi v0.0.0-20231016080023-1a75b4708caa/go.mod h1:cEWa1LVoE5KvSD9ONXsZrj0z6KqySlCCNKHlLzbqAt4=
  github.com/ameshkov/dnsstamps v1.0.3 h1:Srzik+J9mivH1alRACTbys2xOxs0lRH9qnTA7Y1OYVo=
  github.com/ameshkov/dnsstamps v1.0.3/go.mod h1:Ii3eUu73dx4Vw5O4wjzmT5+lkCwovjzaEZZ4gKyIH5A=
-+github.com/amnezia-vpn/amneziawg-go/v3 v3.1.20261116 h1:/LZYudfChLgd1qmfKR9gaNg1z4xBW9hyS+Ij0MJNVzo=
-+github.com/amnezia-vpn/amneziawg-go/v3 v3.1.20261116/go.mod h1:YoPc6qcOZqD7TXZ1xpedD8Sx3aSKsxN05ZqEFmXDNHk=
++github.com/amnezia-vpn/amneziawg-go/v3 v3.1.20261221 h1:ygP3etAi7dkBKa12PG3Ih4YPxG+BQOoMBFWB5629u+4=
++github.com/amnezia-vpn/amneziawg-go/v3 v3.1.20261221/go.mod h1:YoPc6qcOZqD7TXZ1xpedD8Sx3aSKsxN05ZqEFmXDNHk=
  github.com/anchore/go-lzo v0.1.0 h1:NgAacnzqPeGH49Ky19QKLBZEuFRqtTG9cdaucc3Vncs=
  github.com/anchore/go-lzo v0.1.0/go.mod h1:3kLx0bve2oN1iDwgM1U5zGku1Tfbdb0No5qp1eL1fIk=
 -github.com/andybalholm/brotli v1.1.1 h1:PR2pgnyFznKEugtsUo0xLdDop5SKXd5Qf5ysW+7XdTA=
