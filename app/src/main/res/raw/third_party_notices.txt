@@ -33,10 +33,10 @@ are included in `core-patches/0004-protocol-runtime-modules.patch`.
 ## Hysteria core and extras
 
 - Source: <https://github.com/HyNetworks/hysteria>
-- Pinned tag: `app/v2.14.0`
-- Pinned commit: `c2b181e0b0e72b077e4b0b7297735af14d1f9929`
-- Modules: `github.com/apernet/hysteria/core/v2@v2.14.0` and
-  `github.com/apernet/hysteria/extras/v2@v2.14.0`.
+- Pinned tag: `app/v2.14.1`
+- Pinned commit: `9e099131c474a699d2c310bab676d0d717c497f0`
+- Modules: `github.com/apernet/hysteria/core/v2@v2.14.1` and
+  `github.com/apernet/hysteria/extras/v2@v2.14.1`.
 - License: MIT.
 - Copyright: 2023 Toby.
 

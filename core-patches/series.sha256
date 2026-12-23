@@ -34,7 +34,7 @@ a00ead60423e10c2ebaebc2de7aa4a6989c3d095110b0830d8224df9ce8b11e8  core-patches/0
 2f3ce15e06058a8877b2533ccd0fdb724fceb1bde82f5de67d69268189d4f58a  core-patches/0034-naive-readiness-probe-not-a-problem.patch
 be3ef45e4fa39ad28898a6f93d49dea7dbabb6f55b306a29b3d84da4f4c9e87c  core-patches/0035-warp-edge-scan.patch
 3f11882d4f6c0ba82cfd9c0572fb969b91c591eac23fc3eb8b5ba375a35b79a2  core-patches/0036-family-memory-readout.patch
-f7bcc724d295dfaa9cbbbd2206ea49c975f507d65e6f42a36bb23b8aad7e011d  core-patches/0037-go-mod-for-1-14-10.patch
+ca38fd98021d55e93d9fa5f83ebb53eef6eb8b2d197fa562655c2dd46f6ad331  core-patches/0037-go-mod-for-1-14-10.patch
 a15327dd12ddd23964225f52ad9d685060ad5b9bf58108a476c1b2e0dcca6d10  core-patches/0038-xraycore-lazy-instance.patch
 af28b4ccc1fa2b0b08352dff8f54035efe4a88c4615f4f5e6f37bbdcfb5c5898  core-patches/0039-libbox-madvdontneed.patch
 f95f02a41939f951aacf7e8baaeab9610a585828a1b9db2e5902927c26bc9986  core-patches/0040-naive-server-answered.patch
