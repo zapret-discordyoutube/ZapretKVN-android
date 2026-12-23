@@ -173,3 +173,16 @@ Owner decision 2026-12-14: port now (after Android 0.6.101 shipped the speed che
 - libbox API: `PlatformInterface.underAppStore()` (Apple App Store builds; always false on Android, like upstream Linux/Windows).
 - The paired preparation (dry run on copies first) moved only sing-box (and the RU rules data on Windows); Xray, Hysteria and Amnezia stayed.
 - Disk: the port and two libbox builds need ~8 GB on CT 201; the shared Go build cache had grown to 19 GB and was cleared with the owner's word (`go clean -cache`).
+
+## The port to sing-box-extended v1.14.10-extended-2.7.6 (2026-12-23)
+
+Same method as the two ports before: the 48 patches as commits on `4a77e8f9`, cherry-picked onto `e9c1af75` (`-X patience`), then go.mod and go.sum rebuilt once as `0037-go-mod-for-1-14-10`.
+
+- Conflicts: none in code, only `0037` itself. On Windows two of the 18 patches changed their blob ids and nothing else.
+- `http2legacy`: upstream adds this build tag for Go 1.27 and later. Without it `golang.org/x/net/http2` is replaced by the implementation of the standard library, and connection reuse and resets behave differently. libbox gets the tag from the upstream builder, the host verifier from `scripts/build-core.sh`, Windows from `release/DEFAULT_BUILD_TAGS`.
+- Upstream removed the `ccm` and `ocm` services, so `with_ccm` and `with_ocm` left the Windows list of unused tags (`own_build_tags` stops on a tag that upstream no longer has).
+- `route-options` and `reject` rule actions now refuse unknown fields.
+- sing: `shtorm-7/sing v0.9.7-extended-1.2.4`, new entry in `sing-udp.json` (byte-identical on both platforms), `sing-udp-v9.patch` applies unchanged.
+- Hysteria 2.14.1: a reached stream limit no longer closes the whole connection. `scripts/update_hysteria_core.py` cannot move it by itself since go.mod lives in `0037`: it runs `go get` on top of `0003`, where the module is not required yet. By hand: prepare `third_party/xray-core`, `go mod edit -require` for core and extras, `go mod tidy`, amend `0037`, regenerate the series, move `HYSTERIA_CORE_TAG` and `HYSTERIA_CORE_COMMIT` and the three documents with the version.
+- amneziawg-go v3.1.20261221: `relay_key` and `relay_path` of a peer, off unless configured.
+- Xray stays on v26.11.9 on both platforms. v26.12.22 needs a port of its own: the nested `vnext` / `servers` settings our configs use are removed, `mux` is ignored (`settings.multiplex` of VLESS and VMess replaces it), the packages `transport/internet/tcp` and `udp` are gone, and the built-in DNS client can time out at once (upstream issue 7739, open on 2026-12-23).
