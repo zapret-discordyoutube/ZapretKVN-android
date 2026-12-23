@@ -63,8 +63,9 @@ object ReportChecks {
     var zeroDownLive = false
 
     /**
-     * Client-reports schema 6: the optional `phase` ([LineFacts.phase]), agreed with the intake 2026-12-23. Off until the intake says it
-     * takes it: schemas 3 to 5 go on refusing the field, and one refused record refuses the whole batch. Same flag as Windows `PhaseLive`.
+     * Client-reports schema 6: the optional `phase` ([LineFacts.phase]), agreed with the intake 2026-12-23; it took it live the same day
+     * 19:20 MSK (5bbe12e4eeaa) and the app container turns this on with v4Live. Schemas 3 to 5 go on refusing the field, and one refused
+     * record refuses the whole batch. Same flag as Windows `PhaseLive`.
      */
     @Volatile
     var phaseLive = false

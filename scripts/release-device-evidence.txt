@@ -1,6 +1,5 @@
 # ADB/device checks actually run for one release (create-release-bundle.sh).
 # The first non-comment line must be "tag: vMAJOR.MINOR.PATCH"; for any other tag the default attestation is used.
-tag: v0.7.6
-Release attestation: host-verified; physical device Pixel 9 Pro XL (Android 17, arm64) and phone emulator (API 36, x86_64) ADB-verified on debug builds of these sources.
-Настоящий телефон и настоящий ПК с Windows (22.12.2026): поиск ПК в домашней сети, сопряжение по QR-коду, смена сервера ПК, включение его точки доступа, переход телефона на неё, VPN телефона через ПК, возврат в домашнюю сеть.
-Эмулятор телефона, API 36: ПК включает VPN телефона, меняет сервер и выключает, связь при этом не рвётся; «Всегда доступен» держит связь в фоне и в глубоком сне.
+tag: v0.7.7
+Release attestation: host-verified; phone emulator (API 36, x86_64) ADB-verified on a debug build of these sources; physical device not tested for this tag.
+Эмулятор телефона, API 36, настоящий сервер подписки (23.12.2026): связь с сервером оборвана посреди работы, приложение сказало об этом через 31 с, перестало слать ему запросы и вернулось само через 7 с после сервера, без переподключения.

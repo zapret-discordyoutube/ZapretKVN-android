@@ -261,7 +261,7 @@ contract tests. Same names and rules as Windows `ReportsV4`.
 - `phase` (schema 6 = schema 5 plus this optional field; agreed with the intake 2026-12-23): `running` = the server answered in this
   connection and then went silent (`onServerDied`), only with the outcome `failed`; `start` = every other attempt, also a line
   that came up and never answered. Until then a silent server of a running session looked exactly like a failed start.
-  `ReportChecks.phaseLive` stays off until the intake says it takes the field: one refused record refuses the whole batch. An
+  `ReportChecks.phaseLive` is turned on by the app at start since the intake took the field live (23.12 19:20 MSK, 5bbe12e4eeaa; Android 0.7.7, Windows 1.0.11): before that one refused record would have refused the whole batch. An
   attempt without the field (older apps) is «unknown»; `elapsed_ms = 0` does not tell the two apart.
 
 Proof: `LineFactsTest` (formula vector shared with Windows and vpnbot, contract shape, the link window),
