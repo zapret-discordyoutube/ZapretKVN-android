@@ -46,3 +46,4 @@ f2d761173be262f4bdf39cbdd277389cecb36669462ea656f4de067c8bd7a800  core-patches/0
 e0edce8df3007ba33fcc794547d3a5f0b9479a999a0755ee20db2b0638f90a69  core-patches/0046-naive-gate-waits-for-an-answer.patch
 c45f4eef76c3921aebb147a53146aea71de58a82c3936603829539d67034bb11  core-patches/0047-inbound-devices.patch
 57367fa9ab9f5ec54825e12542e440536d081293f93def74439e4f51bdc6fb77  core-patches/0048-warp-masque-lifecycle.patch
+0c5c85f81ddfb6d997020038ae7b9d15752819b4035ccf4f3acc0550dae00056  core-patches/0049-xraycore-flat-settings.patch

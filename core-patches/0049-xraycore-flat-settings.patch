@@ -1,0 +1,77 @@
+diff --git a/protocol/xraycore/config.go b/protocol/xraycore/config.go
+index cbc89619..b3b1ac8a 100644
+--- a/protocol/xraycore/config.go
++++ b/protocol/xraycore/config.go
+@@ -98,10 +98,16 @@ func protectStream(stream object, dialerID string) {
+ 	}
+ }
+ 
++// vlessOutbound, trojanOutbound and vmessOutbound write the flat settings: the address, the port and the credential
++// side by side. Xray v26.12.22 removed the nested vnext and servers lists, v26.11.9 reads both.
+ func vlessOutbound(server string, port int, user object, stream object) object {
++	settings := object{"address": server, "port": port}
++	for key, value := range user {
++		settings[key] = value
++	}
+ 	return object{
+ 		"tag": "proxy", "protocol": "vless",
+-		"settings":       object{"vnext": []any{object{"address": server, "port": port, "users": []any{user}}}},
++		"settings":       settings,
+ 		"streamSettings": stream,
+ 	}
+ }
+diff --git a/protocol/xraycore/protocols.go b/protocol/xraycore/protocols.go
+index 874d04b1..dda9f2fc 100644
+--- a/protocol/xraycore/protocols.go
++++ b/protocol/xraycore/protocols.go
+@@ -18,7 +18,7 @@ var errVMessAlterID = errors.New("VMess with alterId > 0 (legacy protocol withou
+ func trojanOutbound(server string, port int, password string, stream object) object {
+ 	return object{
+ 		"tag": "proxy", "protocol": "trojan",
+-		"settings":       object{"servers": []any{object{"address": server, "port": port, "password": password}}},
++		"settings":       object{"address": server, "port": port, "password": password},
+ 		"streamSettings": stream,
+ 	}
+ }
+@@ -26,9 +26,7 @@ func trojanOutbound(server string, port int, password string, stream object) obj
+ func vmessOutbound(server string, port int, id, security string, stream object) object {
+ 	return object{
+ 		"tag": "proxy", "protocol": "vmess",
+-		"settings": object{"vnext": []any{object{"address": server, "port": port, "users": []any{
+-			object{"id": id, "security": security},
+-		}}}},
++		"settings":       object{"address": server, "port": port, "id": id, "security": security},
+ 		"streamSettings": stream,
+ 	}
+ }
+diff --git a/protocol/xraycore/protocols_test.go b/protocol/xraycore/protocols_test.go
+index 9507cebe..2f7aaf4f 100644
+--- a/protocol/xraycore/protocols_test.go
++++ b/protocol/xraycore/protocols_test.go
+@@ -64,7 +64,7 @@ func TestTrojanURIBecomesAnXrayTrojanOutbound(t *testing.T) {
+ 	if outbound["protocol"] != "trojan" {
+ 		t.Fatalf("protocol = %v", outbound["protocol"])
+ 	}
+-	server := outbound["settings"].(map[string]any)["servers"].([]any)[0].(map[string]any)
++	server := outbound["settings"].(map[string]any)
+ 	if server["address"] != "vpn.example.com" || server["port"] != float64(8443) || server["password"] != "p@ss:word" {
+ 		t.Fatalf("server = %v", server)
+ 	}
+@@ -105,7 +105,7 @@ func TestVMessURIBecomesAnXrayVMessOutbound(t *testing.T) {
+ 		"type": "packet-up", "host": "cdn.example", "path": "/v", "tls": "tls", "sni": "front.example",
+ 		"extra": map[string]any{"uplinkHTTPMethod": "GET"},
+ 	})
+-	user := outbound["settings"].(map[string]any)["vnext"].([]any)[0].(map[string]any)["users"].([]any)[0].(map[string]any)
++	user := outbound["settings"].(map[string]any)
+ 	if user["id"] != vmessID || user["security"] != "chacha20-poly1305" {
+ 		t.Fatalf("user = %v", user)
+ 	}
+@@ -126,7 +126,7 @@ func TestVMessURITransportsAndDefaults(t *testing.T) {
+ 	if plain["streamSettings"].(map[string]any)["security"] != "none" {
+ 		t.Fatalf("no tls field means no TLS: %v", plain["streamSettings"])
+ 	}
+-	user := plain["settings"].(map[string]any)["vnext"].([]any)[0].(map[string]any)["users"].([]any)[0].(map[string]any)
++	user := plain["settings"].(map[string]any)
+ 	if user["security"] != "auto" {
+ 		t.Fatalf("default VMess security: %v", user["security"])
+ 	}
