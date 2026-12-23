@@ -43,7 +43,7 @@ written only when known (a bad value drops out instead of losing the report, `At
 - `versions`: `os` (Android release), `xray`, `hysteria`, `singbox`, `amnezia` from `core.properties`, shortened by `ReportVersions.short` to the contract's 32 characters.
 
 The receiver stores the sender's IP and its /24 (IPv4) or /48 (IPv6) for `sent_via: direct` reports
-only; tunnel reports store neither. Everything is kept 90 days.
+only; tunnel reports store neither. Reports of the newest released version are kept 180 days, reports of older versions 7 days from receipt (owner decision 2026-12-23), uploaded diagnostics 14 days.
 
 Foreign servers (not from the service's subscriptions) get the path check on screen, and their failure is
 reported by itself (owner 2026-11-19: «send everything we possibly can automatically, even without the
