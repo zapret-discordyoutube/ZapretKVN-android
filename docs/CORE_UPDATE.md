@@ -186,4 +186,15 @@ Same method as the two ports before: the 48 patches as commits on `4a77e8f9`, ch
 - Hysteria 2.14.1: a reached stream limit no longer closes the whole connection. `scripts/update_hysteria_core.py` cannot move it by itself since go.mod lives in `0037`: it runs `go get` on top of `0003`, where the module is not required yet. By hand: prepare `third_party/xray-core`, `go mod edit -require` for core and extras, `go mod tidy`, amend `0037`, regenerate the series, move `HYSTERIA_CORE_TAG` and `HYSTERIA_CORE_COMMIT` and the three documents with the version.
 - amneziawg-go v3.1.20261221: `relay_key` and `relay_path` of a peer, off unless configured.
 - Flat Xray settings (`0049-xraycore-flat-settings`, Windows `Kvn.Domain.XraySettings`): the address, the port and the credential side by side in `settings`. v26.12.22 removed the nested `vnext` / `servers` lists, v26.11.9 reads both, so the form changed before the version. Checked on 2026-12-23 with both versions on the 56 helper configs of the Windows plan corpus: the flat ones are accepted by both alike, the nested ones by v26.11.9 only.
-- Xray stays on v26.11.9 on both platforms. v26.12.22 needs a port of its own: `mux` is ignored (`settings.multiplex` of VLESS and VMess replaces it), the packages `transport/internet/tcp` and `udp` are gone, and the built-in DNS client can time out at once (upstream issue 7739, open on 2026-12-23).
+- Xray moved in a step of its own, see the next section.
+
+## The port to Xray v26.12.22 (2026-12-23)
+
+One new patch, `0050-xray-core-v26-12-22`, on top of the 49 of the port above. v26.12.22 is not a drop-in:
+
+- The packages register themselves no more: `core` holds the table of transports and builds every app and proxy directly, so the list of blank imports in `protocol/xraycore/outbound.go` is gone (`transport/internet/tcp` became `raw`, `udp` was removed). The protected dialer (`internet.UseAlternativeSystemDialer`) is unchanged. The Linux host binary grows by 1 MB.
+- `mux` of an outbound is ignored with a warning, `settings.multiplex` of VLESS and VMess replaces it. The app keeps its own `mux` block and both adapters translate it (Android `multiplexSettings`, Windows `XraySettings.MuxToMultiplex`): a negative number means "not multiplexed" and becomes an absent field, and the floor of 128 streams, which v26.11.9 applied itself, is applied by the adapter. Two things have no counterpart: Trojan has no multiplex (the masking note says so), and TCP inside mux with UDP outside of it (`xudpConcurrency` -1) puts UDP into the same connection.
+- The nested `vnext` / `servers` lists are gone (done ahead by `0049`).
+- The transport names inside the built config are `raw` and `xhttp` instead of `tcp` and `splithttp`; the JSON takes the old names.
+- The local change of Xray's MASQUE transport (`xray-quic-go-http-stream.patch`, owner exception of 2026-11-15) is removed: v26.12.22 builds against the quic-go that Hysteria 2.14 requires, so the Xray source is copied without edits again.
+- Upstream issue 7739 (the implicit `localhost` DNS client times out at once) needs a `dns` block without `servers` AND a name that is not in its `hosts`. Android gives Xray no `dns` block. The only one on Windows is the server check (`LatencyProbe`), whose `hosts` always hold the one name that is looked up.

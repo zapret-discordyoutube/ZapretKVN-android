@@ -16,9 +16,10 @@ import kotlinx.serialization.json.put
 
 /**
  * Validation and emission of [XrayShaping] for the pinned xray-core
- * (v1.260327.1-0.20261109052709-676eaf66f8f0). Every limit below names the core file it
+ * (v26.12.22, v1.260327.1-0.20261222153708-cb0b20ee851d). Every limit below names the core file it
  * comes from; the emitted object is what the VLESS adapter merges into the Xray outbound
- * (Android core patch 0016, Windows sidecar config): `mux` on the outbound, `xmux` inside
+ * (Android core patches 0016 and 0050, Windows sidecar config): `mux`, which the adapter turns
+ * into `settings.multiplex` (VLESS and VMess only, Trojan has none), `xmux` inside
  * the XHTTP settings, `finalmask` on the stream settings.
  */
 object XrayShapingRules {
@@ -111,7 +112,9 @@ object XrayShapingRules {
         val notes = mutableListOf<String>()
         val json = buildJsonObject {
             shaping.mux?.takeIf(MuxCool::enabled)?.let { mux ->
-                if (shape.isMultiplexedTransport) {
+                if (shape.protocol == "trojan") {
+                    notes += "Mux не включён: в Xray он есть только для VLESS и VMess."
+                } else if (shape.isMultiplexedTransport) {
                     notes += "Mux не включён: ${shape.network} уже мультиплексирует потоки, для XHTTP есть xmux."
                 } else {
                     put("mux", muxJson(mux, shape, notes))

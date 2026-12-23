@@ -52,6 +52,13 @@ class XrayShapingTest {
     }
 
     @Test
+    fun `trojan has no mux in Xray and says so`() {
+        val emission = XrayShapingRules.emit(XrayShaping(mux = MuxCool()), realityTcp.copy(protocol = "trojan", security = "tls"))
+        assertNull(emission.json)
+        assertEquals(listOf("Mux не включён: в Xray он есть только для VLESS и VMess."), emission.notes)
+    }
+
+    @Test
     fun `mux is dropped with a note on already multiplexed transports`() {
         val emission = XrayShapingRules.emit(XrayShaping(mux = MuxCool()), xhttp)
         assertNull(emission.json)
