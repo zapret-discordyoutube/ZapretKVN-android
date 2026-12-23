@@ -13,6 +13,7 @@ set -euo pipefail
 #   scripts/prepare-stable-core.sh v0.4.11
 #   scripts/prepare-stable-core.sh v0.6.84 --hold    # carry the frozen core pair over, no upstream lookup
 #   scripts/prepare-stable-core.sh v0.6.101 --patch-change    # same core versions, changed Android patch series
+#   scripts/prepare-stable-core.sh v0.7.8 --hold-xray v26.11.9 2026-12-24 "why"    # the other cores move, Xray stays; the date is the owner's decision
 
 PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 TAG="${1:-}"
@@ -34,6 +35,11 @@ fi
 if [[ "${2:-}" == "--patch-change" ]]; then
     exec python3 "$PROJECT_ROOT/scripts/hold_stable_core.py" "$TAG" --patch-change --root "$PROJECT_ROOT"
 fi
+HOLD=()
+if [[ "${2:-}" == "--hold-xray" ]]; then
+    [[ $# -eq 5 ]] || { echo "Usage: $0 vMAJOR.MINOR.PATCH --hold-xray VERSION OWNER_DECISION_DATE REASON" >&2; exit 2; }
+    HOLD=(--hold-xray "$3" "$4" "$5")
+fi
 [[ -f "$WINDOWS_ROOT/scripts/prepare_core_release.py" ]] || {
     echo "Windows repository not found: $WINDOWS_ROOT (set ZAPRET_WINDOWS_ROOT)" >&2
     exit 1
@@ -53,4 +59,4 @@ WINDOWS_VERSION="${ZAPRET_WINDOWS_VERSION:-${WINDOWS_TAG#v}}"
 exec python3 "$WINDOWS_ROOT/scripts/prepare_core_release.py" \
     --windows-version "$WINDOWS_VERSION" \
     --android-tag "$TAG" \
-    --android-root "$PROJECT_ROOT"
+    --android-root "$PROJECT_ROOT" "${HOLD[@]}"
