@@ -61,6 +61,13 @@ object ReportChecks {
      */
     @Volatile
     var zeroDownLive = false
+
+    /**
+     * Client-reports schema 6: the optional `phase` ([LineFacts.phase]), agreed with the intake 2026-12-23. Off until the intake says it
+     * takes it: schemas 3 to 5 go on refusing the field, and one refused record refuses the whole batch. Same flag as Windows `PhaseLive`.
+     */
+    @Volatile
+    var phaseLive = false
     const val TUNNEL_C = "tunnel_c"
     const val TUNNEL_DNS = "tunnel_dns"
     /** `core_err`: the agreed closed set; vpnbot refuses any other value. */

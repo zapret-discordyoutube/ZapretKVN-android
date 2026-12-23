@@ -18,17 +18,25 @@ data class LineFacts(
     val notice: String = "",
     /** The stage that notice names (the contract's step words); only with a notice other than `none`. */
     val noticeStage: String = "",
+    /**
+     * Client-reports schema 6 (agreed with the intake 2026-12-23): [RUNNING] = the server answered in this connection and then went
+     * silent, [START] = every other attempt. Before it a line that died under a working connection looked exactly like a failed start.
+     */
+    val phase: String = "",
 ) {
-    val isEmpty: Boolean get() = keyFp.isEmpty() && ipFamily.isEmpty() && prevReportId.isEmpty() && coreErr.isEmpty() && notice.isEmpty() && noticeStage.isEmpty()
+    val isEmpty: Boolean get() = keyFp.isEmpty() && ipFamily.isEmpty() && prevReportId.isEmpty() && coreErr.isEmpty() && notice.isEmpty() && noticeStage.isEmpty() && phase.isEmpty()
     val isValid: Boolean
         get() = (keyFp.isEmpty() || FP.matches(keyFp)) && (ipFamily.isEmpty() || ipFamily in ReportChecks.IP_FAMILIES) &&
             (prevReportId.isEmpty() || ClientReportContract.isReportId(prevReportId)) &&
             (coreErr.isEmpty() || coreErr in ReportChecks.CORE_ERRS) &&
             (notice.isEmpty() || notice in FailureNotice.CODES) &&
-            (noticeStage.isEmpty() || (noticeStage in ClientReportContract.STEPS && notice.isNotEmpty() && notice != FailureNotice.NONE))
+            (noticeStage.isEmpty() || (noticeStage in ClientReportContract.STEPS && notice.isNotEmpty() && notice != FailureNotice.NONE)) &&
+            (phase.isEmpty() || (ReportChecks.phaseLive && (phase == START || phase == RUNNING)))
 
-    private companion object {
-        val FP = Regex("[0-9a-f]{12}")
+    companion object {
+        const val START = "start"
+        const val RUNNING = "running"
+        private val FP = Regex("[0-9a-f]{12}")
     }
 }
 

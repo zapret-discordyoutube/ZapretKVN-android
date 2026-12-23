@@ -146,7 +146,7 @@ internal class VpnRuntime(
             }
         },
         onServerReturned = { tag -> container.clientReporter.onServerReturned(tag) },
-        onServerDied = { session, tag, type, code ->
+        onServerDied = { session, tag, type, code, answered ->
             // Without internet every server is silent: that says nothing about this one.
             if (!recovery.networkWithoutInternet()) {
                 val config = session.profileConfig
@@ -157,6 +157,7 @@ internal class VpnRuntime(
                     code = code.name,
                     target = runCatching { ProbeTargets.of(config, tag) }.getOrNull(),
                     keyFp = runCatching { io.github.zapretkvn.android.clientreports.KeyCredential.fingerprint(config, tag) }.getOrNull().orEmpty(),
+                    answered = answered,
                 )
             }
         },

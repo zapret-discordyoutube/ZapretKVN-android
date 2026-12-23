@@ -24,6 +24,7 @@ class LineFactsTest {
     @After
     fun restoreTheGate() {
         ReportChecks.v4Live = false
+        ReportChecks.phaseLive = false
     }
 
     private fun failed(line: LineFacts, reportId: String = ClientReportContract.newReportId()) = AttemptRecord(
@@ -86,6 +87,32 @@ class LineFactsTest {
         assertEquals(LineFacts(notice = FailureNotice.SERVER_SILENT, noticeStage = "handshake"), ClientReportJson.parseQueueLine(ClientReportJson.queueLine(record))!!.line)
         ReportChecks.v4Live = false
         assertEquals(3, failed(LineFacts()).schema)
+    }
+
+    /** Schema 6 (intake 2026-12-23): the rules the intake wrote down, both ways through the queue; same cases as Windows. */
+    @Test
+    fun thePhaseGoesAsSchema6OnlyWhileTheIntakeTakesIt() {
+        ReportChecks.v4Live = true
+        val died = failed(LineFacts("2b490e866ec4", "v4", phase = LineFacts.RUNNING))
+        assertFalse(ClientReportContract.isValid(died))
+        assertEquals(4, failed(LineFacts("2b490e866ec4", "v4")).schema)
+        ReportChecks.phaseLive = true
+        assertTrue(ClientReportContract.isValid(died))
+        assertFalse(ClientReportContract.isValid(died.copy(outcome = ReportOutcome.Connected)))
+        assertFalse(ClientReportContract.isValid(died.copy(outcome = ReportOutcome.Cancelled)))
+        assertTrue(ClientReportContract.isValid(died.copy(outcome = ReportOutcome.Connected, line = died.line.copy(phase = LineFacts.START))))
+        assertFalse(ClientReportContract.isValid(failed(LineFacts(phase = "later"))))
+        val queued = ClientReportJson.queueLine(died)
+        val back = ClientReportJson.parseQueueLine(queued)!!
+        assertEquals(LineFacts.RUNNING, back.line.phase)
+        val sent = ((Json.parseToJsonElement(ClientReportJson.batch(installId, app, listOf(back), "direct")) as JsonObject)["reports"] as JsonArray).single() as JsonObject
+        assertEquals("6", sent["schema"]!!.jsonPrimitive.content)
+        assertEquals("running", sent["phase"]!!.jsonPrimitive.content)
+        // Read where the field is off: it goes, the other facts of the line stay.
+        ReportChecks.phaseLive = false
+        val older = ClientReportJson.parseQueueLine(queued)!!
+        assertEquals(LineFacts("2b490e866ec4", "v4"), older.line)
+        assertEquals(4, older.schema)
     }
 
     @Test

@@ -29,6 +29,8 @@ object ClientReportContract {
     const val SCHEMA = 3
     /** Schema 4 (vpnbot 2026-12-03) carries the reports v4 fields; a live schema never changes, so every report goes as 4 once they are live. */
     const val SCHEMA_V4 = 4
+    /** Schema 6 (agreed with the intake 2026-12-23) = 5 plus the optional `phase` ([LineFacts.phase]); schema 5 (`shared_devices`) is Windows only. */
+    const val SCHEMA_V6 = 6
     const val LEGACY_SCHEMA = 2
     const val MAX_BATCH = 50
     const val MAX_ELAPSED_MS = 600_000L
@@ -106,6 +108,8 @@ object ClientReportContract {
         val line = record.line
         if (!line.isEmpty && (!ReportChecks.v4Live || record.carrier.isEmpty() || !line.isValid ||
                 (line.prevReportId.isNotEmpty() && line.prevReportId == record.reportId))) return false
+        // A server can only stop answering in an attempt that failed (the intake refuses the rest).
+        if (line.phase == LineFacts.RUNNING && record.outcome != ReportOutcome.Failed) return false
         if (record.carrier.isNotEmpty()) {
             // Schema 3: no app verdict, only facts.
             return record.carrier in ReportChecks.CARRIERS && record.failedStep.isEmpty() && record.detail.isEmpty() &&
@@ -290,7 +294,13 @@ data class AttemptRecord(
     /** Reports v4 facts ([LineFacts]); sent only while [ReportChecks.v4Live]. */
     val line: LineFacts = LineFacts(),
 ) {
-    val schema: Int get() = if (carrier.isNotEmpty()) (if (ReportChecks.v4Live) ClientReportContract.SCHEMA_V4 else ClientReportContract.SCHEMA) else ClientReportContract.LEGACY_SCHEMA
+    val schema: Int
+        get() = when {
+            carrier.isEmpty() -> ClientReportContract.LEGACY_SCHEMA
+            !ReportChecks.v4Live -> ClientReportContract.SCHEMA
+            line.phase.isNotEmpty() -> ClientReportContract.SCHEMA_V6
+            else -> ClientReportContract.SCHEMA_V4
+        }
 }
 
 object ClientReportJson {
@@ -419,6 +429,7 @@ object ClientReportJson {
         if (line.coreErr.isNotEmpty()) put("core_err", line.coreErr)
         if (line.notice.isNotEmpty()) put("notice", line.notice)
         if (line.noticeStage.isNotEmpty()) put("notice_stage", line.noticeStage)
+        if (line.phase.isNotEmpty()) put("phase", line.phase)
     }
 
     fun queueLine(record: AttemptRecord): String = buildJsonObject {
@@ -446,6 +457,7 @@ object ClientReportJson {
                 put("l", buildJsonObject {
                     put("kf", record.line.keyFp); put("if", record.line.ipFamily); put("pr", record.line.prevReportId); put("ce", record.line.coreErr)
                     put("no", record.line.notice); put("ns", record.line.noticeStage)
+                    if (record.line.phase.isNotEmpty()) put("ph", record.line.phase)
                 })
             }
         }
@@ -482,7 +494,7 @@ object ClientReportJson {
             complete = (json["z"] as? JsonPrimitive)?.takeIf { !it.isString }?.content?.toBooleanStrictOrNull(),
             line = (json["l"] as? JsonObject)?.let { l ->
                 fun field(key: String) = (l[key] as? JsonPrimitive)?.takeIf { it.isString }?.content.orEmpty()
-                LineFacts(field("kf"), field("if"), field("pr"), field("ce"), field("no"), field("ns"))
+                LineFacts(field("kf"), field("if"), field("pr"), field("ce"), field("no"), field("ns"), if (ReportChecks.phaseLive) field("ph") else "")
             } ?: LineFacts(),
         ).let { record ->
             // A line written while the v4 fields were live, read where they are off: the fields go, the report stays.

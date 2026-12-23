@@ -109,7 +109,7 @@ internal class ServerSwitchCoordinator(
      * The server of a WORKING connection is confirmed dead (owner 2026-12-22: the service must see such a line in the reports, until
      * then only a failed start was reported): the session, the server's tag, its outbound type and the code of the failure. Once per silence.
      */
-    private val onServerDied: ((CoreSession, String, String?, HysteriaFailureCode) -> Unit)? = null,
+    private val onServerDied: ((CoreSession, String, String?, HysteriaFailureCode, Boolean) -> Unit)? = null,
     /** The server told of by [onServerDied] answers again in the same session. */
     private val onServerReturned: ((String) -> Unit)? = null,
 ) {
@@ -148,6 +148,9 @@ internal class ServerSwitchCoordinator(
 
     /** The dead server the service has already been told about in this silence. */
     private var reportedDead: String? = null
+
+    /** The person's pick kept although it did not answer its check: until it answers, its silence is no «stopped answering». */
+    private var unansweredPick: String? = null
 
     /** The person picks another server while the current one is silent: if the pick fails, the silence is still there. */
     private var silentBeforeSelect = false
@@ -325,6 +328,7 @@ internal class ServerSwitchCoordinator(
             SwitchOutcome.Committed -> {
                 notePersonConnected(session, outboundTag)
                 if (checkError == null) session.recordWorked(outboundTag)
+                unansweredPick = outboundTag.takeIf { checkError != null }
                 silentBeforeSelect = false
                 setPathStatus(session, PathStatus.Ok, "выбранный сервер подключён")
                 host.showForeground(ForegroundState.Connected)
@@ -439,6 +443,7 @@ internal class ServerSwitchCoordinator(
                 timeline(
                     "Сервер отвечает (${result.endpoint}, ${result.elapsedMillis} мс): ложная тревога, переключения нет.",
                 )
+                unansweredPick = null
                 setLinkLost(session, false, "сервер ответил на проверку")
             }
             LivenessResult.Unknown -> {
@@ -552,6 +557,7 @@ internal class ServerSwitchCoordinator(
                 noteLeftFailed(session, fromId, toId)
                 session.recordUnreachable(fromId, epochClock())
                 session.recordWorked(toId)
+                unansweredPick = null
                 // Общий бюджет автоматики: «умная проверка» после автозамены выдерживает свою
                 // паузу и считает переключение в часовом лимите — без второго переключения подряд.
                 smartPolicy.onSwitch()
@@ -713,6 +719,7 @@ internal class ServerSwitchCoordinator(
         when (result) {
             is LivenessResult.Alive -> {
                 timeline("Сервер отвечает (${result.endpoint}, ${result.elapsedMillis} мс): ложная тревога.")
+                unansweredPick = null
                 setLinkLost(session, false, "сервер ответил на проверку")
             }
             LivenessResult.Unknown -> {
@@ -767,7 +774,7 @@ internal class ServerSwitchCoordinator(
         if (reportedDead == tag) return
         reportedDead = tag
         session.recordUnreachable(tag, epochClock())
-        onServerDied?.invoke(session, tag, type, code)
+        onServerDied?.invoke(session, tag, type, code, tag != unansweredPick)
     }
 
     private fun leaveSilentHome(session: CoreSession) {
@@ -1158,6 +1165,7 @@ internal class ServerSwitchCoordinator(
         // Новая сессия: прежние окна, антифлап и «Нет связи» относились к другому подключению.
         outage.reset()
         reportedDead = null
+        unansweredPick = null
         silentBeforeSelect = false
         stallDetector.reset(keepCooldown = false)
         pathStatus = PathStatus.Ok

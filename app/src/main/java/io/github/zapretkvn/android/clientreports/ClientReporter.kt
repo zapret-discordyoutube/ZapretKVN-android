@@ -118,7 +118,7 @@ internal class ClientReporter(
     }
 
     /** The v4 facts of a record (empty while vpnbot does not admit them). */
-    private fun lineOf(target: ProbeTarget?, keyFp: String, prev: String, coreErr: String, notice: io.github.zapretkvn.clientreports.Notice? = null, tag: String = ""): io.github.zapretkvn.clientreports.LineFacts {
+    private fun lineOf(target: ProbeTarget?, keyFp: String, prev: String, coreErr: String, notice: io.github.zapretkvn.clientreports.Notice? = null, tag: String = "", running: Boolean = false): io.github.zapretkvn.clientreports.LineFacts {
         if (!ReportChecks.v4Live) return io.github.zapretkvn.clientreports.LineFacts()
         val used = target?.host?.let { host ->
             host.takeIf(ClientReportContract::isIpLiteral) ?: synchronized(addresses) { addresses[host.lowercase()] }
@@ -127,6 +127,11 @@ internal class ClientReporter(
         return io.github.zapretkvn.clientreports.LineFacts(
             keyFp, family, prev, coreErr,
             notice?.code.orEmpty(), notice?.takeIf { it.code != io.github.zapretkvn.clientreports.FailureNotice.NONE }?.stage.orEmpty(),
+            phase = when {
+                !ReportChecks.phaseLive -> ""
+                running -> io.github.zapretkvn.clientreports.LineFacts.RUNNING
+                else -> io.github.zapretkvn.clientreports.LineFacts.START
+            },
         )
     }
 
@@ -301,14 +306,15 @@ internal class ClientReporter(
     /**
      * The server [tag] of a WORKING connection died (owner 2026-12-22: "send a report so that the VPN project sees that the server does
      * not work"). It goes as an ordinary failed attempt on that line, with the path check to the server: the service marks lines by these.
+     * [answered]: the server carried something in this connection before; false = a pick kept although it never answered its check.
      */
-    fun onServerDied(generation: Long, tag: String, outboundType: String?, code: String, target: ProbeTarget?, keyFp: String = "") {
+    fun onServerDied(generation: Long, tag: String, outboundType: String?, code: String, target: ProbeTarget?, keyFp: String = "", answered: Boolean = true) {
         val at = now()
         scope.launch {
             runCatching {
                 val ref = serverIds.lookup(tag, outboundType)
                 val facts = AttemptFacts(coreCode = code.takeIf(String::isNotBlank), networkLost = false, udpTransport = target?.udp == true)
-                onFailure(PendingFailure(generation, tag, ref, facts, 0, at, target, outboundType, null, null, keyFp = if (ref != null) keyFp else ""))
+                onFailure(PendingFailure(generation, tag, ref, facts, 0, at, target, outboundType, null, null, keyFp = if (ref != null) keyFp else "", running = answered))
             }.onFailure { log("client-report: a server that died was not recorded: ${it.javaClass.simpleName}") }
         }
     }
@@ -391,6 +397,7 @@ internal class ClientReporter(
                 if (ReportChecks.v4Live) CoreErrClass.of(runCatching { coreErrors(pending.generation, pending.tag) }.getOrDefault(emptyList())) else "",
                 if (ReportChecks.v4Live) noticeOf(pending) else null,
                 tag = pending.tag,
+                running = pending.running,
             ),
         )
     }
@@ -1112,6 +1119,8 @@ private class PendingFailure(
     val warp: WarpHopFacts? = null,
     /** Reports v4: the fingerprint of the line's key (only for a server of the service). */
     val keyFp: String = "",
+    /** The server answered in this connection and then went silent ([io.github.zapretkvn.clientreports.LineFacts.RUNNING]). */
+    val running: Boolean = false,
 ) {
     /** Made once, so the failure is named by the next line (`prev_report_id`) before its record is written. */
     val reportId: String = ClientReportContract.newReportId()
