@@ -97,21 +97,22 @@ def _git(checkout: Path, *arguments: str) -> str:
     ).stdout.strip()
 
 
-def _libbox_tags(builder_source: str) -> set[str]:
-    tags: set[str] = set()
+def _libbox_tags(builder_source: str) -> list[str]:
+    # in the order of the build: Go writes the tag string into the binary, so symbols built in another order do not match the libbox
+    tags: list[str] = []
     for line in builder_source.splitlines():
         if re.match(r"\s*sharedTags = append\(sharedTags,", line):
-            tags.update(re.findall(r'"([^"]+)"', line))
+            tags.extend(re.findall(r'"([^"]+)"', line))
     if not tags:
         raise ResolverError("upstream build_libbox no longer declares sharedTags")
     return tags
 
 
-def _script_tags(script: Path, variable: str) -> set[str]:
+def _script_tags(script: Path, variable: str) -> list[str]:
     match = re.search(rf'(?m)^{variable}="([^"]+)"', script.read_text(encoding="utf-8"))
     if match is None:
         raise ResolverError(f"{script.name} no longer defines {variable}")
-    return set(match.group(1).split(","))
+    return match.group(1).split(",")
 
 
 def patch_series(root: Path = ROOT) -> list[tuple[str, bytes]]:
@@ -172,7 +173,8 @@ def validate_candidate(
         if symbol_tags != libbox_tags:
             problems.append(
                 "build-native-symbols.sh LIBBOX_TAGS differ from upstream build_libbox: "
-                f"missing {sorted(libbox_tags - symbol_tags)}, stale {sorted(symbol_tags - libbox_tags)}"
+                f"missing {sorted(set(libbox_tags) - set(symbol_tags))}, stale {sorted(set(symbol_tags) - set(libbox_tags))}, "
+                f"wrong order: {sorted(symbol_tags) == sorted(libbox_tags)}"
             )
         symbols_script = (root / "scripts/build-native-symbols.sh").read_text(encoding="utf-8")
         builder = (checkout / "cmd/internal/build_libbox/main.go").read_text(encoding="utf-8")
@@ -184,7 +186,7 @@ def validate_candidate(
                 f"build-native-symbols.sh uses {script_api and script_api.group(1)}"
             )
         host_tags = _script_tags(root / "scripts/build-core.sh", "CORE_TAGS")
-        if stale := sorted(host_tags - libbox_tags - HOST_ONLY_TAGS):
+        if stale := sorted(set(host_tags) - set(libbox_tags) - HOST_ONLY_TAGS):
             problems.append(f"build-core.sh CORE_TAGS use tags upstream no longer builds: {stale}")
 
         series_applied = True
