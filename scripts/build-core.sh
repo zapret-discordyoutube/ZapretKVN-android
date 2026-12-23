@@ -165,7 +165,7 @@ done
 
 # The host-only verifier does not need naive/Cronet. Android libbox below is still
 # built by the pinned upstream builder with its complete Android tag set.
-CORE_TAGS="with_gvisor,with_quic,with_wireguard,with_masque,with_mtproxy,with_trusttunnel,with_openvpn,with_openconnect,with_usbip,with_sudoku,with_utls,with_clash_api,badlinkname,tfogo_checklinkname0"
+CORE_TAGS="with_gvisor,with_quic,with_wireguard,with_masque,with_mtproxy,with_trusttunnel,with_openvpn,with_openconnect,with_usbip,with_sudoku,with_utls,with_clash_api,http2legacy,badlinkname,tfogo_checklinkname0"
 go build \
     -trimpath \
     -tags "$CORE_TAGS" \

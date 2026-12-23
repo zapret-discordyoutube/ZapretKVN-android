@@ -1,5 +1,5 @@
 diff --git a/protocol/wireguard/endpoint.go b/protocol/wireguard/endpoint.go
-index 9bdef944..4e79db7a 100644
+index ee12859b..b3d1c291 100644
 --- a/protocol/wireguard/endpoint.go
 +++ b/protocol/wireguard/endpoint.go
 @@ -213,6 +213,9 @@ func (w *Endpoint) updateBind(ctx context.Context) {
@@ -522,7 +522,7 @@ index 00000000..027a215c
 +	return err
 +}
 diff --git a/transport/wireguard/endpoint.go b/transport/wireguard/endpoint.go
-index 33055f33..6c62d9db 100644
+index 70621922..7842a0f5 100644
 --- a/transport/wireguard/endpoint.go
 +++ b/transport/wireguard/endpoint.go
 @@ -8,6 +8,7 @@ import (
@@ -651,8 +651,8 @@ index 33055f33..6c62d9db 100644
 +}
 +
  func (e *Endpoint) BindUpdate() error {
- 	if e.device == nil {
- 		return nil
+ 	e.stateAccess.Lock()
+ 	defer e.stateAccess.Unlock()
 diff --git a/transport/wireguard/port.go b/transport/wireguard/port.go
 index f410bad5..89707dbf 100644
 --- a/transport/wireguard/port.go

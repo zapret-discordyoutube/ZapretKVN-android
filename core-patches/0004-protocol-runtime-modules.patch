@@ -1,5 +1,5 @@
 diff --git a/daemon/started_service.go b/daemon/started_service.go
-index 04f3fcee..dbc88c8f 100644
+index 0f6629a3..22f18dc5 100644
 --- a/daemon/started_service.go
 +++ b/daemon/started_service.go
 @@ -455,8 +455,10 @@ func (s *StartedService) GetDefaultLogLevel(ctx context.Context, empty *emptypb.
@@ -16,7 +16,7 @@ index 04f3fcee..dbc88c8f 100644
  	return &DefaultLogLevel{Level: LogLevel(boxService.logFactory.Level())}, nil
  }
 diff --git a/include/registry.go b/include/registry.go
-index 811906c3..2ecd7712 100644
+index 49747e74..46f06517 100644
 --- a/include/registry.go
 +++ b/include/registry.go
 @@ -49,6 +49,7 @@ import (

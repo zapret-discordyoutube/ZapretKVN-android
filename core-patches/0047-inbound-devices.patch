@@ -126,7 +126,7 @@ index 00000000..cb7453b7
 +	}
 +}
 diff --git a/daemon/started_service.go b/daemon/started_service.go
-index 18589500..71a3d2e6 100644
+index 6d940086..3d98bf82 100644
 --- a/daemon/started_service.go
 +++ b/daemon/started_service.go
 @@ -573,6 +573,17 @@ func (s *StartedService) CloseFlowsText(ids string) (int, error) {

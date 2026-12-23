@@ -1,5 +1,5 @@
 diff --git a/daemon/started_service.go b/daemon/started_service.go
-index f772a54b..04f3fcee 100644
+index ca091ffe..0f6629a3 100644
 --- a/daemon/started_service.go
 +++ b/daemon/started_service.go
 @@ -2,6 +2,8 @@ package daemon

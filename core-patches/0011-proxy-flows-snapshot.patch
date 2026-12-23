@@ -190,7 +190,7 @@ index 00000000..d7252962
 +	}
 +}
 diff --git a/daemon/started_service.go b/daemon/started_service.go
-index 443f0826..311102fa 100644
+index 87747f55..81afe675 100644
 --- a/daemon/started_service.go
 +++ b/daemon/started_service.go
 @@ -512,6 +512,18 @@ func (s *StartedService) ProxyTraffic() (uplinkTotal int64, downlinkTotal int64,

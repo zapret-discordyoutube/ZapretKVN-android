@@ -98,7 +98,7 @@ index 6ad06254..a79f5d20 100644
 +	return closed
 +}
 diff --git a/daemon/started_service.go b/daemon/started_service.go
-index 007440ad..58de6ab8 100644
+index aef2f9a9..76f7a2d2 100644
 --- a/daemon/started_service.go
 +++ b/daemon/started_service.go
 @@ -545,6 +545,17 @@ func (s *StartedService) TunnelStatsText() (string, error) {

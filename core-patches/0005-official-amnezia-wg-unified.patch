@@ -642,7 +642,7 @@ index 027a215c..28136ac9 100644
  	})
  	return err
 diff --git a/transport/wireguard/endpoint.go b/transport/wireguard/endpoint.go
-index 6c62d9db..716df9d3 100644
+index 7842a0f5..2f4a4774 100644
 --- a/transport/wireguard/endpoint.go
 +++ b/transport/wireguard/endpoint.go
 @@ -18,6 +18,7 @@ import (
@@ -725,7 +725,7 @@ index 6c62d9db..716df9d3 100644
  	}
  	if activator, isAndroidEngine := wgDevice.(androidEngineActivator); isAndroidEngine {
  		activator.activate()
-@@ -425,7 +426,7 @@ type peerConfig struct {
+@@ -427,7 +428,7 @@ type peerConfig struct {
  	publicKeyHex    string
  	preSharedKeyHex string
  	allowedIPs      []netip.Prefix
@@ -734,7 +734,7 @@ index 6c62d9db..716df9d3 100644
  }
  
  func (c peerConfig) GenerateIpcLines() string {
-@@ -440,8 +441,8 @@ func (c peerConfig) GenerateIpcLines() string {
+@@ -442,8 +443,8 @@ func (c peerConfig) GenerateIpcLines() string {
  	for _, allowedIP := range c.allowedIPs {
  		ipcLines.WriteString("\nallowed_ip=" + allowedIP.String())
  	}

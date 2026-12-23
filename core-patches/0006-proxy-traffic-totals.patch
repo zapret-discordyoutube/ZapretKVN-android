@@ -147,7 +147,7 @@ index 00000000..200ef87a
 +	}
 +}
 diff --git a/daemon/started_service.go b/daemon/started_service.go
-index dbc88c8f..443f0826 100644
+index 22f18dc5..87747f55 100644
 --- a/daemon/started_service.go
 +++ b/daemon/started_service.go
 @@ -500,6 +500,18 @@ func (s *StartedService) SubscribeStatus(request *SubscribeStatusRequest, server

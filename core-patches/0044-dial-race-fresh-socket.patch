@@ -1,5 +1,5 @@
 diff --git a/common/dialer/default.go b/common/dialer/default.go
-index 002b4320..88e0225e 100644
+index 6f1b309b..3d9ea352 100644
 --- a/common/dialer/default.go
 +++ b/common/dialer/default.go
 @@ -322,11 +322,14 @@ func (d *DefaultDialer) DialContext(ctx context.Context, network string, address

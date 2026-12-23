@@ -1,5 +1,5 @@
 diff --git a/daemon/started_service.go b/daemon/started_service.go
-index bd21b012..18589500 100644
+index 3c15af10..6d940086 100644
 --- a/daemon/started_service.go
 +++ b/daemon/started_service.go
 @@ -1043,6 +1043,27 @@ func (s *StartedService) SelectOutbound(ctx context.Context, request *SelectOutb
