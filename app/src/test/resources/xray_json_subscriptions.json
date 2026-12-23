@@ -1,0 +1,1824 @@
+[
+ {
+  "label": "xray-array",
+  "body": [
+   {
+    "protocol": "vmess",
+    "settings": {
+     "vnext": [
+      {
+       "address": "vm.example.com",
+       "port": 443,
+       "users": [
+        {
+         "id": "2DD61D93-75D8-4DA4-AC0E-6AECE7EAC365",
+         "alterId": 0,
+         "security": "auto"
+        }
+       ]
+      }
+     ]
+    },
+    "streamSettings": {
+     "network": "tcp",
+     "security": "none"
+    },
+    "tag": "tag-vmess0"
+   },
+   {
+    "protocol": "vmess",
+    "settings": {
+     "vnext": [
+      {
+       "address": "vm.example.com",
+       "port": 8443,
+       "users": [
+        {
+         "id": "2DD61D93-75D8-4DA4-AC0E-6AECE7EAC365",
+         "alterId": 0,
+         "security": "auto"
+        }
+       ]
+      }
+     ]
+    },
+    "streamSettings": {
+     "network": "tcp",
+     "security": "tls",
+     "tlsSettings": {
+      "serverName": "cdn.example.com",
+      "alpn": [
+       "h2",
+       "http/1.1"
+      ],
+      "fingerprint": "chrome"
+     }
+    },
+    "tag": "tag-vmess1"
+   },
+   {
+    "protocol": "vmess",
+    "settings": {
+     "vnext": [
+      {
+       "address": "vm.example.com",
+       "port": 443,
+       "users": [
+        {
+         "id": "2DD61D93-75D8-4DA4-AC0E-6AECE7EAC365",
+         "alterId": 0,
+         "security": "auto"
+        }
+       ]
+      }
+     ]
+    },
+    "streamSettings": {
+     "network": "ws",
+     "security": "tls",
+     "wsSettings": {
+      "path": "/p?ed=2048",
+      "headers": {
+       "Host": "ws.example.com"
+      }
+     },
+     "tlsSettings": {
+      "serverName": "ws.example.com"
+     }
+    },
+    "tag": "tag-vmess2"
+   },
+   {
+    "protocol": "vmess",
+    "settings": {
+     "vnext": [
+      {
+       "address": "vm.example.com",
+       "port": 443,
+       "users": [
+        {
+         "id": "2DD61D93-75D8-4DA4-AC0E-6AECE7EAC365",
+         "alterId": 0,
+         "security": "auto"
+        }
+       ]
+      }
+     ]
+    },
+    "streamSettings": {
+     "network": "ws",
+     "security": "tls",
+     "wsSettings": {},
+     "tlsSettings": {
+      "alpn": [
+       "http/1.1"
+      ]
+     }
+    },
+    "tag": "tag-vmess3"
+   },
+   {
+    "protocol": "trojan",
+    "settings": {
+     "servers": [
+      {
+       "address": "a.example",
+       "port": 443,
+       "password": "pw"
+      }
+     ]
+    },
+    "streamSettings": {
+     "network": "tcp",
+     "security": "tls",
+     "tlsSettings": {}
+    },
+    "tag": "tag-trojan4"
+   },
+   {
+    "protocol": "trojan",
+    "settings": {
+     "servers": [
+      {
+       "address": "h.example",
+       "port": 443,
+       "password": "pw"
+      }
+     ]
+    },
+    "streamSettings": {
+     "network": "tcp",
+     "security": "tls",
+     "tlsSettings": {}
+    },
+    "tag": "tag-trojan5"
+   },
+   {
+    "protocol": "trojan",
+    "settings": {
+     "servers": [
+      {
+       "address": "h.example",
+       "port": 443,
+       "password": "pw"
+      }
+     ]
+    },
+    "streamSettings": {
+     "network": "tcp",
+     "security": "tls",
+     "tlsSettings": {}
+    },
+    "tag": "tag-trojan6"
+   },
+   {
+    "protocol": "trojan",
+    "settings": {
+     "servers": [
+      {
+       "address": "h.example",
+       "port": 443,
+       "password": "pw"
+      }
+     ]
+    },
+    "streamSettings": {
+     "network": "grpc",
+     "security": "tls",
+     "grpcSettings": {
+      "serviceName": "g"
+     },
+     "tlsSettings": {
+      "serverName": "h.example",
+      "alpn": [
+       "h2"
+      ]
+     }
+    },
+    "tag": "tag-trojan7"
+   },
+   {
+    "protocol": "shadowsocks",
+    "settings": {
+     "servers": [
+      {
+       "address": "ss.example.com",
+       "port": 8388,
+       "method": "aes-128-gcm",
+       "password": "pass"
+      }
+     ]
+    },
+    "tag": "tag-ss8"
+   },
+   {
+    "protocol": "shadowsocks",
+    "settings": {
+     "servers": [
+      {
+       "address": "example.com",
+       "port": 8388,
+       "method": "aes-256-gcm",
+       "password": "secret"
+      }
+     ]
+    },
+    "tag": "tag-ss9"
+   },
+   {
+    "protocol": "socks",
+    "settings": {
+     "servers": [
+      {
+       "address": "127.0.0.1",
+       "port": 10808
+      }
+     ]
+    },
+    "tag": "tag-socks10"
+   },
+   {
+    "protocol": "socks",
+    "settings": {
+     "servers": [
+      {
+       "address": "127.0.0.1",
+       "port": 11810,
+       "users": [
+        {
+         "user": "u",
+         "pass": "p"
+        }
+       ]
+      }
+     ]
+    },
+    "tag": "tag-socks11"
+   },
+   {
+    "protocol": "http",
+    "settings": {
+     "servers": [
+      {
+       "address": "h.example.com",
+       "port": 3128,
+       "users": [
+        {
+         "user": "u",
+         "pass": "p"
+        }
+       ]
+      }
+     ]
+    },
+    "tag": "tag-http12"
+   },
+   {
+    "protocol": "http",
+    "settings": {
+     "servers": [
+      {
+       "address": "h.example.com",
+       "port": 443
+      }
+     ]
+    },
+    "tag": "tag-http13"
+   },
+   {
+    "protocol": "vless",
+    "settings": {
+     "vnext": [
+      {
+       "address": "h",
+       "port": 443,
+       "users": [
+        {
+         "id": "u",
+         "encryption": "none"
+        }
+       ]
+      }
+     ]
+    },
+    "streamSettings": {
+     "network": "tcp",
+     "security": "none"
+    },
+    "tag": "tag-vless14"
+   },
+   {
+    "protocol": "freedom",
+    "tag": "direct"
+   },
+   {
+    "protocol": "blackhole",
+    "tag": "block"
+   },
+   {
+    "protocol": "vmess",
+    "tag": "broken",
+    "settings": {}
+   },
+   {
+    "protocol": "vless",
+    "tag": "dep",
+    "proxySettings": {
+     "tag": "other"
+    },
+    "settings": {
+     "vnext": [
+      {
+       "address": "a.example.com",
+       "port": 443,
+       "users": [
+        {
+         "id": "x"
+        }
+       ]
+      }
+     ]
+    }
+   },
+   {
+    "protocol": "mystery",
+    "tag": "m"
+   },
+   {
+    "tag": "none"
+   },
+   {
+    "protocol": "hysteria",
+    "tag": "h2",
+    "settings": {
+     "address": "h.example.com",
+     "port": 443,
+     "version": 2
+    }
+   },
+   {
+    "protocol": "wireguard",
+    "tag": "wg",
+    "settings": {
+     "secretKey": "k",
+     "peers": [
+      {
+       "publicKey": "p",
+       "endpoint": "w.example.com:51820"
+      }
+     ]
+    }
+   }
+  ],
+  "skipped": 5,
+  "warnings": [
+   "JSON #18: vmess не содержит адрес или порт",
+   "JSON #19: зависимые Xray outbounds с proxySettings не импортируются",
+   "JSON #20: неподдерживаемый Xray protocol: mystery"
+  ],
+  "nodes": [
+   {
+    "scheme": "vmess",
+    "name": "tag-vmess0",
+    "server": "vm.example.com",
+    "port": 443,
+    "outbound": {
+     "protocol": "vmess",
+     "settings": {
+      "vnext": [
+       {
+        "address": "vm.example.com",
+        "port": 443,
+        "users": [
+         {
+          "id": "2DD61D93-75D8-4DA4-AC0E-6AECE7EAC365",
+          "alterId": 0,
+          "security": "auto"
+         }
+        ]
+       }
+      ]
+     },
+     "streamSettings": {
+      "network": "tcp",
+      "security": "none"
+     },
+     "tag": "tag-vmess0"
+    }
+   },
+   {
+    "scheme": "vmess",
+    "name": "tag-vmess1",
+    "server": "vm.example.com",
+    "port": 8443,
+    "outbound": {
+     "protocol": "vmess",
+     "settings": {
+      "vnext": [
+       {
+        "address": "vm.example.com",
+        "port": 8443,
+        "users": [
+         {
+          "id": "2DD61D93-75D8-4DA4-AC0E-6AECE7EAC365",
+          "alterId": 0,
+          "security": "auto"
+         }
+        ]
+       }
+      ]
+     },
+     "streamSettings": {
+      "network": "tcp",
+      "security": "tls",
+      "tlsSettings": {
+       "serverName": "cdn.example.com",
+       "alpn": [
+        "h2",
+        "http/1.1"
+       ],
+       "fingerprint": "chrome"
+      }
+     },
+     "tag": "tag-vmess1"
+    }
+   },
+   {
+    "scheme": "vmess",
+    "name": "tag-vmess2",
+    "server": "vm.example.com",
+    "port": 443,
+    "outbound": {
+     "protocol": "vmess",
+     "settings": {
+      "vnext": [
+       {
+        "address": "vm.example.com",
+        "port": 443,
+        "users": [
+         {
+          "id": "2DD61D93-75D8-4DA4-AC0E-6AECE7EAC365",
+          "alterId": 0,
+          "security": "auto"
+         }
+        ]
+       }
+      ]
+     },
+     "streamSettings": {
+      "network": "ws",
+      "security": "tls",
+      "wsSettings": {
+       "path": "/p?ed=2048",
+       "headers": {
+        "Host": "ws.example.com"
+       }
+      },
+      "tlsSettings": {
+       "serverName": "ws.example.com"
+      }
+     },
+     "tag": "tag-vmess2"
+    }
+   },
+   {
+    "scheme": "vmess",
+    "name": "tag-vmess3",
+    "server": "vm.example.com",
+    "port": 443,
+    "outbound": {
+     "protocol": "vmess",
+     "settings": {
+      "vnext": [
+       {
+        "address": "vm.example.com",
+        "port": 443,
+        "users": [
+         {
+          "id": "2DD61D93-75D8-4DA4-AC0E-6AECE7EAC365",
+          "alterId": 0,
+          "security": "auto"
+         }
+        ]
+       }
+      ]
+     },
+     "streamSettings": {
+      "network": "ws",
+      "security": "tls",
+      "wsSettings": {},
+      "tlsSettings": {
+       "alpn": [
+        "http/1.1"
+       ]
+      }
+     },
+     "tag": "tag-vmess3"
+    }
+   },
+   {
+    "scheme": "trojan",
+    "name": "tag-trojan4",
+    "server": "a.example",
+    "port": 443,
+    "outbound": {
+     "protocol": "trojan",
+     "settings": {
+      "servers": [
+       {
+        "address": "a.example",
+        "port": 443,
+        "password": "pw"
+       }
+      ]
+     },
+     "streamSettings": {
+      "network": "tcp",
+      "security": "tls",
+      "tlsSettings": {}
+     },
+     "tag": "tag-trojan4"
+    }
+   },
+   {
+    "scheme": "trojan",
+    "name": "tag-trojan5",
+    "server": "h.example",
+    "port": 443,
+    "outbound": {
+     "protocol": "trojan",
+     "settings": {
+      "servers": [
+       {
+        "address": "h.example",
+        "port": 443,
+        "password": "pw"
+       }
+      ]
+     },
+     "streamSettings": {
+      "network": "tcp",
+      "security": "tls",
+      "tlsSettings": {}
+     },
+     "tag": "tag-trojan5"
+    }
+   },
+   {
+    "scheme": "trojan",
+    "name": "tag-trojan6",
+    "server": "h.example",
+    "port": 443,
+    "outbound": {
+     "protocol": "trojan",
+     "settings": {
+      "servers": [
+       {
+        "address": "h.example",
+        "port": 443,
+        "password": "pw"
+       }
+      ]
+     },
+     "streamSettings": {
+      "network": "tcp",
+      "security": "tls",
+      "tlsSettings": {}
+     },
+     "tag": "tag-trojan6"
+    }
+   },
+   {
+    "scheme": "trojan",
+    "name": "tag-trojan7",
+    "server": "h.example",
+    "port": 443,
+    "outbound": {
+     "protocol": "trojan",
+     "settings": {
+      "servers": [
+       {
+        "address": "h.example",
+        "port": 443,
+        "password": "pw"
+       }
+      ]
+     },
+     "streamSettings": {
+      "network": "grpc",
+      "security": "tls",
+      "grpcSettings": {
+       "serviceName": "g"
+      },
+      "tlsSettings": {
+       "serverName": "h.example",
+       "alpn": [
+        "h2"
+       ]
+      }
+     },
+     "tag": "tag-trojan7"
+    }
+   },
+   {
+    "scheme": "shadowsocks",
+    "name": "tag-ss8",
+    "server": "ss.example.com",
+    "port": 8388,
+    "outbound": {
+     "protocol": "shadowsocks",
+     "settings": {
+      "servers": [
+       {
+        "address": "ss.example.com",
+        "port": 8388,
+        "method": "aes-128-gcm",
+        "password": "pass"
+       }
+      ]
+     },
+     "tag": "tag-ss8"
+    }
+   },
+   {
+    "scheme": "shadowsocks",
+    "name": "tag-ss9",
+    "server": "example.com",
+    "port": 8388,
+    "outbound": {
+     "protocol": "shadowsocks",
+     "settings": {
+      "servers": [
+       {
+        "address": "example.com",
+        "port": 8388,
+        "method": "aes-256-gcm",
+        "password": "secret"
+       }
+      ]
+     },
+     "tag": "tag-ss9"
+    }
+   },
+   {
+    "scheme": "socks",
+    "name": "tag-socks10",
+    "server": "127.0.0.1",
+    "port": 10808,
+    "outbound": {
+     "protocol": "socks",
+     "settings": {
+      "servers": [
+       {
+        "address": "127.0.0.1",
+        "port": 10808
+       }
+      ]
+     },
+     "tag": "tag-socks10"
+    }
+   },
+   {
+    "scheme": "socks",
+    "name": "tag-socks11",
+    "server": "127.0.0.1",
+    "port": 11810,
+    "outbound": {
+     "protocol": "socks",
+     "settings": {
+      "servers": [
+       {
+        "address": "127.0.0.1",
+        "port": 11810,
+        "users": [
+         {
+          "user": "u",
+          "pass": "p"
+         }
+        ]
+       }
+      ]
+     },
+     "tag": "tag-socks11"
+    }
+   },
+   {
+    "scheme": "http",
+    "name": "tag-http12",
+    "server": "h.example.com",
+    "port": 3128,
+    "outbound": {
+     "protocol": "http",
+     "settings": {
+      "servers": [
+       {
+        "address": "h.example.com",
+        "port": 3128,
+        "users": [
+         {
+          "user": "u",
+          "pass": "p"
+         }
+        ]
+       }
+      ]
+     },
+     "tag": "tag-http12"
+    }
+   },
+   {
+    "scheme": "http",
+    "name": "tag-http13",
+    "server": "h.example.com",
+    "port": 443,
+    "outbound": {
+     "protocol": "http",
+     "settings": {
+      "servers": [
+       {
+        "address": "h.example.com",
+        "port": 443
+       }
+      ]
+     },
+     "tag": "tag-http13"
+    }
+   },
+   {
+    "scheme": "vless",
+    "name": "tag-vless14",
+    "server": "h",
+    "port": 443,
+    "outbound": {
+     "protocol": "vless",
+     "settings": {
+      "vnext": [
+       {
+        "address": "h",
+        "port": 443,
+        "users": [
+         {
+          "id": "u",
+          "encryption": "none"
+         }
+        ]
+       }
+      ]
+     },
+     "streamSettings": {
+      "network": "tcp",
+      "security": "none"
+     },
+     "tag": "tag-vless14"
+    }
+   },
+   {
+    "scheme": "hysteria",
+    "name": "h2",
+    "server": "h.example.com",
+    "port": 443,
+    "outbound": {
+     "protocol": "hysteria",
+     "tag": "h2",
+     "settings": {
+      "address": "h.example.com",
+      "port": 443,
+      "version": 2
+     }
+    }
+   },
+   {
+    "scheme": "wireguard",
+    "name": "wg",
+    "server": "w.example.com",
+    "port": 51820,
+    "outbound": {
+     "protocol": "wireguard",
+     "tag": "wg",
+     "settings": {
+      "secretKey": "k",
+      "peers": [
+       {
+        "publicKey": "p",
+        "endpoint": "w.example.com:51820"
+       }
+      ]
+     }
+    }
+   }
+  ]
+ },
+ {
+  "label": "xray-outbounds-doc",
+  "body": {
+   "outbounds": [
+    {
+     "protocol": "vmess",
+     "settings": {
+      "vnext": [
+       {
+        "address": "vm.example.com",
+        "port": 443,
+        "users": [
+         {
+          "id": "2DD61D93-75D8-4DA4-AC0E-6AECE7EAC365",
+          "alterId": 0,
+          "security": "auto"
+         }
+        ]
+       }
+      ]
+     },
+     "streamSettings": {
+      "network": "tcp",
+      "security": "none"
+     },
+     "tag": "tag-vmess0"
+    },
+    {
+     "protocol": "vmess",
+     "settings": {
+      "vnext": [
+       {
+        "address": "vm.example.com",
+        "port": 8443,
+        "users": [
+         {
+          "id": "2DD61D93-75D8-4DA4-AC0E-6AECE7EAC365",
+          "alterId": 0,
+          "security": "auto"
+         }
+        ]
+       }
+      ]
+     },
+     "streamSettings": {
+      "network": "tcp",
+      "security": "tls",
+      "tlsSettings": {
+       "serverName": "cdn.example.com",
+       "alpn": [
+        "h2",
+        "http/1.1"
+       ],
+       "fingerprint": "chrome"
+      }
+     },
+     "tag": "tag-vmess1"
+    },
+    {
+     "protocol": "vmess",
+     "settings": {
+      "vnext": [
+       {
+        "address": "vm.example.com",
+        "port": 443,
+        "users": [
+         {
+          "id": "2DD61D93-75D8-4DA4-AC0E-6AECE7EAC365",
+          "alterId": 0,
+          "security": "auto"
+         }
+        ]
+       }
+      ]
+     },
+     "streamSettings": {
+      "network": "ws",
+      "security": "tls",
+      "wsSettings": {
+       "path": "/p?ed=2048",
+       "headers": {
+        "Host": "ws.example.com"
+       }
+      },
+      "tlsSettings": {
+       "serverName": "ws.example.com"
+      }
+     },
+     "tag": "tag-vmess2"
+    },
+    {
+     "protocol": "vmess",
+     "settings": {
+      "vnext": [
+       {
+        "address": "vm.example.com",
+        "port": 443,
+        "users": [
+         {
+          "id": "2DD61D93-75D8-4DA4-AC0E-6AECE7EAC365",
+          "alterId": 0,
+          "security": "auto"
+         }
+        ]
+       }
+      ]
+     },
+     "streamSettings": {
+      "network": "ws",
+      "security": "tls",
+      "wsSettings": {},
+      "tlsSettings": {
+       "alpn": [
+        "http/1.1"
+       ]
+      }
+     },
+     "tag": "tag-vmess3"
+    },
+    {
+     "protocol": "trojan",
+     "settings": {
+      "servers": [
+       {
+        "address": "a.example",
+        "port": 443,
+        "password": "pw"
+       }
+      ]
+     },
+     "streamSettings": {
+      "network": "tcp",
+      "security": "tls",
+      "tlsSettings": {}
+     },
+     "tag": "tag-trojan4"
+    },
+    {
+     "protocol": "trojan",
+     "settings": {
+      "servers": [
+       {
+        "address": "h.example",
+        "port": 443,
+        "password": "pw"
+       }
+      ]
+     },
+     "streamSettings": {
+      "network": "tcp",
+      "security": "tls",
+      "tlsSettings": {}
+     },
+     "tag": "tag-trojan5"
+    },
+    {
+     "protocol": "trojan",
+     "settings": {
+      "servers": [
+       {
+        "address": "h.example",
+        "port": 443,
+        "password": "pw"
+       }
+      ]
+     },
+     "streamSettings": {
+      "network": "tcp",
+      "security": "tls",
+      "tlsSettings": {}
+     },
+     "tag": "tag-trojan6"
+    },
+    {
+     "protocol": "trojan",
+     "settings": {
+      "servers": [
+       {
+        "address": "h.example",
+        "port": 443,
+        "password": "pw"
+       }
+      ]
+     },
+     "streamSettings": {
+      "network": "grpc",
+      "security": "tls",
+      "grpcSettings": {
+       "serviceName": "g"
+      },
+      "tlsSettings": {
+       "serverName": "h.example",
+       "alpn": [
+        "h2"
+       ]
+      }
+     },
+     "tag": "tag-trojan7"
+    },
+    {
+     "protocol": "shadowsocks",
+     "settings": {
+      "servers": [
+       {
+        "address": "ss.example.com",
+        "port": 8388,
+        "method": "aes-128-gcm",
+        "password": "pass"
+       }
+      ]
+     },
+     "tag": "tag-ss8"
+    },
+    {
+     "protocol": "shadowsocks",
+     "settings": {
+      "servers": [
+       {
+        "address": "example.com",
+        "port": 8388,
+        "method": "aes-256-gcm",
+        "password": "secret"
+       }
+      ]
+     },
+     "tag": "tag-ss9"
+    },
+    {
+     "protocol": "socks",
+     "settings": {
+      "servers": [
+       {
+        "address": "127.0.0.1",
+        "port": 10808
+       }
+      ]
+     },
+     "tag": "tag-socks10"
+    },
+    {
+     "protocol": "socks",
+     "settings": {
+      "servers": [
+       {
+        "address": "127.0.0.1",
+        "port": 11810,
+        "users": [
+         {
+          "user": "u",
+          "pass": "p"
+         }
+        ]
+       }
+      ]
+     },
+     "tag": "tag-socks11"
+    },
+    {
+     "protocol": "http",
+     "settings": {
+      "servers": [
+       {
+        "address": "h.example.com",
+        "port": 3128,
+        "users": [
+         {
+          "user": "u",
+          "pass": "p"
+         }
+        ]
+       }
+      ]
+     },
+     "tag": "tag-http12"
+    },
+    {
+     "protocol": "http",
+     "settings": {
+      "servers": [
+       {
+        "address": "h.example.com",
+        "port": 443
+       }
+      ]
+     },
+     "tag": "tag-http13"
+    },
+    {
+     "protocol": "vless",
+     "settings": {
+      "vnext": [
+       {
+        "address": "h",
+        "port": 443,
+        "users": [
+         {
+          "id": "u",
+          "encryption": "none"
+         }
+        ]
+       }
+      ]
+     },
+     "streamSettings": {
+      "network": "tcp",
+      "security": "none"
+     },
+     "tag": "tag-vless14"
+    },
+    {
+     "protocol": "freedom",
+     "tag": "direct"
+    },
+    {
+     "protocol": "blackhole",
+     "tag": "block"
+    },
+    {
+     "protocol": "vmess",
+     "tag": "broken",
+     "settings": {}
+    },
+    {
+     "protocol": "vless",
+     "tag": "dep",
+     "proxySettings": {
+      "tag": "other"
+     },
+     "settings": {
+      "vnext": [
+       {
+        "address": "a.example.com",
+        "port": 443,
+        "users": [
+         {
+          "id": "x"
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "protocol": "mystery",
+     "tag": "m"
+    },
+    {
+     "tag": "none"
+    },
+    {
+     "protocol": "hysteria",
+     "tag": "h2",
+     "settings": {
+      "address": "h.example.com",
+      "port": 443,
+      "version": 2
+     }
+    },
+    {
+     "protocol": "wireguard",
+     "tag": "wg",
+     "settings": {
+      "secretKey": "k",
+      "peers": [
+       {
+        "publicKey": "p",
+        "endpoint": "w.example.com:51820"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  "skipped": 6,
+  "warnings": [
+   "JSON #18: vmess не содержит адрес или порт",
+   "JSON #19: зависимые Xray outbounds с proxySettings не импортируются",
+   "JSON #20: неподдерживаемый Xray protocol: mystery",
+   "JSON #21: нет protocol/type"
+  ],
+  "nodes": [
+   {
+    "scheme": "vmess",
+    "name": "tag-vmess0",
+    "server": "vm.example.com",
+    "port": 443,
+    "outbound": {
+     "protocol": "vmess",
+     "settings": {
+      "vnext": [
+       {
+        "address": "vm.example.com",
+        "port": 443,
+        "users": [
+         {
+          "id": "2DD61D93-75D8-4DA4-AC0E-6AECE7EAC365",
+          "alterId": 0,
+          "security": "auto"
+         }
+        ]
+       }
+      ]
+     },
+     "streamSettings": {
+      "network": "tcp",
+      "security": "none"
+     },
+     "tag": "tag-vmess0"
+    }
+   },
+   {
+    "scheme": "vmess",
+    "name": "tag-vmess1",
+    "server": "vm.example.com",
+    "port": 8443,
+    "outbound": {
+     "protocol": "vmess",
+     "settings": {
+      "vnext": [
+       {
+        "address": "vm.example.com",
+        "port": 8443,
+        "users": [
+         {
+          "id": "2DD61D93-75D8-4DA4-AC0E-6AECE7EAC365",
+          "alterId": 0,
+          "security": "auto"
+         }
+        ]
+       }
+      ]
+     },
+     "streamSettings": {
+      "network": "tcp",
+      "security": "tls",
+      "tlsSettings": {
+       "serverName": "cdn.example.com",
+       "alpn": [
+        "h2",
+        "http/1.1"
+       ],
+       "fingerprint": "chrome"
+      }
+     },
+     "tag": "tag-vmess1"
+    }
+   },
+   {
+    "scheme": "vmess",
+    "name": "tag-vmess2",
+    "server": "vm.example.com",
+    "port": 443,
+    "outbound": {
+     "protocol": "vmess",
+     "settings": {
+      "vnext": [
+       {
+        "address": "vm.example.com",
+        "port": 443,
+        "users": [
+         {
+          "id": "2DD61D93-75D8-4DA4-AC0E-6AECE7EAC365",
+          "alterId": 0,
+          "security": "auto"
+         }
+        ]
+       }
+      ]
+     },
+     "streamSettings": {
+      "network": "ws",
+      "security": "tls",
+      "wsSettings": {
+       "path": "/p?ed=2048",
+       "headers": {
+        "Host": "ws.example.com"
+       }
+      },
+      "tlsSettings": {
+       "serverName": "ws.example.com"
+      }
+     },
+     "tag": "tag-vmess2"
+    }
+   },
+   {
+    "scheme": "vmess",
+    "name": "tag-vmess3",
+    "server": "vm.example.com",
+    "port": 443,
+    "outbound": {
+     "protocol": "vmess",
+     "settings": {
+      "vnext": [
+       {
+        "address": "vm.example.com",
+        "port": 443,
+        "users": [
+         {
+          "id": "2DD61D93-75D8-4DA4-AC0E-6AECE7EAC365",
+          "alterId": 0,
+          "security": "auto"
+         }
+        ]
+       }
+      ]
+     },
+     "streamSettings": {
+      "network": "ws",
+      "security": "tls",
+      "wsSettings": {},
+      "tlsSettings": {
+       "alpn": [
+        "http/1.1"
+       ]
+      }
+     },
+     "tag": "tag-vmess3"
+    }
+   },
+   {
+    "scheme": "trojan",
+    "name": "tag-trojan4",
+    "server": "a.example",
+    "port": 443,
+    "outbound": {
+     "protocol": "trojan",
+     "settings": {
+      "servers": [
+       {
+        "address": "a.example",
+        "port": 443,
+        "password": "pw"
+       }
+      ]
+     },
+     "streamSettings": {
+      "network": "tcp",
+      "security": "tls",
+      "tlsSettings": {}
+     },
+     "tag": "tag-trojan4"
+    }
+   },
+   {
+    "scheme": "trojan",
+    "name": "tag-trojan5",
+    "server": "h.example",
+    "port": 443,
+    "outbound": {
+     "protocol": "trojan",
+     "settings": {
+      "servers": [
+       {
+        "address": "h.example",
+        "port": 443,
+        "password": "pw"
+       }
+      ]
+     },
+     "streamSettings": {
+      "network": "tcp",
+      "security": "tls",
+      "tlsSettings": {}
+     },
+     "tag": "tag-trojan5"
+    }
+   },
+   {
+    "scheme": "trojan",
+    "name": "tag-trojan6",
+    "server": "h.example",
+    "port": 443,
+    "outbound": {
+     "protocol": "trojan",
+     "settings": {
+      "servers": [
+       {
+        "address": "h.example",
+        "port": 443,
+        "password": "pw"
+       }
+      ]
+     },
+     "streamSettings": {
+      "network": "tcp",
+      "security": "tls",
+      "tlsSettings": {}
+     },
+     "tag": "tag-trojan6"
+    }
+   },
+   {
+    "scheme": "trojan",
+    "name": "tag-trojan7",
+    "server": "h.example",
+    "port": 443,
+    "outbound": {
+     "protocol": "trojan",
+     "settings": {
+      "servers": [
+       {
+        "address": "h.example",
+        "port": 443,
+        "password": "pw"
+       }
+      ]
+     },
+     "streamSettings": {
+      "network": "grpc",
+      "security": "tls",
+      "grpcSettings": {
+       "serviceName": "g"
+      },
+      "tlsSettings": {
+       "serverName": "h.example",
+       "alpn": [
+        "h2"
+       ]
+      }
+     },
+     "tag": "tag-trojan7"
+    }
+   },
+   {
+    "scheme": "shadowsocks",
+    "name": "tag-ss8",
+    "server": "ss.example.com",
+    "port": 8388,
+    "outbound": {
+     "protocol": "shadowsocks",
+     "settings": {
+      "servers": [
+       {
+        "address": "ss.example.com",
+        "port": 8388,
+        "method": "aes-128-gcm",
+        "password": "pass"
+       }
+      ]
+     },
+     "tag": "tag-ss8"
+    }
+   },
+   {
+    "scheme": "shadowsocks",
+    "name": "tag-ss9",
+    "server": "example.com",
+    "port": 8388,
+    "outbound": {
+     "protocol": "shadowsocks",
+     "settings": {
+      "servers": [
+       {
+        "address": "example.com",
+        "port": 8388,
+        "method": "aes-256-gcm",
+        "password": "secret"
+       }
+      ]
+     },
+     "tag": "tag-ss9"
+    }
+   },
+   {
+    "scheme": "socks",
+    "name": "tag-socks10",
+    "server": "127.0.0.1",
+    "port": 10808,
+    "outbound": {
+     "protocol": "socks",
+     "settings": {
+      "servers": [
+       {
+        "address": "127.0.0.1",
+        "port": 10808
+       }
+      ]
+     },
+     "tag": "tag-socks10"
+    }
+   },
+   {
+    "scheme": "socks",
+    "name": "tag-socks11",
+    "server": "127.0.0.1",
+    "port": 11810,
+    "outbound": {
+     "protocol": "socks",
+     "settings": {
+      "servers": [
+       {
+        "address": "127.0.0.1",
+        "port": 11810,
+        "users": [
+         {
+          "user": "u",
+          "pass": "p"
+         }
+        ]
+       }
+      ]
+     },
+     "tag": "tag-socks11"
+    }
+   },
+   {
+    "scheme": "http",
+    "name": "tag-http12",
+    "server": "h.example.com",
+    "port": 3128,
+    "outbound": {
+     "protocol": "http",
+     "settings": {
+      "servers": [
+       {
+        "address": "h.example.com",
+        "port": 3128,
+        "users": [
+         {
+          "user": "u",
+          "pass": "p"
+         }
+        ]
+       }
+      ]
+     },
+     "tag": "tag-http12"
+    }
+   },
+   {
+    "scheme": "http",
+    "name": "tag-http13",
+    "server": "h.example.com",
+    "port": 443,
+    "outbound": {
+     "protocol": "http",
+     "settings": {
+      "servers": [
+       {
+        "address": "h.example.com",
+        "port": 443
+       }
+      ]
+     },
+     "tag": "tag-http13"
+    }
+   },
+   {
+    "scheme": "vless",
+    "name": "tag-vless14",
+    "server": "h",
+    "port": 443,
+    "outbound": {
+     "protocol": "vless",
+     "settings": {
+      "vnext": [
+       {
+        "address": "h",
+        "port": 443,
+        "users": [
+         {
+          "id": "u",
+          "encryption": "none"
+         }
+        ]
+       }
+      ]
+     },
+     "streamSettings": {
+      "network": "tcp",
+      "security": "none"
+     },
+     "tag": "tag-vless14"
+    }
+   },
+   {
+    "scheme": "hysteria",
+    "name": "h2",
+    "server": "h.example.com",
+    "port": 443,
+    "outbound": {
+     "protocol": "hysteria",
+     "tag": "h2",
+     "settings": {
+      "address": "h.example.com",
+      "port": 443,
+      "version": 2
+     }
+    }
+   },
+   {
+    "scheme": "wireguard",
+    "name": "wg",
+    "server": "w.example.com",
+    "port": 51820,
+    "outbound": {
+     "protocol": "wireguard",
+     "tag": "wg",
+     "settings": {
+      "secretKey": "k",
+      "peers": [
+       {
+        "publicKey": "p",
+        "endpoint": "w.example.com:51820"
+       }
+      ]
+     }
+    }
+   }
+  ]
+ },
+ {
+  "label": "json-list-of-docs",
+  "body": [
+   {
+    "outbounds": [
+     {
+      "type": "tuic",
+      "server": "example.com",
+      "server_port": 443,
+      "uuid": "2DD61D93-75D8-4DA4-AC0E-6AECE7EAC365",
+      "password": "hello",
+      "tls": {
+       "enabled": true,
+       "server_name": "example.com"
+      },
+      "tag": "n-tuic0"
+     },
+     {
+      "type": "tuic",
+      "server": "example.com",
+      "server_port": 443,
+      "uuid": "2DD61D93-75D8-4DA4-AC0E-6AECE7EAC365",
+      "password": "hello",
+      "tls": {
+       "enabled": true,
+       "server_name": "example.com",
+       "insecure": true
+      },
+      "tag": "n-tuic1"
+     }
+    ]
+   },
+   {
+    "outbounds": [
+     {
+      "protocol": "vmess",
+      "settings": {
+       "vnext": [
+        {
+         "address": "vm.example.com",
+         "port": 443,
+         "users": [
+          {
+           "id": "2DD61D93-75D8-4DA4-AC0E-6AECE7EAC365",
+           "alterId": 0,
+           "security": "auto"
+          }
+         ]
+        }
+       ]
+      },
+      "streamSettings": {
+       "network": "tcp",
+       "security": "none"
+      },
+      "tag": "tag-vmess0"
+     },
+     {
+      "protocol": "vmess",
+      "settings": {
+       "vnext": [
+        {
+         "address": "vm.example.com",
+         "port": 8443,
+         "users": [
+          {
+           "id": "2DD61D93-75D8-4DA4-AC0E-6AECE7EAC365",
+           "alterId": 0,
+           "security": "auto"
+          }
+         ]
+        }
+       ]
+      },
+      "streamSettings": {
+       "network": "tcp",
+       "security": "tls",
+       "tlsSettings": {
+        "serverName": "cdn.example.com",
+        "alpn": [
+         "h2",
+         "http/1.1"
+        ],
+        "fingerprint": "chrome"
+       }
+      },
+      "tag": "tag-vmess1"
+     }
+    ]
+   },
+   5,
+   "x"
+  ],
+  "skipped": 0,
+  "warnings": [],
+  "nodes": [
+   {
+    "scheme": "tuic",
+    "name": "n-tuic0",
+    "server": "example.com",
+    "port": 443,
+    "outbound": {
+     "type": "tuic",
+     "server": "example.com",
+     "server_port": 443,
+     "uuid": "2DD61D93-75D8-4DA4-AC0E-6AECE7EAC365",
+     "password": "hello",
+     "tls": {
+      "enabled": true,
+      "server_name": "example.com"
+     },
+     "tag": "n-tuic0"
+    }
+   },
+   {
+    "scheme": "tuic",
+    "name": "n-tuic1",
+    "server": "example.com",
+    "port": 443,
+    "outbound": {
+     "type": "tuic",
+     "server": "example.com",
+     "server_port": 443,
+     "uuid": "2DD61D93-75D8-4DA4-AC0E-6AECE7EAC365",
+     "password": "hello",
+     "tls": {
+      "enabled": true,
+      "server_name": "example.com",
+      "insecure": true
+     },
+     "tag": "n-tuic1"
+    }
+   },
+   {
+    "scheme": "vmess",
+    "name": "tag-vmess0",
+    "server": "vm.example.com",
+    "port": 443,
+    "outbound": {
+     "protocol": "vmess",
+     "settings": {
+      "vnext": [
+       {
+        "address": "vm.example.com",
+        "port": 443,
+        "users": [
+         {
+          "id": "2DD61D93-75D8-4DA4-AC0E-6AECE7EAC365",
+          "alterId": 0,
+          "security": "auto"
+         }
+        ]
+       }
+      ]
+     },
+     "streamSettings": {
+      "network": "tcp",
+      "security": "none"
+     },
+     "tag": "tag-vmess0"
+    }
+   },
+   {
+    "scheme": "vmess",
+    "name": "tag-vmess1",
+    "server": "vm.example.com",
+    "port": 8443,
+    "outbound": {
+     "protocol": "vmess",
+     "settings": {
+      "vnext": [
+       {
+        "address": "vm.example.com",
+        "port": 8443,
+        "users": [
+         {
+          "id": "2DD61D93-75D8-4DA4-AC0E-6AECE7EAC365",
+          "alterId": 0,
+          "security": "auto"
+         }
+        ]
+       }
+      ]
+     },
+     "streamSettings": {
+      "network": "tcp",
+      "security": "tls",
+      "tlsSettings": {
+       "serverName": "cdn.example.com",
+       "alpn": [
+        "h2",
+        "http/1.1"
+       ],
+       "fingerprint": "chrome"
+      }
+     },
+     "tag": "tag-vmess1"
+    }
+   }
+  ]
+ }
+]

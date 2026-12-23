@@ -325,3 +325,15 @@ group is affected stops with code `CFG-121`. Windows mirrors the rule in `xray_o
 - Подписка сообщает версию приложения заголовком `X-Zapret-App: android/<versionName>` (только профиль `zapret`,
   имитируемые клиенты его не шлют; `User-Agent` базового профиля остаётся без версии: панели знают его буквально).
   По нему служба ключей отличает исправленные версии и снимает предел числа строк.
+
+## Xray JSON subscriptions (2026-12-23)
+
+`XrayJsonLinks` reads a subscription written as Xray JSON: one config, a list of configs (one server in each, the name in `remarks`) or a list of outbounds. Each outbound becomes the share link of its protocol and goes through `ShareLinkParser`, so a server from JSON has the same checks, the same masking and the same way into the core as a server from a link.
+
+- Both forms of `settings` are read: nested (`vnext` / `servers`) and flat (the only one Xray 26.12.22 knows). So are both names of the renamed fields: `network` / `method`, `tcpSettings` / `rawSettings`, REALITY `publicKey` / `password`.
+- Protocols: VLESS, VMess, Trojan, Shadowsocks, SOCKS5, Hysteria2 (Xray's `hysteria`, version 2). Service outbounds (`freedom`, `blackhole`, `dns`, `loopback`) are left out silently.
+- A field a link cannot carry and that changes encryption, trust or the look of the traffic (`finalmask`, `echConfigList`, own certificates, extra WebSocket headers, a server behind `proxySettings`) refuses that server with the name of the field. `mux` and `sockopt.dialerProxy` are named in the notes.
+- One server that cannot be read is skipped and counted; the rest are imported.
+- A JSON text without a single `protocol` is a sing-box config or a list of links and is read as before.
+
+Checked on 2026-12-23 with the 470 VLESS links of the real test subscription: link -> outbound built by the embedded core -> `XrayJsonLinks` -> link -> outbound built by the core again, no difference in any field. The bodies shared with the Windows app are in `app/src/test/resources/xray_json_subscriptions.json`.

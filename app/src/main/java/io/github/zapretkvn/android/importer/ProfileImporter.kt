@@ -146,6 +146,7 @@ object ImportParser {
                     importNotes = server.importNotes,
                 )
             }
+            parseXrayJson(parsed, source, suggestedName)?.let { return it }
             parseJsonCandidates(parsed, source, suggestedName)?.let { return it }
             if (parsed !is JsonObject) {
                 throw ImportException("JSON-массив должен содержать ссылки конфигураций.")
@@ -277,6 +278,35 @@ object ImportParser {
             (json["type"] as? JsonPrimitive)?.contentOrNull == "naive" -> ShareLinkParser.naiveServer(0) { NaiveKey.fromSingBox(json) }
             else -> null
         }
+    }
+
+    /** Подписка в виде Xray JSON; сервер, который не читается, пропускается со счётом, как битая ссылка в списке. */
+    private fun parseXrayJson(root: JsonElement, source: ProfileSource, suggestedName: String): ImportCandidate.Managed? {
+        val entries = XrayJsonLinks.read(root) ?: return null
+        if (entries.isEmpty()) throw ImportException("В Xray JSON нет ни одного сервера.")
+        val refusals = mutableListOf<String>()
+        val servers = entries.mapIndexedNotNull { index, entry ->
+            try {
+                val link = entry.link ?: throw ImportException(entry.refusal ?: "Xray JSON: сервер не прочитан.")
+                val server = ShareLinkParser.parse(link, index)
+                server.copy(importNotes = (server.importNotes + entry.notes).distinct())
+            } catch (refused: ImportException) {
+                if (entries.size == 1) throw refused
+                refusals += refused.message.orEmpty()
+                null
+            }
+        }
+        if (servers.isEmpty()) throw ImportException(refusals.first())
+        rejectProviderNotice(servers)
+        return ImportCandidate.Managed(
+            servers = servers,
+            suggestedName = if (servers.size == 1) servers.single().displayName else suggestedName,
+            source = if (servers.size == 1) source else ProfileSource.Subscription,
+            importWarnings = listOfNotNull(
+                refusals.size.takeIf { it > 0 }?.let { "Пропущено серверов, которые не удалось прочитать: $it (например: ${refusals.first()})." },
+            ) + collectWarnings(servers),
+            importNotes = collectNotes(servers),
+        )
     }
 
     private fun parseJsonCandidates(
