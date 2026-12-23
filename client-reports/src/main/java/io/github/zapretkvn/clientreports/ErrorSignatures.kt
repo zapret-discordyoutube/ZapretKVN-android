@@ -73,13 +73,17 @@ object ErrorSignatures {
     /**
      * What a WARN or ERROR line of the runtime log says about the app, without the core's own prefix (colours, level, connection id): null for
      * the lines that report no problem. On the owner's phone (140 127 such lines) 96 % were Xray's reminders at every start, and the traffic
-     * layer describes what a site did, not an error.
+     * layer describes what a site did, not an error. Two more came first in the counts of 2026-12-23: the core says «missing default
+     * interface» whenever the phone itself has no network (91 installs of 0.7.1), and «read http request: EOF» when a program opens a
+     * connection to the local proxy and closes it without a request.
      */
     fun problemOf(source: String, text: String): String? {
         if (source == "traffic") return null
         val said = coreHead.replaceFirst(ansi.replace(text, ""), "")
         if ("xray: [Warning]" in said && ("deprecated" in said || said.trimEnd().endsWith("started"))) return null
-        return said.trim().ifEmpty { null }
+        val bare = said.trim()
+        if (bare == "network: missing default interface" || "process connection from " in bare && bare.endsWith(": read http request: EOF")) return null
+        return bare.ifEmpty { null }
     }
 
     /** The text with everything that changes between two occurrences of the same error replaced: what is left names the error, not the case. */

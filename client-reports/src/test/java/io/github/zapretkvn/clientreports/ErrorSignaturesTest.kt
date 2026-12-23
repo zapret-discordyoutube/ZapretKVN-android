@@ -8,6 +8,7 @@ import java.util.Locale
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -35,6 +36,15 @@ class ErrorSignaturesTest {
     fun remindersOfTheCoreAndWhatASiteDidAreNotProblems() {
         assertTrue(real.any { "Xray 26.11.9 started" in it.text } && real.any { "is deprecated" in it.text } && real.any { it.source == "traffic" })
         real.filter { "started" in it.text || "deprecated" in it.text || it.source == "traffic" }.forEach { assertNull(it.text, ErrorSignatures.problemOf(it.source, it.text)) }
+    }
+
+    /** The two most frequent false errors of the counts of 2026-12-23: a real line of the owner's phone and one of the owner's PC (address replaced). */
+    @Test
+    fun aPhoneWithoutNetworkAndAProgramThatClosesItsConnectionAreNotProblems() {
+        val esc = 27.toChar()
+        assertNull(ErrorSignatures.problemOf("network", "$esc[31mERROR$esc[0m[2974] network: missing default interface"))
+        assertNull(ErrorSignatures.problemOf("inbound", "$esc[31mERROR$esc[0m[0003] [1565614480 0ms] inbound/http[http-in]: process connection from 192.0.2.1:13857: read http request: EOF"))
+        assertNotNull(ErrorSignatures.problemOf("inbound", "$esc[31mERROR$esc[0m[0003] [1565614480 5.0s] inbound/http[http-in]: process connection from 192.0.2.1:13857: Get \"http://a.example/generate_204\": EOF"))
     }
 
     @Test
