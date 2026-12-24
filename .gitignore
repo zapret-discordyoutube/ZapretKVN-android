@@ -28,3 +28,4 @@ core-build/
 *.log
 *.prof
 *.trace
+__pycache__/
