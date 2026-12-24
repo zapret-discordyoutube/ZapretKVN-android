@@ -2,9 +2,9 @@
   "schema": 1,
   "releases": {
     "windows": "1.0.12",
-    "android": "v0.7.11"
+    "android": "v0.7.12"
   },
-  "checked_at_utc": "2026-12-24T17:52:49.812111+00:00",
+  "checked_at_utc": "2026-12-24T18:01:14.300376+00:00",
   "amnezia": {
     "id": "amnezia",
     "repository": "amnezia-vpn/amneziawg-go",
@@ -49,7 +49,7 @@
     }
   },
   "hold": {
-    "carried_from_android": "v0.7.10",
+    "carried_from_android": "v0.7.11",
     "owner_decision": "2026-12-02",
     "reason": "upstream core moved on and the patch series is not ported yet; the verified core pair is carried over"
   }
