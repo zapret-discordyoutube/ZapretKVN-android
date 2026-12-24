@@ -48,9 +48,16 @@ class TailscaleOverlayTest {
             val rules = build(node, mode).items("route", "rules")
             val own = rules.indexOfFirst { it.word("outbound") == TailscaleOverlay.TAG }
             assertEquals(TailscaleOverlay.ADDRESSES, rules[own].words("ip_cidr"))
-            assertEquals(listOf(TailscaleOverlay.TAG), rules[own + 1].words("preferred_by"))
+            // A name only finds its address: a domain of the home DNS may point into the Wi-Fi, where the node has no way.
+            assertEquals(listOf(TailscaleOverlay.TAG), rules[own - 1].words("preferred_by"))
+            assertEquals("resolve", rules[own - 1].word("action"))
+            assertEquals(TailscaleOverlay.DNS_TAG, rules[own - 1].word("server"))
+            assertEquals("$mode", 1, rules.count { it.word("outbound") == TailscaleOverlay.TAG })
             val otherOutbound = rules.indexOfFirst { it.word("action") == "route" && it.word("outbound") != TailscaleOverlay.TAG }
-            assertTrue("$mode", own < otherOutbound)
+            // The next one: a home name with an address of the Wi-Fi goes straight, whatever the routing mode says about private addresses.
+            assertEquals("$mode", own + 1, otherOutbound)
+            assertEquals(TailscaleOverlay.LAN_TAG, rules[otherOutbound].word("outbound"))
+            assertEquals("and", rules[otherOutbound].word("mode"))
             val quic = rules.indexOfFirst { it.word("action") == "reject" && "443" in (it["port"]?.toString().orEmpty()) }
             assertTrue("$mode", quic > own)
             // DNS questions still belong to the app's DNS, and an app without internet stays without it.

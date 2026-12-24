@@ -28,7 +28,10 @@ data class TailnetOptions(
  * - What comes FROM the tailnet is refused by the very first rule: the core hands an incoming connection to the router with 127.0.0.1 as the
  *   address, so without it another device of the tailnet would reach the local ports of this phone.
  * - The guests of «Раздать VPN» get the internet, not the person's own computers.
- * - Only tailnet addresses and names go to the node; everything else keeps its way, private addresses of the home Wi-Fi included.
+ * - The ADDRESS decides the way, a name only picks the name server: a domain of the person's own DNS («split DNS») may answer with an address
+ *   of the home Wi-Fi or of the internet, and the node has no way there (field report 2026-12-25). So such a name is resolved first and only
+ *   tailnet addresses go to the node. A home name with a private address is opened straight in every routing mode, a VPN server cannot reach
+ *   the home either; everything else keeps its way.
  * - The node itself talks to Tailscale through the selected server ([proxyTag]), like every request of this app. The packets between two
  *   devices go straight when they can.
  */
@@ -36,13 +39,15 @@ object TailscaleOverlay {
     const val TAG = "zapret-tailnet"
     const val DNS_TAG = "zapret-tailnet-dns"
     const val HOME_DNS_TAG = "zapret-tailnet-home-dns"
+    const val LAN_TAG = "zapret-tailnet-lan"
     val ADDRESSES = listOf("100.64.0.0/10", "fd7a:115c:a1e0::/48")
 
     fun apply(root: JsonObject, options: TailnetOptions, proxyTag: String?): JsonObject {
         val next = root.toMutableMap()
         next["endpoints"] = JsonArray(root.list("endpoints").filterNot { it.tag() == TAG } + endpoint(options, proxyTag))
+        next["outbounds"] = JsonArray(root.list("outbounds").filterNot { it.tag() == LAN_TAG } + buildJsonObject { put("type", "direct"); put("tag", LAN_TAG) })
         next["dns"] = dns(root["dns"] as? JsonObject ?: JsonObject(emptyMap()), options)
-        next["route"] = route(root["route"] as? JsonObject ?: JsonObject(emptyMap()))
+        next["route"] = route(root["route"] as? JsonObject ?: JsonObject(emptyMap()), options)
         return JsonObject(next)
     }
 
@@ -58,7 +63,7 @@ object TailscaleOverlay {
     }
 
     private fun dns(dns: JsonObject, options: TailnetOptions): JsonObject {
-        val home = options.homeDomain?.takeIf { options.homeDns != null }
+        val home = options.home()
         val servers = dns.list("servers").filterNot { it.tag() in setOf(DNS_TAG, HOME_DNS_TAG) } + listOfNotNull(
             buildJsonObject {
                 put("type", "tailscale")
@@ -78,12 +83,7 @@ object TailscaleOverlay {
         )
         val own = listOfNotNull(
             home?.let {
-                buildJsonObject {
-                    put("domain", array(it))
-                    put("domain_suffix", array(".$it"))
-                    put("action", "route")
-                    put("server", HOME_DNS_TAG)
-                }
+                JsonObject(names(it) + buildJsonObject { put("action", "route"); put("server", HOME_DNS_TAG) })
             },
             buildJsonObject {
                 put("preferred_by", array(DNS_TAG))
@@ -97,7 +97,7 @@ object TailscaleOverlay {
         return JsonObject(dns + mapOf("servers" to JsonArray(servers), "rules" to JsonArray(rules.take(at) + own + rules.drop(at))))
     }
 
-    private fun route(route: JsonObject): JsonObject {
+    private fun route(route: JsonObject, options: TailnetOptions): JsonObject {
         val rules = route.list("rules")
         val hijack = rules.indexOfFirst { it.word("action") == "hijack-dns" }
         val at = if (hijack >= 0) hijack + 1 else rules.takeWhile(::isReject).size
@@ -109,11 +109,24 @@ object TailscaleOverlay {
         val own = listOf(
             buildJsonObject { put("inbound", guests); put("ip_cidr", array(ADDRESSES)); put("action", "reject") },
             buildJsonObject { put("inbound", guests); put("preferred_by", array(TAG)); put("action", "reject") },
+            // Only a request that came with a name and no address (a local proxy) is resolved here; out of the TUN every address is known.
+            buildJsonObject { put("preferred_by", array(TAG)); put("action", "resolve"); put("server", DNS_TAG) },
             buildJsonObject { put("ip_cidr", array(ADDRESSES)); put("action", "route"); put("outbound", TAG) },
-            buildJsonObject { put("preferred_by", array(TAG)); put("action", "route"); put("outbound", TAG) },
-        )
+        ) + listOfNotNull(buildJsonObject { put("preferred_by", array(TAG)) }, options.home()?.let(::names)).map(::lan)
         return JsonObject(route + ("rules" to JsonArray(listOf(fromTailnet) + rules.take(at) + own + rules.drop(at))))
     }
+
+    /** A home name that points into the Wi-Fi. The two conditions stand in rules of their own: inside one rule a name and an address mean «or». */
+    private fun lan(name: JsonObject) = buildJsonObject {
+        put("type", "logical")
+        put("mode", "and")
+        put("rules", JsonArray(listOf(name, buildJsonObject { put("ip_is_private", true) })))
+        put("action", "route")
+        put("outbound", LAN_TAG)
+    }
+
+    private fun TailnetOptions.home() = homeDomain?.takeIf { homeDns != null }
+    private fun names(domain: String) = buildJsonObject { put("domain", array(domain)); put("domain_suffix", array(".$domain")) }
 
     private fun isReject(rule: JsonElement): Boolean = rule.word("action") == "reject"
     private fun JsonObject.list(key: String): List<JsonElement> = (this[key] as? JsonArray).orEmpty()

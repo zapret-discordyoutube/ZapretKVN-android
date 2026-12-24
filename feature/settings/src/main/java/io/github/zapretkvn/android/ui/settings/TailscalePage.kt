@@ -40,6 +40,8 @@ class TailscaleActions(
     val onLoginAgain: () -> Unit,
     /** Two empty words remove the name server. */
     val onHomeNames: (domain: String, dns: String) -> Unit,
+    /** The list of the apps that use the VPN: the home opens only in them. */
+    val onApps: () -> Unit,
 )
 
 /**
@@ -124,6 +126,14 @@ fun TailscaleScreen(contentPadding: PaddingValues, ui: TailscaleUi, actions: Tai
             item(key = "more", contentType = "rows") {
                 RowsCard {
                     SettingsRow(
+                        title = "Приложения для VPN",
+                        subtitle = "Домашние устройства открываются только в них. Проверьте, что нужное приложение включено",
+                        icon = ZapretIcons.Apps,
+                        onClick = actions.onApps,
+                        modifier = Modifier.testTag("tailscale-apps"),
+                    )
+                    RowDivider()
+                    SettingsRow(
                         title = "Домашние имена",
                         subtitle = if (ui.homeDomain.isEmpty()) "Если дома свой DNS-сервер, например AdGuard Home, и у устройств свои имена"
                         else "Имена ${ui.homeDomain} спрашиваются у ${ui.homeDns}",
@@ -147,7 +157,7 @@ fun TailscaleScreen(contentPadding: PaddingValues, ui: TailscaleUi, actions: Tai
         }
         item(key = "facts", contentType = "card") {
             ZapretCard {
-                HintText("Работает в приложениях, которым вы включили VPN. Остальной интернет идёт как раньше. Другие ваши устройства не могут зайти на этот телефон.")
+                HintText("Остальной интернет идёт как раньше. Другие ваши устройства не могут зайти на этот телефон.")
             }
         }
     }

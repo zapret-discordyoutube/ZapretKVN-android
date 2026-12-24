@@ -16,6 +16,8 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.zapretkvn.android.BuildConfig
 import io.github.zapretkvn.android.ui.AppDependencies
+import io.github.zapretkvn.android.ui.AppNavigation
+import io.github.zapretkvn.android.ui.AppPickerMode
 import io.github.zapretkvn.android.vpn.VpnConnectionState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -23,7 +25,7 @@ import kotlinx.coroutines.withContext
 
 /** The Android side of «Tailscale»: the browser for the login, the leave through the running core. */
 @Composable
-internal fun TailscaleRoute(deps: AppDependencies, padding: PaddingValues) {
+internal fun TailscaleRoute(deps: AppDependencies, nav: AppNavigation, padding: PaddingValues) {
     val settings by rememberUiSettings(deps)
     val vpnState by deps.vpn.state.collectAsStateWithLifecycle()
     val tailnet by deps.vpn.tailnet.collectAsStateWithLifecycle()
@@ -56,6 +58,7 @@ internal fun TailscaleRoute(deps: AppDependencies, padding: PaddingValues) {
             },
             onLoginAgain = { deps.profiles.settings.resetTailscale(keepOn = true) },
             onHomeNames = deps.profiles.settings::setTailscaleHomeNames,
+            onApps = { nav.openAppPicker(AppPickerMode.VpnScope) },
         ),
     )
 }

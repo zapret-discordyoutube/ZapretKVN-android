@@ -17,11 +17,16 @@ Off by default. The switch is on the page «Настройки → Tailscale», 
 
 | What | Where |
 | --- | --- |
-| `100.64.0.0/10`, `fd7a:115c:a1e0::/48` and the networks the tailnet announces (`preferred_by`) | the node |
+| `100.64.0.0/10`, `fd7a:115c:a1e0::/48` | the node |
 | names of the tailnet, short names, the domains with a name server of their own in the tailnet (`preferred_by` in DNS) | the name server of the node |
 | the domain from «Домашние имена» | the name server the person typed, through the node |
-| everything else, `192.168.0.0/16` of the Wi-Fi included | as without Tailscale |
+| a name of the home DNS that answers with a private address (`192.168.0.0/16` …) | straight into the Wi-Fi, in every routing mode |
+| everything else, other private addresses included | as without Tailscale |
 
+- The address decides the way, a name only picks the name server. A domain of the home DNS often answers with an address of the home Wi-Fi,
+  and the node has no way there: until 0.7.15 the name alone sent such a connection to the node and it ended with «address unreachable».
+  A request that comes with a name and no address (a local proxy) is resolved by the node's name server first.
+- Networks announced by other devices (subnet routes) are not taken (`accept_routes` is off): the same `192.168.1.0/24` exists in many homes.
 - The first route rule refuses what comes FROM the tailnet. The core hands such a connection to the router with `127.0.0.1` as its address,
   so without the rule another device would reach the local ports of the phone.
 - The guests of «Раздать VPN» do not get into the tailnet.

@@ -110,17 +110,22 @@ class TailscaleLiveInstrumentedTest {
         val running = phase(TailnetPhase.Running) { it.devices.any { d -> d.online } }
         shots("3-running")
         val home = running.devices.first()
-        val times = listOf("http://${home.address}:$PORT/", "http://${home.name}:$PORT/", "http://${home.name.substringBefore('.')}:$PORT/", "http://nas.home.arpa:$PORT/")
+        val times = listOf("http://${home.address}:$PORT/", "http://${home.name}:$PORT/", "http://${home.name.substringBefore('.')}:$PORT/", "http://nas.home.arpa:$PORT/", "http://$WIFI_NAME:$PORT/")
             .associateWith { opened(it) }
         Log.i(TAG, "opened: $times")
         vpn.requestPage("devices")
         shots("5-devices-page")
         vpn.requestPage("tailscale")
         delay(1_500)
-        // The row «Домашние имена» of the working page on this 1080x2400 screen.
-        shell("input tap 540 1570")
+        press("Домашние имена")
         shots("6-names")
         shell("input keyevent KEYCODE_BACK")
+        delay(1_000)
+        press("Приложения для VPN")
+        shots("9-apps")
+        shell("input keyevent KEYCODE_BACK")
+        delay(1_000)
+        shots("10-back-from-apps")
         times.forEach { (page, seconds) -> assertNotNull("not opened: $page", seconds) }
         assertTrue("an ordinary site beside the tailnet", ordinary())
 
@@ -227,6 +232,16 @@ class TailscaleLiveInstrumentedTest {
         return shell("sh /data/local/tmp/kvn-get.sh ${address.host} ${address.port.takeIf { it > 0 } ?: 80} ${address.path}")
     }
 
+    /** Presses the row with this title the way a screen reader does: no place on the screen is written down here. */
+    private fun press(title: String) {
+        fun find(at: android.view.accessibility.AccessibilityNodeInfo?): android.view.accessibility.AccessibilityNodeInfo? =
+            if (at == null || at.text?.startsWith(title) == true || at.contentDescription?.startsWith(title) == true) at
+            else (0 until at.childCount).firstNotNullOfOrNull { find(at.getChild(it)) }
+        var node = find(InstrumentationRegistry.getInstrumentation().uiAutomation.rootInActiveWindow)
+        while (node != null && !node.isClickable) node = node.parent
+        assertTrue("no row «$title»", node?.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK) == true)
+    }
+
     private fun host(word: String) = Log.i(TAG, "HOST $word").let { }
 
     private suspend fun shots(name: String) {
@@ -243,6 +258,8 @@ class TailscaleLiveInstrumentedTest {
         const val TAG = "TailscaleLive"
         const val BODY = "/data/local/tmp/kvn-test-sub-body"
         const val PORT = 18081
+        /** A name of the home DNS that points into the Wi-Fi (10.0.2.2 for the emulator), not into the tailnet. */
+        const val WIFI_NAME = "wifi.home.arpa"
         const val LOCAL_PORT = 18099
     }
 }
