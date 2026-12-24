@@ -44,6 +44,8 @@ class ErrorSignaturesTest {
         val esc = 27.toChar()
         assertNull(ErrorSignatures.problemOf("network", "$esc[31mERROR$esc[0m[2974] network: missing default interface"))
         assertNull(ErrorSignatures.problemOf("inbound", "$esc[31mERROR$esc[0m[0003] [1565614480 0ms] inbound/http[http-in]: process connection from 192.0.2.1:13857: read http request: EOF"))
+        assertNull(ErrorSignatures.problemOf("routing", "$esc[31mERROR$esc[0m[0003] [1565614480 0ms] router: UDP is not supported by outbound: zapret-proxy"))
+        assertNull(ErrorSignatures.problemOf("core", "$esc[31mERROR$esc[0m[0003] [1565614480 0ms] connection: open connection to 192.0.2.1:443 using outbound/block[block]: operation not permitted"))
         assertNotNull(ErrorSignatures.problemOf("inbound", "$esc[31mERROR$esc[0m[0003] [1565614480 5.0s] inbound/http[http-in]: process connection from 192.0.2.1:13857: Get \"http://a.example/generate_204\": EOF"))
     }
 
@@ -55,7 +57,7 @@ class ErrorSignaturesTest {
         val hysteria = one("outbound/hysteria#[…]: connect error: timeout: no recent network activity")
         assertEquals(groups.joinToString("; ") { it.text }, 1, hysteria.size)
         assertEquals(real.count { "outbound/hysteria2[" in it.text && "connect error: timeout" in it.text }, hysteria.single().count)
-        assertEquals(1, one("router: UDP is not supported by outbound: zapret-proxy").size)
+        assertEquals("our own rule is no error", 0, one("UDP is not supported by outbound").size)
         assertEquals(1, one("dns: exchange failed for <host>. IN A: EOF").size)
         assertEquals(1, one("Connection # closed: ERR_CONNECTION_RESET").size)
         assertEquals(1, one("Сервер не ответил на пустое TCP-соединение за #; подключаемся всё равно").size)

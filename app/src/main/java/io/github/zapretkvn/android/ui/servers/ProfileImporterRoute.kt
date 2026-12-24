@@ -17,7 +17,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
 import com.journeyapps.barcodescanner.ScanContract
-import io.github.zapretkvn.android.importer.qrImportScanOptions
+import io.github.zapretkvn.android.importer.QR_PROMPT_IMPORT
+import io.github.zapretkvn.android.importer.qrScanOptions
 import io.github.zapretkvn.android.profiles.ProfilesViewModel
 import io.github.zapretkvn.android.profiles.SubscriptionLinkPrompt
 
@@ -67,13 +68,13 @@ internal fun rememberProfileImporter(
     val cameraPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
     ) { granted ->
-        if (granted) qrLauncher.launch(qrImportScanOptions()) else cameraDenied = true
+        if (granted) qrLauncher.launch(qrScanOptions(QR_PROMPT_IMPORT)) else cameraDenied = true
     }
     val requestCamera = {
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
             PackageManager.PERMISSION_GRANTED
         ) {
-            qrLauncher.launch(qrImportScanOptions())
+            qrLauncher.launch(qrScanOptions(QR_PROMPT_IMPORT))
         } else {
             cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
         }

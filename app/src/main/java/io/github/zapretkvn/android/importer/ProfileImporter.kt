@@ -480,7 +480,8 @@ object ShareLinkParser {
         return ProtocolOutboundBuilders.naive(named).withWarnings(listOfNotNull(key.concurrencyWarning))
     }
 
-    private fun parseVless(link: String, index: Int): ManagedServer {
+    private fun parseVless(original: String, index: Int): ManagedServer {
+        val link = CoreLinkForms.transport(original)
         val uri = URI(link)
         val host = requireHost(uri)
         val query = query(uri)
@@ -580,7 +581,8 @@ object ShareLinkParser {
         else -> throw ImportException("VLESS flow '$normalized' пока не поддерживается.")
     }
 
-    private fun parseTrojan(link: String, index: Int): ManagedServer {
+    private fun parseTrojan(original: String, index: Int): ManagedServer {
+        val link = CoreLinkForms.transport(original)
         val uri = URI(link)
         val host = requireHost(uri)
         val query = query(uri)
@@ -686,7 +688,7 @@ object ShareLinkParser {
         val serverPart = expanded.substringAfterLast('@', "")
         if (serverPart.isBlank()) throw ImportException("В Shadowsocks отсутствует сервер.")
         val credentials = decodeCredentials(credentialPart)
-        val method = credentials.substringBefore(':')
+        val method = CoreLinkForms.shadowsocksMethod(credentials.substringBefore(':'))
         val password = credentials.substringAfter(':', "")
         if (method.isBlank() || password.isBlank()) {
             throw ImportException("В Shadowsocks отсутствуют method или password.")
@@ -1055,7 +1057,7 @@ object ShareLinkParser {
     ): TransportSettings? = when (
         val type = query["type"]?.lowercase().orEmpty()
     ) {
-        "", "tcp", "none" -> null
+        "", "tcp", "raw" -> null
         "ws", "http", "httpupgrade" -> TransportSettings(
             type = type,
             path = query["path"],
@@ -1065,8 +1067,8 @@ object ShareLinkParser {
             type = type,
             serviceName = query["servicename"],
         )
-        "xhttp" -> TransportSettings(
-            type = type,
+        "xhttp", "splithttp" -> TransportSettings(
+            type = "xhttp",
             path = query["path"],
             host = query["host"],
             mode = query["mode"],

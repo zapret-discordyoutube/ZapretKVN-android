@@ -656,18 +656,21 @@ class DiagnosticExporter(
             put("exception", record.exceptionType)
             record.message?.let { put("message", it) }
             put("causes", buildJsonArray { record.causes.forEach { add(kotlinx.serialization.json.JsonPrimitive(it)) } })
-            put(
-                "stack",
-                buildJsonArray {
-                    record.stack.forEach { frame ->
-                        add(
-                            buildJsonObject {
-                                put("class", frame.className)
-                                put("method", frame.methodName)
-                                put("line", frame.lineNumber)
-                            },
-                        )
-                    }
+            put("stack", framesJson(record.stack))
+            record.rootType?.let {
+                put("root", it)
+                put("root_stack", framesJson(record.rootStack))
+            }
+        }
+    }
+
+    private fun framesJson(frames: List<AppCrashFrame>) = buildJsonArray {
+        frames.forEach { frame ->
+            add(
+                buildJsonObject {
+                    put("class", frame.className)
+                    put("method", frame.methodName)
+                    put("line", frame.lineNumber)
                 },
             )
         }

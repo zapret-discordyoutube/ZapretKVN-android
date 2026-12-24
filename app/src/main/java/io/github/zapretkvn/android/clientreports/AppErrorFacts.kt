@@ -18,11 +18,16 @@ import javax.net.ssl.SSLException
  * a message, a URL or an address; a subscription failure is named by its HTTP class or its transport error.
  */
 internal object AppErrorFacts {
-    /** The newest uncaught crash of an earlier run: `crash:<Exception>`, its frames innermost first. */
+    /**
+     * The newest uncaught crash of an earlier run: `crash:<Exception>` of the innermost cause, its frames innermost first.
+     * After the first one the platform's frames are left out: a signature keeps three, and three of Android's own named no place.
+     */
     fun crash(record: AppCrashRecord?): Pair<Long, AppError>? {
         record ?: return null
-        val code = AppErrors.code("crash", record.exceptionType) ?: return null
-        val frames = record.stack.mapNotNull { AppErrors.frame(it.className + "." + it.methodName, it.lineNumber) }
+        val code = AppErrors.code("crash", record.rootType ?: record.exceptionType) ?: return null
+        val stack = record.rootStack.ifEmpty { record.stack }
+        val telling = stack.filterIndexed { index, frame -> index == 0 || !frame.platform }.takeIf { it.size > 1 } ?: stack
+        val frames = telling.mapNotNull { AppErrors.frame(it.className + "." + it.methodName, it.lineNumber) }
             .take(AppErrors.MAX_FRAMES)
         return record.occurredAtEpochMillis to AppError(AppErrors.STEP_CRASH, code, frames)
     }

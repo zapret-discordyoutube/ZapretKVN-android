@@ -46,6 +46,7 @@ import java.util.UUID
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -498,16 +499,17 @@ class ImportInstrumentedTest {
 
     @Test
     fun qrContractIsExplicitAndCameraPermissionIsDeclared() {
-        val intent = ScanContract().createIntent(
-            context,
-            qrImportScanOptions(),
-        )
+        // Every scan of the app: the library's own host is not in the manifest, so an intent that names it cannot be opened.
+        val intents = listOf(QR_PROMPT_IMPORT, QR_PROMPT_COMPUTER).map { ScanContract().createIntent(context, qrScanOptions(it)) }
         val permissions = context.packageManager.getPackageInfo(
             context.packageName,
             PackageManager.GET_PERMISSIONS,
         ).requestedPermissions.orEmpty()
 
-        assertEquals(QrCaptureActivity::class.java.name, intent.component?.className)
+        intents.forEach { intent ->
+            assertEquals(QrCaptureActivity::class.java.name, intent.component?.className)
+            assertNotNull(context.packageManager.resolveActivity(intent, 0))
+        }
         assertTrue(Manifest.permission.CAMERA in permissions)
     }
 

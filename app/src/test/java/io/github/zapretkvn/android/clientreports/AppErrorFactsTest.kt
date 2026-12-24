@@ -11,6 +11,8 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class AppErrorFactsTest {
+    private class ActivityNotFoundException : RuntimeException("no activity")
+
     @Test
     fun aCrashGoesAsItsTypeAndFramesWithoutTheMessage() {
         val record = AppCrashRecord(
@@ -23,6 +25,31 @@ class AppErrorFactsTest {
         assertEquals("crash:IllegalStateException", error.code)
         assertEquals(listOf("VpnRuntime.start:680", "Handler.dispatch:0"), error.frames)
         assertNull(AppErrorFacts.crash(null))
+    }
+
+    /** The real crash of 0.7.8 (intake 2026-12-24): the permission answer opened a scanner that is not in the manifest; the report said RuntimeException and three frames of Android. */
+    @Test
+    fun aWrappedCrashIsNamedByItsCauseAndTheAppsOwnFrames() {
+        val cause = ActivityNotFoundException().apply {
+            stackTrace = arrayOf(
+                StackTraceElement("android.app.Instrumentation", "checkStartActivityResult", "Instrumentation.java", 2563),
+                StackTraceElement("android.app.Instrumentation", "execStartActivity", "Instrumentation.java", 2135),
+                StackTraceElement("android.app.Activity", "startActivityForResult", "Activity.java", 6049),
+                StackTraceElement("h30", "startActivityForResult", null, 8),
+                StackTraceElement("ah0", "invoke", null, 62),
+            )
+        }
+        val thrown = RuntimeException("Failure delivering result", cause).apply {
+            stackTrace = arrayOf(StackTraceElement("android.app.ActivityThread", "deliverResults", "ActivityThread.java", 6312))
+        }
+        val store = io.github.zapretkvn.android.diagnostics.AppCrashStore(java.io.File("unused"))
+        // as it comes back from the disk at the next start
+        val written = io.github.zapretkvn.android.config.JsonConfig.format(store.encode(store.describe("main", thrown)))
+        val record = store.decode(io.github.zapretkvn.android.config.JsonConfig.parse(written) as kotlinx.serialization.json.JsonObject)
+        assertEquals("RuntimeException", record.exceptionType)
+        val error = AppErrorFacts.crash(record)!!.second
+        assertEquals("crash:ActivityNotFoundException", error.code)
+        assertEquals(listOf("Instrumentation.checkStartActivityResult:2563", "h30.startActivityForResult:8", "ah0.invoke:62"), error.frames)
     }
 
     @Test

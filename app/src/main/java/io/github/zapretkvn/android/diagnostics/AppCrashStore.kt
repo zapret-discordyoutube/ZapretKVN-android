@@ -7,8 +7,10 @@ import java.io.File
 import java.io.OutputStreamWriter
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
@@ -49,7 +51,23 @@ class AppCrashStore(root: File) {
 
     internal fun record(threadName: String, throwable: Throwable) {
         if (!directory.exists() && !directory.mkdirs()) return
-        val record = AppCrashRecord(
+        val text = JsonConfig.format(encode(describe(threadName, throwable)))
+        val output = file.startWrite()
+        try {
+            OutputStreamWriter(output, Charsets.UTF_8).apply {
+                write(text)
+                flush()
+            }
+            file.finishWrite(output)
+        } catch (error: Throwable) {
+            file.failWrite(output)
+            throw error
+        }
+    }
+
+    internal fun describe(threadName: String, throwable: Throwable): AppCrashRecord {
+        val root = generateSequence(throwable.cause) { it.cause }.take(MAX_CAUSE_DEPTH).lastOrNull()
+        return AppCrashRecord(
             occurredAtEpochMillis = System.currentTimeMillis(),
             threadName = sanitizeText(threadName, 80),
             exceptionType = safeToken(throwable.javaClass.simpleName, "Throwable"),
@@ -60,35 +78,26 @@ class AppCrashStore(root: File) {
                 .take(MAX_CAUSES)
                 .map { safeToken(it.javaClass.simpleName, "Throwable") }
                 .toList(),
-            stack = throwable.stackTrace
-                .asSequence()
-                .take(MAX_STACK_FRAMES)
-                .map { frame ->
-                    AppCrashFrame(
-                        className = safeToken(
-                            frame.className.substringAfterLast('.'),
-                            "UnknownClass",
-                        ),
-                        methodName = safeToken(frame.methodName, "unknownMethod"),
-                        lineNumber = frame.lineNumber.coerceAtLeast(-1),
-                    )
-                }
-                .toList(),
+            stack = frames(throwable),
+            rootType = root?.let { safeToken(it.javaClass.simpleName, "Throwable") },
+            rootStack = root?.let(::frames).orEmpty(),
         )
-        val output = file.startWrite()
-        try {
-            OutputStreamWriter(output, Charsets.UTF_8).apply {
-                write(JsonConfig.format(encode(record)))
-                flush()
-            }
-            file.finishWrite(output)
-        } catch (error: Throwable) {
-            file.failWrite(output)
-            throw error
-        }
     }
 
-    private fun encode(record: AppCrashRecord): JsonObject = buildJsonObject {
+    private fun frames(throwable: Throwable): List<AppCrashFrame> = throwable.stackTrace
+        .asSequence()
+        .take(MAX_STACK_FRAMES)
+        .map { frame ->
+            AppCrashFrame(
+                className = safeToken(frame.className.substringAfterLast('.'), "UnknownClass"),
+                methodName = safeToken(frame.methodName, "unknownMethod"),
+                lineNumber = frame.lineNumber.coerceAtLeast(-1),
+                platform = PLATFORM_PACKAGES.any(frame.className::startsWith),
+            )
+        }
+        .toList()
+
+    internal fun encode(record: AppCrashRecord): JsonObject = buildJsonObject {
         put("occurred_at_epoch_ms", record.occurredAtEpochMillis)
         put("thread", record.threadName)
         put("exception", record.exceptionType)
@@ -97,31 +106,37 @@ class AppCrashStore(root: File) {
             "causes",
             buildJsonArray { record.causes.forEach { add(JsonPrimitive(it)) } },
         )
-        put(
-            "stack",
-            buildJsonArray {
-                record.stack.forEach { frame ->
-                    add(
-                        buildJsonObject {
-                            put("class", frame.className)
-                            put("method", frame.methodName)
-                            put("line", frame.lineNumber)
-                        },
-                    )
-                }
-            },
-        )
+        put("stack", encode(record.stack))
+        record.rootType?.let {
+            put("root", it)
+            put("root_stack", encode(record.rootStack))
+        }
     }
 
-    private fun decode(root: JsonObject): AppCrashRecord {
-        val stack = (root["stack"] as? JsonArray).orEmpty().mapNotNull { element ->
-            val frame = element as? JsonObject ?: return@mapNotNull null
-            AppCrashFrame(
-                className = frame.text("class") ?: return@mapNotNull null,
-                methodName = frame.text("method") ?: return@mapNotNull null,
-                lineNumber = frame["line"]?.jsonPrimitive?.intOrNull ?: -1,
+    private fun encode(frames: List<AppCrashFrame>): JsonArray = buildJsonArray {
+        frames.forEach { frame ->
+            add(
+                buildJsonObject {
+                    put("class", frame.className)
+                    put("method", frame.methodName)
+                    put("line", frame.lineNumber)
+                    if (frame.platform) put("platform", true)
+                },
             )
-        }.take(MAX_STACK_FRAMES)
+        }
+    }
+
+    private fun decodeFrames(value: JsonElement?): List<AppCrashFrame> = (value as? JsonArray).orEmpty().mapNotNull { element ->
+        val frame = element as? JsonObject ?: return@mapNotNull null
+        AppCrashFrame(
+            className = frame.text("class") ?: return@mapNotNull null,
+            methodName = frame.text("method") ?: return@mapNotNull null,
+            lineNumber = frame["line"]?.jsonPrimitive?.intOrNull ?: -1,
+            platform = frame["platform"]?.jsonPrimitive?.booleanOrNull == true,
+        )
+    }.take(MAX_STACK_FRAMES)
+
+    internal fun decode(root: JsonObject): AppCrashRecord {
         return AppCrashRecord(
             occurredAtEpochMillis = root["occurred_at_epoch_ms"]
                 ?.jsonPrimitive
@@ -134,7 +149,9 @@ class AppCrashStore(root: File) {
                 .orEmpty()
                 .mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
                 .take(MAX_CAUSES),
-            stack = stack,
+            stack = decodeFrames(root["stack"]),
+            rootType = root.text("root"),
+            rootStack = decodeFrames(root["root_stack"]),
         )
     }
 
@@ -157,7 +174,10 @@ class AppCrashStore(root: File) {
         private const val MAX_MESSAGE_CHARS = 360
         private const val MAX_TOKEN_CHARS = 120
         private const val MAX_CAUSES = 4
-        private const val MAX_STACK_FRAMES = 16
+        private const val MAX_CAUSE_DEPTH = 8
+        private const val MAX_STACK_FRAMES = 48
+        private val PLATFORM_PACKAGES =
+            listOf("android.", "com.android.", "java.", "javax.", "jdk.", "sun.", "libcore.", "dalvik.", "kotlin.", "kotlinx.")
         private val SAFE_TOKEN = Regex("[A-Za-z0-9_$<>-]+")
         private val ANSI_ESCAPE = Regex("\u001B(?:\\[[0-?]*[ -/]*[@-~]|[@-_])")
         private val NEW_LINES = Regex("[\\r\\n]+")

@@ -29,6 +29,20 @@ class RuntimeErrorsTest {
         assertEquals("TARGET_AUTH_REJECTED", RuntimeErrors.capture("hysteria", "runtime", "[hysteria][attempt=1 stage=remote_handshake] ERROR authentication failed").code)
     }
 
+    /** What our own rules refuse is not a failure of the server (1554 and 1807 repeats a day in the reports of 2026-12-24). */
+    @Test
+    fun aRefusalOfOurOwnRulesIsEvidenceOnly() {
+        listOf(
+            "connection: open connection to 198.51.100.7:443 using outbound/block[block]: operation not permitted",
+            "connection: listen packet connection using outbound/socks[proxy]: socks5: request rejected, code=7",
+            "router: UDP is not supported by outbound: zapret-proxy",
+        ).forEach {
+            assertEquals("LOCAL_RULE_REFUSED", RuntimeErrors.capture("sing-box", "runtime", it).code)
+            assertNull(RuntimeErrors.classifyForRecovery(it))
+        }
+        assertNotEquals("LOCAL_RULE_REFUSED", RuntimeErrors.capture("sing-box", "runtime", "open connection to 198.51.100.7:443 using outbound/socks[proxy]: socks5: request rejected, code=1").code)
+    }
+
     @Test
     fun localSocketResetIsEvidenceButCannotStopHysteria() {
         val message = "WARN SOCKS5 TCP error: read tcp4 127.0.0.1:11809->127.0.0.1:28327: wsarecv: An existing connection was forcibly closed by the remote host."

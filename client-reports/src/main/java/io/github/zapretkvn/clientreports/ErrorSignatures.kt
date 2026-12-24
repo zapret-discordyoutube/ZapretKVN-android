@@ -68,6 +68,7 @@ object ErrorSignatures {
     private val ansi = Regex("""\x1B\[[0-9;]*m""")
     private val coreHead = Regex("""^(?:[A-Z]{4,5}\[\d+]\s*)?(?:\[\d+ [^\]]{1,12}]\s*)?""")
     private val outboundTag = Regex("""(outbound|endpoint)/([a-z0-9-]+)\[[^\]]{0,120}]""")
+    private val refusedByRule = Regex("""using outbound/block\[[^\]]*]: operation not permitted|(?:TCP|UDP|ICMP) is not supported by outbound: """)
     private val ownNames = listOf("io.github.", "java.", "javax.", "kotlin.", "kotlinx.", "android.", "androidx.")
 
     /**
@@ -75,7 +76,8 @@ object ErrorSignatures {
      * the lines that report no problem. On the owner's phone (140 127 such lines) 96 % were Xray's reminders at every start, and the traffic
      * layer describes what a site did, not an error. Two more came first in the counts of 2026-12-23: the core says «missing default
      * interface» whenever the phone itself has no network (91 installs of 0.7.1), and «read http request: EOF» when a program opens a
-     * connection to the local proxy and closes it without a request.
+     * connection to the local proxy and closes it without a request. Nor is it an error when our own rules refuse a connection (the «block»
+     * outbound, UDP for a server that carries TCP only): the counts of 2026-12-24.
      */
     fun problemOf(source: String, text: String): String? {
         if (source == "traffic") return null
@@ -83,6 +85,7 @@ object ErrorSignatures {
         if ("xray: [Warning]" in said && ("deprecated" in said || said.trimEnd().endsWith("started"))) return null
         val bare = said.trim()
         if (bare == "network: missing default interface" || "process connection from " in bare && bare.endsWith(": read http request: EOF")) return null
+        if (refusedByRule.containsMatchIn(bare)) return null
         return bare.ifEmpty { null }
     }
 

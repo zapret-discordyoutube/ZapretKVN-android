@@ -20,7 +20,8 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.journeyapps.barcodescanner.ScanContract
-import com.journeyapps.barcodescanner.ScanOptions
+import io.github.zapretkvn.android.importer.QR_PROMPT_COMPUTER
+import io.github.zapretkvn.android.importer.qrScanOptions
 import io.github.zapretkvn.android.link.DeviceLinkState
 import io.github.zapretkvn.android.ui.AppDependencies
 import io.github.zapretkvn.android.ui.UiSettings
@@ -47,7 +48,7 @@ internal fun DevicesRoute(deps: AppDependencies, padding: PaddingValues) {
     val scanner = rememberLauncherForActivityResult(ScanContract()) { result ->
         result.contents?.let { if (!link.pairByCode(it)) notice = "Это не код страницы «Устройства» на компьютере" }
     }
-    val scan = { scanner.launch(ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE).setPrompt("Наведите на QR-код на компьютере").setBeepEnabled(false).setOrientationLocked(false)) }
+    val scan = { scanner.launch(qrScanOptions(QR_PROMPT_COMPUTER)) }
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) scan() else notice = "Без камеры код не прочитать. Найдите компьютер в сети: кнопка «Найти в сети»"
     }
