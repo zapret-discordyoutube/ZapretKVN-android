@@ -82,6 +82,9 @@ object CountryGuess {
 
     private val TOKEN = Regex("[\\p{L}]+")
 
+    /** Цифры и снова буквы сразу после двух букв: это номер («DESKTOP-KE12ABC»), а не страна с номером узла («KE12»). */
+    private val SERIAL = Regex("\\d+\\p{L}")
+
     /** Код страны из имени сервера или null. */
     fun fromName(name: String): String? = guess(name)
 
@@ -110,10 +113,11 @@ object CountryGuess {
             .filter { (name, _) -> name.contains(' ') && lower.contains(name) }
             .maxByOrNull { it.key.length }
             ?.let { return it.value }
-        val tokens = TOKEN.findAll(text).map { it.value }.toList()
+        val found = TOKEN.findAll(text).toList()
+        val tokens = found.map { it.value }
         tokens.firstNotNullOfOrNull { NAMES[it.lowercase(Locale.ROOT)] }?.let { return it }
         tokens.forEachIndexed { index, token ->
-            if (token.length != 2) return@forEachIndexed
+            if (token.length != 2 || SERIAL.matchesAt(text, found[index].range.last + 1)) return@forEachIndexed
             val code = token.uppercase(Locale.ROOT)
             if (code !in ISO) return@forEachIndexed
             val explicit = token == code || index == 0

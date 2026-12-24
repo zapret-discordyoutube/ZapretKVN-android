@@ -12,6 +12,9 @@ class CountryGuessTest {
         assertEquals("US", CountryGuess.fromName("us-vdsryzen-8"))
         assertNull(CountryGuess.fromName("hysteria no-tls"))
         assertNull(CountryGuess.fromName("Hysteria 2"))
+        // the name Windows gives a PC, seen on a phone that goes through one: it stood under the flag of Kenya
+        assertNull(CountryGuess.fromName("Компьютер DESKTOP-KE12ABC"))
+        assertEquals("KE", CountryGuess.fromName("Hysteria KE12"))
         assertEquals("FI", CountryGuess.fromName("Hysteria FI"))
     }
 

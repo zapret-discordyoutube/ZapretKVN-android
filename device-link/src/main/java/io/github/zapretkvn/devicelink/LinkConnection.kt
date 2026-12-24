@@ -113,16 +113,31 @@ class LinkConnection private constructor(private val socket: SSLSocket, private 
         }
     }
 
+    /**
+     * The other side has said «I am here», which it does after its network was rebuilt: does this connection still lead there? A dead one gives a
+     * reset at best and silence at worst, so an answer is waited for; without one the connection is closed.
+     */
+    fun alive(): Boolean = try {
+        ask("state.get", seconds = ALIVE_SECONDS)
+        true
+    } catch (_: LinkRefusedException) {
+        true
+    } catch (error: IOException) {
+        if (ended == null) ended = "не отвечает"
+        close()
+        false
+    }
+
     fun tell(what: String, news: JsonObject): Boolean = send(message("ev", "m" to JsonPrimitive(what), "p" to news))
 
     /** Asks the other side: [LinkRefusedException] when it says no, IOException without an answer. */
-    fun ask(method: String, args: JsonObject = EMPTY): JsonElement {
+    fun ask(method: String, args: JsonObject = EMPTY, seconds: Long = if (method == "hotspot.set") HOTSPOT_SECONDS else ANSWER_SECONDS): JsonElement {
         val id = next.incrementAndGet()
         val wait = CompletableFuture<JsonObject>()
         waiting[id] = wait
         try {
             if (!send(message("req", "id" to JsonPrimitive(id), "m" to JsonPrimitive(method), "p" to args))) throw IOException("нет связи с устройством")
-            val m = wait.get(if (method == "hotspot.set") HOTSPOT_SECONDS else ANSWER_SECONDS, TimeUnit.SECONDS)
+            val m = wait.get(seconds, TimeUnit.SECONDS)
             if (!m.flag("ok")) throw LinkRefusedException(m.text("err") ?: "failed")
             return m["r"] ?: JsonNull
         } catch (error: TimeoutException) {
@@ -147,6 +162,7 @@ class LinkConnection private constructor(private val socket: SSLSocket, private 
     companion object {
         const val HANDSHAKE_MILLIS = 8_000
         const val ANSWER_SECONDS = 20L
+        private const val ALIVE_SECONDS = 5L
 
         /** Windows needs 15-20 s for its hotspot (measured on a real PC on 2026-12-22). */
         private const val HOTSPOT_SECONDS = 60L

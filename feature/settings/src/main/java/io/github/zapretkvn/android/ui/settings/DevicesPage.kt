@@ -56,6 +56,10 @@ data class RemoteUi(
     val allowed: Boolean,
     /** Its VPN is on: this phone can go to the internet through it. */
     val usable: Boolean,
+    /** The PC prepares the login for this phone. */
+    val joining: Boolean,
+    /** This phone goes to the internet through this PC now. */
+    val through: Boolean,
     val share: Boolean,
     val hotspot: HotspotUi,
     /** Null: the list is on its way. */
@@ -100,7 +104,7 @@ class DevicesActions(
     val onShare: (Boolean) -> Unit,
     val onHotspot: (Boolean) -> Unit,
     val onJoinHotspot: () -> Unit,
-    val onUsePc: () -> Unit,
+    val onUsePc: (Boolean) -> Unit,
     val onOffer: (accepted: Boolean) -> Unit,
     val onWifi: (join: Boolean) -> Unit,
     val onOpenShare: () -> Unit,
@@ -297,11 +301,12 @@ private fun ServerSheet(remote: RemoteUi, busy: Boolean, actions: DevicesActions
 private fun HomeSharing(remote: RemoteUi, busy: Boolean, actions: DevicesActions) {
     val hotspot = remote.hotspot
     RowsCard {
-        if (remote.usable) {
-            SettingsRow(
+        // a switch, not a button: the person must see that the phone already goes through the PC (owner 2026-12-24: «ничего не делает»)
+        if (remote.usable || remote.through) {
+            SwitchRow(
                 title = "Выходить в интернет через этот компьютер",
-                subtitle = if (busy) "Компьютер готовит вход…" else "Телефон возьмёт VPN компьютера, свой ключ не нужен. Работает в одной сети и через его точку доступа",
-                icon = ZapretIcons.Globe, onClick = { if (!busy) actions.onUsePc() }, showChevron = false, modifier = Modifier.testTag("device-use"),
+                subtitle = if (remote.joining) "Компьютер готовит вход…" else if (remote.through) "Включено: интернет телефона идёт через VPN этого компьютера" else "Телефон возьмёт VPN компьютера, свой ключ не нужен. Работает в одной сети и через его точку доступа",
+                icon = ZapretIcons.Globe, checked = remote.through || remote.joining, enabled = !busy, onCheckedChange = actions.onUsePc, modifier = Modifier.testTag("device-use"),
             )
             RowDivider()
         }
@@ -313,7 +318,7 @@ private fun HomeSharing(remote: RemoteUi, busy: Boolean, actions: DevicesActions
             RowDivider()
             SwitchRow(
                 title = "Точка доступа Wi‑Fi на компьютере",
-                subtitle = if (hotspot.busy) "Компьютер переключает сеть, это до 20 секунд…" else if (hotspot.on && hotspot.vpn) "Сеть включена, и VPN в ней есть сразу: просто подключитесь к ней" else if (hotspot.on) "Сеть включена. Для VPN подключитесь к ней и нажмите «Выходить в интернет через этот компьютер»" else "Телефон подключается к Wi‑Fi компьютера, даже если вы в разных домашних сетях",
+                subtitle = if (hotspot.busy) "Компьютер переключает сеть, это до 20 секунд…" else if (hotspot.on && hotspot.vpn) "Сеть включена, и VPN в ней есть сразу: просто подключитесь к ней" else if (hotspot.on) "Сеть включена. Для VPN подключитесь к ней и включите «Выходить в интернет через этот компьютер»" else "Телефон подключается к Wi‑Fi компьютера, даже если вы в разных домашних сетях",
                 icon = ZapretIcons.Wifi, checked = hotspot.on, enabled = !busy, onCheckedChange = actions.onHotspot, modifier = Modifier.testTag("device-hotspot"),
             )
             if (hotspot.name != null) {

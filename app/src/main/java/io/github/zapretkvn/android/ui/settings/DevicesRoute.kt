@@ -82,7 +82,7 @@ internal fun DevicesRoute(deps: AppDependencies, nav: AppNavigation, padding: Pa
             onShare = { on -> link.command("share.set", JsonObject(mapOf("on" to JsonPrimitive(on)))) },
             onHotspot = { on -> link.command("hotspot.set", JsonObject(mapOf("on" to JsonPrimitive(on)))) },
             onJoinHotspot = { ui.remote?.hotspot?.let { spot -> spot.name?.let { joinNetwork(context, it, spot.password.orEmpty()) } } },
-            onUsePc = { link.usePc(deps.startVpn) },
+            onUsePc = { on -> if (on) link.usePc(deps.startVpn) else link.leavePc(deps.startVpn) },
             onOffer = { accepted -> link.answerOffer(deps.startVpn.takeIf { accepted }) },
             onWifi = { join -> if (join) state.wifi?.let { joinNetwork(context, it.name, it.password) }; link.consumeWifi() },
             onOpenShare = { nav.openSettingsPage(SettingsPage.Share.id) },
@@ -126,6 +126,8 @@ private fun remoteUi(name: String, said: JsonObject, state: DeviceLinkState): Re
         turnsOff = vpn == "on" || vpn == "connecting",
         allowed = said.yes("control"),
         usable = vpn == "on",
+        joining = state.joining,
+        through = state.through != null && state.through == state.picked,
         share = said.yes("share"),
         hotspot = HotspotUi(hotspot.yes("possible"), hotspot.yes("on"), hotspot?.word("name")?.ifEmpty { null }, hotspot?.word("password")?.ifEmpty { null }, state.hotspotBusy, hotspot.yes("vpn")),
         servers = state.servers?.get("servers")?.jsonArray?.mapNotNull { it as? JsonObject }?.map { s ->

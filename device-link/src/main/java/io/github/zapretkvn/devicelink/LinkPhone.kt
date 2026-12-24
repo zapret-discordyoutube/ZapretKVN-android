@@ -141,7 +141,9 @@ class LinkPhone(private val host: LinkPhoneHost, private val executor: Executor,
                 val from = packet.address.hostAddress ?: continue
                 LinkDiscovery.readUp(packet.data, packet.length, from)?.let { (peerId, port) ->
                     val peer = peerOf(peerId)
-                    if (peer != null && !isOnline(peerId)) executor.execute { callPeer(peer.copy(address = from, port = port), search = false) }
+                    // A PC that says «I am here» may have lost the old connection with its network (its access point rebuilds it), while this side would
+                    // notice only after minutes of silence: the old one is asked, and without an answer the PC is called again.
+                    if (peer != null) executor.execute { if (online[peerId]?.alive() != true) callPeer(peer.copy(address = from, port = port), search = false) }
                 }
                 if (visible) LinkDiscovery.readPair(packet.data, packet.length, from)?.let { found -> executor.execute { runCatching { pair(found) } } }
                 // a phone answers with the port of its ears: that is where a PC asks it to call

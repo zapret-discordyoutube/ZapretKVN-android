@@ -94,6 +94,10 @@ data class DeviceLinkState(
     /** A code of this page was read somewhere else in the app: open the page. */
     val openPage: Boolean = false,
     val busy: Boolean = false,
+    /** The PC gives this phone a login of its VPN share: the switch waits for it. */
+    val joining: Boolean = false,
+    /** The id of the PC the running VPN of this phone goes through; null: through none. */
+    val through: String? = null,
     /** The PC is turning its hotspot on or off: Windows needs up to 20 s for it. */
     val hotspotBusy: Boolean = false,
     val message: String? = null,
@@ -119,6 +123,9 @@ class DeviceLinkController(
     val state: StateFlow<DeviceLinkState> = mutableState
     private val pageOpen = MutableStateFlow(false)
     @Volatile private var allowControl = true
+
+    /** The profile that was chosen before this phone went to a PC; lives as long as the process. */
+    @Volatile private var beforePc: BeforePc? = null
     @Volatile private var told: JsonObject? = null
     private val summaries = HashMap<String, Pair<Long, ProfileServerSummary>>()
 
@@ -166,6 +173,18 @@ class DeviceLinkController(
         scope.launch { vpn.state.map { it is VpnConnectionState.Connected }.distinctUntilChanged().collect { background { if (paired()) phone.callAll() } } }
         scope.launch {
             combine(vpn.state, vpn.selectorGroups, settings.settings, profiles.profiles) { _, _, _, _ -> }.collect { if (paired()) tellState() }
+        }
+        scope.launch {
+            combine(vpn.state, profiles.profiles, mutableState.map { it.peers }.distinctUntilChanged()) { now, known, peers ->
+                val running = when (now) {
+                    is VpnConnectionState.Starting -> now.profileId
+                    is VpnConnectionState.Connected -> now.profileId
+                    is VpnConnectionState.Reconnecting -> now.profileId
+                    else -> null
+                }
+                val name = known.firstOrNull { it.id == running && it.source == ProfileSource.Link }?.name
+                peers.firstOrNull { name == pcProfileName(it.name) }?.id
+            }.distinctUntilChanged().collect { id -> mutableState.update { it.copy(through = id) } }
         }
         scope.launch {
             vpn.sessionStats.collect { stats ->
@@ -453,7 +472,7 @@ class DeviceLinkController(
     fun usePc(start: (profileId: String) -> Unit) {
         val id = mutableState.value.picked ?: return
         if (mutableState.value.busy) return
-        mutableState.update { it.copy(busy = true) }
+        mutableState.update { it.copy(busy = true, joining = true) }
         background {
             try {
                 if ((phone.ask(id, "state.get") as? JsonObject)?.get("vpn") == JsonPrimitive("off")) {
@@ -473,7 +492,23 @@ class DeviceLinkController(
             } catch (error: IOException) {
                 mutableState.update { it.copy(message = words(error)) }
             } finally {
-                mutableState.update { it.copy(busy = false) }
+                mutableState.update { it.copy(busy = false, joining = false) }
+            }
+        }
+    }
+
+    /** The switch goes back, and everything is as it was: the profile chosen before the PC is chosen again, and its VPN runs if it ran then. */
+    fun leavePc(start: (profileId: String) -> Unit) {
+        val before = beforePc
+        beforePc = null
+        if (before?.ran != true && vpn.state.value.running) vpn.stop()
+        if (before == null) return
+        scope.launch {
+            if (profiles.initialize().any { it.id == before.profile }) {
+                settings.setActiveProfile(before.profile)
+                if (before.ran) launch(Dispatchers.Main) { start(before.profile) }
+            } else if (before.ran) {
+                vpn.stop()
             }
         }
     }
@@ -488,13 +523,14 @@ class DeviceLinkController(
 
     /** One profile per PC: a new address (its Wi-Fi hotspot) or a new login replaces the old one. */
     private suspend fun keepPc(login: JsonObject, address: String): String {
-        val name = login.text("name") ?: "Компьютер"
+        val name = login.text("name") ?: PC_PREFIX
         val port = login["port"]?.jsonPrimitive?.longOrNull ?: throw IOException("нет порта")
         val link = "socks5://${login.text("user")}:${login.text("password")}@$address:$port#${java.net.URLEncoder.encode(name, "UTF-8").replace("+", "%20")}"
         val server = (ImportParser.parse(link, ProfileSource.Link) as ImportCandidate.Managed).servers.single()
         val json = ManagedProfileFactory.single(server)
         val old = profiles.initialize().firstOrNull { it.name == name && it.source == ProfileSource.Link }
         val profile = if (old == null) profiles.create(name, json, ProfileSource.Link).id else old.id.also { profiles.update(it, json) }
+        settings.settings.first().activeProfileId?.takeIf { it != profile }?.let { beforePc = BeforePc(it, vpn.state.value.running) }
         settings.setActiveProfile(profile)
         RuntimeLog.app(4, "устройства: компьютер выбран сервером")
         return profile
@@ -578,7 +614,13 @@ class DeviceLinkController(
         else -> "Компьютер не смог выполнить команду"
     }
 
+    private class BeforePc(val profile: String, val ran: Boolean)
+
     private companion object {
+        /** The PC names its profile itself (`share.login`): this word and its own name. */
+        const val PC_PREFIX = "Компьютер"
+        fun pcProfileName(pc: String) = "$PC_PREFIX $pc"
+
         const val MAX_SERVERS = 5_000
         const val SHARE_READY_NANOS = 25_000_000_000L
         val READING = setOf("state.get", "state.watch", "servers.list")

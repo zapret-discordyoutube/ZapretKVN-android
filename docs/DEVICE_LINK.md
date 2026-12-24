@@ -31,7 +31,7 @@ A frame is 4 bytes of length (big-endian) and a UTF-8 JSON object, at most 1 MiB
 | `ev` | `m`, `p` | news (the state changed) |
 | `ping` | | the PC sends it when nothing else was said; a side that hears nothing for three intervals closes |
 
-**The phone calls, the PC listens.** A phone sleeps, filters broadcasts and changes networks; the PC is always there, and on its own hotspot it is the gateway. Over the one connection either side commands the other. The phone calls when its VPN comes up, when the app is opened, when the network changes, and when it hears that the PC has started. No polling: a failed call waits for the next of these events.
+**The phone calls, the PC listens.** A phone sleeps, filters broadcasts and changes networks; the PC is always there, and on its own hotspot it is the gateway. Over the one connection either side commands the other. The phone calls when its VPN comes up, when the app is opened, when the network changes, and when it hears that the PC has started. A PC whose access point goes on or off rebuilds its network and says «I am here» again: the phone then asks over the old connection, and when no answer comes in 5 s it closes that one and calls anew (a real PC and phone, 2026-12-24: until then the phone kept the dead connection for up to 6 minutes). No polling: a failed call waits for the next of these events.
 
 ## Finding each other
 
@@ -58,7 +58,7 @@ The hash comes first so that a device in the middle cannot try keys until the di
 
 At most one pairing at a time, 2 minutes each, and after 5 failures in 10 minutes strangers are not answered until the time is over.
 
-After a pairing the phone offers «Выходить через компьютер» (owner 2026-12-24: one pairing gives both, the internet is not switched on by itself). The button asks `share.login` and keeps the PC as an ordinary server.
+After a pairing the phone offers «Выходить через компьютер» (owner 2026-12-24: one pairing gives both, the internet is not switched on by itself). It is a switch and shows its state (the owner took the button of 0.7.12 for a dead one, 2026-12-24): on asks `share.login` and keeps the PC as an ordinary server, off goes back to the server chosen before, connected if it was connected.
 
 Any scanner of the phone app takes any code: `kvnlink://pair` begins a pairing, `WIFI:` offers to join the network, `socks5://` and every other link goes to the import.
 
