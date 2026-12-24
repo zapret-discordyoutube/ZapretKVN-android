@@ -126,6 +126,14 @@ class DeviceLinkController(
 
     /** The profile that was chosen before this phone went to a PC; lives as long as the process. */
     @Volatile private var beforePc: BeforePc? = null
+
+    /**
+     * The profile that runs, or whose start has just failed, and the PC it goes through. The profile is kept without a PC too: a phone that was
+     * forgotten there fails first and is added again after that, and only then the login can be renewed.
+     */
+    private class PcWay(val peer: String?, val profile: String, val start: Int, val starting: Boolean, val failedAt: Long?)
+    @Volatile private var pcWay: PcWay? = null
+    private val pcStarts = MutableStateFlow<Triple<String, String, Int>?>(null)
     @Volatile private var told: JsonObject? = null
     private val summaries = HashMap<String, Pair<Long, ProfileServerSummary>>()
 
@@ -176,15 +184,27 @@ class DeviceLinkController(
         }
         scope.launch {
             combine(vpn.state, profiles.profiles, mutableState.map { it.peers }.distinctUntilChanged()) { now, known, peers ->
-                val running = when (now) {
-                    is VpnConnectionState.Starting -> now.profileId
-                    is VpnConnectionState.Connected -> now.profileId
-                    is VpnConnectionState.Reconnecting -> now.profileId
-                    else -> null
-                }
-                val name = known.firstOrNull { it.id == running && it.source == ProfileSource.Link }?.name
-                peers.firstOrNull { name == pcProfileName(it.name) }?.id
-            }.distinctUntilChanged().collect { id -> mutableState.update { it.copy(through = id) } }
+                val kept = pcWay
+                val failed = now is VpnConnectionState.Error
+                val used = if (failed) kept?.profile else now.profile
+                val name = known.firstOrNull { it.id == used && it.source in PC_SOURCES }?.name
+                val peer = peers.firstOrNull { name == pcProfileName(it.name) }?.id
+                if (used == null) null else PcWay(
+                    peer, used,
+                    start = if (now is VpnConnectionState.Starting && kept?.starting != true) (kept?.start ?: 0) + 1 else kept?.start ?: 0,
+                    starting = now is VpnConnectionState.Starting,
+                    failedAt = if (failed) kept?.failedAt ?: System.nanoTime() else null,
+                )
+            }.collect { way ->
+                pcWay = way
+                mutableState.update { it.copy(through = way?.takeIf { w -> w.failedAt == null }?.peer) }
+                pcStarts.value = way?.peer?.let { Triple(it, way.profile, way.start) }
+            }
+        }
+        scope.launch {
+            // on every return of a PC and on every start through it; not while the switch takes a login itself
+            combine(pcStarts, mutableState.map { it.online to it.joining }.distinctUntilChanged()) { way, (online, joining) -> if (joining) null else online to way?.takeIf { it.first in online } }
+                .distinctUntilChanged().collect { now -> now?.first?.forEach { id -> background { renewLogin(id) } } }
         }
         scope.launch {
             vpn.sessionStats.collect { stats ->
@@ -479,14 +499,7 @@ class DeviceLinkController(
                     mutableState.update { it.copy(message = "VPN на компьютере выключен. Подключите его кнопкой «Подключить VPN» и повторите") }
                     return@background
                 }
-                // a share that has just been switched on needs a few seconds before it takes the phone
-                val until = System.nanoTime() + SHARE_READY_NANOS
-                var login = askLogin(id, until)
-                while (login?.flag("ready") != true && System.nanoTime() < until) {
-                    Thread.sleep(1_000)
-                    login = askLogin(id, until)
-                }
-                val profile = login?.takeIf { it.flag("ready") }?.let { answer -> runBlocking { keepPc(answer, mutableState.value.peers.first { it.id == id }.address) } }
+                val profile = readyLogin(id)?.let { answer -> runBlocking { keepPc(answer, addressOf(id)) } }
                 if (profile == null) mutableState.update { it.copy(message = "Компьютер ещё не раздаёт VPN. Проверьте, что VPN на нём подключён, и повторите") }
                 else scope.launch(Dispatchers.Main) { start(profile) }
             } catch (error: IOException) {
@@ -513,6 +526,47 @@ class DeviceLinkController(
         }
     }
 
+    private fun addressOf(id: String) = mutableState.value.peers.first { it.id == id }.address
+
+    /** A share that has just been switched on needs a few seconds before it takes the phone; null: it did not. */
+    private fun readyLogin(id: String): JsonObject? {
+        val until = System.nanoTime() + SHARE_READY_NANOS
+        var login = askLogin(id, until)
+        while (login?.flag("ready") != true && System.nanoTime() < until) {
+            Thread.sleep(1_000)
+            login = askLogin(id, until)
+        }
+        return login?.takeIf { it.flag("ready") }
+    }
+
+    /**
+     * The server «Компьютер …» of this phone may hold a login or an address that is out of date: the phone was forgotten on the PC and added again,
+     * the port or the address has changed. The core of the PC then refuses every connection, the phone advised a new subscription or went to the
+     * ordinary one and knocked with the dead login once a minute (a real phone, 2026-12-25). The link does not go through that VPN, so the phone
+     * asks for the login of today and puts it in place, whether that server runs now or not. A share the person has switched off on the PC stays
+     * off: asking for a login would switch it on.
+     */
+    private fun renewLogin(id: String) {
+        val name = mutableState.value.peers.firstOrNull { it.id == id }?.let { pcProfileName(it.name) } ?: return
+        val mine = runBlocking { pcProfiles(name) }
+        if (mine.isEmpty() || (phone.ask(id, "state.get") as? JsonObject)?.flag("share") != true) return
+        val fresh = pcProfile(readyLogin(id) ?: return, addressOf(id))
+        val login = PcLogin.of(fresh.json)
+        val renewed = mine.filterValues { it != login }.keys
+        if (renewed.isEmpty()) return
+        runBlocking { renewed.forEach { profiles.update(it, fresh.json) } }
+        RuntimeLog.app(4, "устройства: вход через компьютер устарел и обновлён")
+        scope.launch(Dispatchers.Main) {
+            // the start that failed because of the old login is repeated; an old failure is not: nobody waits for a VPN that comes on by itself
+            val way = pcWay?.takeIf { it.profile in renewed } ?: return@launch
+            if (way.failedAt == null || System.nanoTime() - way.failedAt < START_AGAIN_NANOS) vpn.start(way.profile)
+        }
+    }
+
+    /** The servers of this name whose login a PC gave to this phone, by id. */
+    private suspend fun pcProfiles(name: String): Map<String, PcLogin> = profiles.initialize().filter { it.name == name && it.source in PC_SOURCES }
+        .mapNotNull { known -> PcLogin.of(profiles.read(known.id).json)?.takeIf { it.ofPc }?.let { known.id to it } }.toMap()
+
     /** Null: the PC is busy restarting its VPN. A refusal, or silence at the end of the time, goes to the person. */
     private fun askLogin(id: String, until: Long): JsonObject? = try {
         phone.ask(id, "share.login") as? JsonObject
@@ -523,13 +577,12 @@ class DeviceLinkController(
 
     /** One profile per PC: a new address (its Wi-Fi hotspot) or a new login replaces the old one. */
     private suspend fun keepPc(login: JsonObject, address: String): String {
-        val name = login.text("name") ?: PC_PREFIX
-        val port = login["port"]?.jsonPrimitive?.longOrNull ?: throw IOException("нет порта")
-        val link = "socks5://${login.text("user")}:${login.text("password")}@$address:$port#${java.net.URLEncoder.encode(name, "UTF-8").replace("+", "%20")}"
-        val server = (ImportParser.parse(link, ProfileSource.Link) as ImportCandidate.Managed).servers.single()
-        val json = ManagedProfileFactory.single(server)
-        val old = profiles.initialize().firstOrNull { it.name == name && it.source == ProfileSource.Link }
-        val profile = if (old == null) profiles.create(name, json, ProfileSource.Link).id else old.id.also { profiles.update(it, json) }
+        val fresh = pcProfile(login, address)
+        val now = vpn.state.value.profile ?: settings.settings.first().activeProfileId
+        // the QR code of the older versions left a server of the same name: its login is dead as soon as the phone is added anew
+        val same = pcProfiles(fresh.name).keys
+        val profile = (same.firstOrNull { it == now } ?: same.firstOrNull())?.also { profiles.update(it, fresh.json) } ?: profiles.create(fresh.name, fresh.json, ProfileSource.Link).id
+        (same - profile).forEach { profiles.delete(it) }
         settings.settings.first().activeProfileId?.takeIf { it != profile }?.let { beforePc = BeforePc(it, vpn.state.value.running) }
         settings.setActiveProfile(profile)
         RuntimeLog.app(4, "устройства: компьютер выбран сервером")
@@ -614,6 +667,15 @@ class DeviceLinkController(
         else -> "Компьютер не смог выполнить команду"
     }
 
+    private class PcProfile(val name: String, val json: String)
+
+    private fun pcProfile(login: JsonObject, address: String): PcProfile {
+        val name = login.text("name") ?: PC_PREFIX
+        val port = login["port"]?.jsonPrimitive?.longOrNull ?: throw IOException("нет порта")
+        val link = "socks5://${login.text("user")}:${login.text("password")}@$address:$port#${java.net.URLEncoder.encode(name, "UTF-8").replace("+", "%20")}"
+        return PcProfile(name, ManagedProfileFactory.single((ImportParser.parse(link, ProfileSource.Link) as ImportCandidate.Managed).servers.single()))
+    }
+
     private class BeforePc(val profile: String, val ran: Boolean)
 
     private companion object {
@@ -621,8 +683,12 @@ class DeviceLinkController(
         const val PC_PREFIX = "Компьютер"
         fun pcProfileName(pc: String) = "$PC_PREFIX $pc"
 
+        /** By the link of the two devices, or by the QR code of the versions before it. */
+        val PC_SOURCES = setOf(ProfileSource.Link, ProfileSource.Qr)
+
         const val MAX_SERVERS = 5_000
         const val SHARE_READY_NANOS = 25_000_000_000L
+        const val START_AGAIN_NANOS = 120_000_000_000L
         val READING = setOf("state.get", "state.watch", "servers.list")
         fun JsonObject.real(key: String): Double = (this[key] as? JsonPrimitive)?.contentOrNull?.toDoubleOrNull()?.takeIf(Double::isFinite) ?: 0.0
     }

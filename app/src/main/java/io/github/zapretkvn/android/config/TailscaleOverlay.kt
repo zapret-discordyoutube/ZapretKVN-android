@@ -34,6 +34,8 @@ data class TailnetOptions(
  *   the home either; everything else keeps its way.
  * - The node itself talks to Tailscale through the selected server ([proxyTag]), like every request of this app. The packets between two
  *   devices go straight when they can.
+ * - While the apps are told IPv4 only, the node asks for IPv4 addresses only too: most servers carry no IPv6, and a server that says «connected»
+ *   and then cuts held the node at one IPv6 address of Tailscale for good (a phone behind its PC, 2026-12-25).
  */
 object TailscaleOverlay {
     const val TAG = "zapret-tailnet"
@@ -44,14 +46,22 @@ object TailscaleOverlay {
 
     fun apply(root: JsonObject, options: TailnetOptions, proxyTag: String?): JsonObject {
         val next = root.toMutableMap()
-        next["endpoints"] = JsonArray(root.list("endpoints").filterNot { it.tag() == TAG } + endpoint(options, proxyTag))
+        next["endpoints"] = JsonArray(root.list("endpoints").filterNot { it.tag() == TAG } + endpoint(options, proxyTag, ipv4Resolver(root)))
         next["outbounds"] = JsonArray(root.list("outbounds").filterNot { it.tag() == LAN_TAG } + buildJsonObject { put("type", "direct"); put("tag", LAN_TAG) })
         next["dns"] = dns(root["dns"] as? JsonObject ?: JsonObject(emptyMap()), options)
         next["route"] = route(root["route"] as? JsonObject ?: JsonObject(emptyMap()), options)
         return JsonObject(next)
     }
 
-    private fun endpoint(options: TailnetOptions, proxyTag: String?) = buildJsonObject {
+    /** The resolver of the config with the strategy of its apps; null: they may use IPv6. */
+    private fun ipv4Resolver(root: JsonObject): JsonObject? {
+        if ((root["dns"] as? JsonObject)?.word("strategy") != "ipv4_only") return null
+        val resolver = (root["route"] as? JsonObject)?.get("default_domain_resolver")
+        val server = (resolver as? JsonPrimitive)?.contentOrNull ?: resolver?.word("server") ?: return null
+        return buildJsonObject { put("server", server); put("strategy", "ipv4_only") }
+    }
+
+    private fun endpoint(options: TailnetOptions, proxyTag: String?, resolver: JsonObject?) = buildJsonObject {
         put("type", "tailscale")
         put("tag", TAG)
         put("state_directory", options.stateDirectory)
@@ -60,6 +70,7 @@ object TailscaleOverlay {
         put("taildrop_disabled", true)
         // A control server of the tests stands beside the phone: the VPN server cannot reach it.
         if (options.controlUrl != null) put("control_url", options.controlUrl) else proxyTag?.let { put("detour", it) }
+        resolver?.let { put("domain_resolver", it) }
     }
 
     private fun dns(dns: JsonObject, options: TailnetOptions): JsonObject {

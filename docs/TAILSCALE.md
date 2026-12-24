@@ -32,6 +32,8 @@ Off by default. The switch is on the page «Настройки → Tailscale», 
 - The guests of «Раздать VPN» do not get into the tailnet.
 - The control server and the relays (DERP) are reached through the selected VPN server. Two devices talk straight over UDP when they can,
   through a relay when they cannot.
+- While the apps are told IPv4 only, the node asks for IPv4 addresses only too (`domain_resolver` of the endpoint, 0.7.17). It always tried an IPv6 address of the control server first; behind a PC with Windows 1.0.20 or older, whose SOCKS5
+  entrance said «connected» and then cut every IPv6 connection, it stayed at that one address for good: «Подключается…» without an end (the owner's phone, 2026-12-25). Windows 1.0.21 refuses in the SOCKS5 answer itself.
 - Traffic to the tailnet does not count as traffic of the VPN server: a home computer that is off says nothing about the server.
 
 ## Failures

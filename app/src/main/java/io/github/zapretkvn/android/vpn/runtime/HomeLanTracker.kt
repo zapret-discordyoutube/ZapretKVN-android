@@ -95,7 +95,8 @@ internal class HomeLanTracker(
      */
     suspend fun returnIfHomeAnswers(currentProfileId: String, network: UnderlyingNetworkState, nowMillis: Long): String? {
         if (nowMillis - lastReturnCheck < returnInterval) return null
-        val home = remembered(settings.homeLanState().first) ?: return null
+        // the address of today: the login, the port and the address of a paired computer are renewed in its profile (DeviceLinkController)
+        val home = remembered(settings.homeLanState().first)?.let { homeOf(it.profileId) ?: it } ?: return null
         if (home.profileId == currentProfileId || home.port <= 0 || !HomeLanPolicy.reachable(home.address, network.ipv4Prefixes)) return null
         lastReturnCheck = nowMillis
         val login = runCatching { HomeLanPolicy.socksLoginOf(profiles.read(home.profileId).json) }.getOrNull() ?: return null

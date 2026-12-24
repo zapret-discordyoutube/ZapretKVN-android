@@ -89,6 +89,19 @@ class TailscaleOverlayTest {
     }
 
     @Test
+    fun `the node asks for IPv4 addresses only while the apps do`() {
+        fun endpoint(strategy: String?): JsonObject {
+            val plain = build(null)
+            val dns = (plain["dns"] as JsonObject).let { if (strategy == null) JsonObject(it - "strategy") else JsonObject(it + ("strategy" to JsonPrimitive(strategy))) }
+            return (TailscaleOverlay.apply(JsonObject(plain + ("dns" to dns)), node, "zapret-proxy")["endpoints"] as JsonArray).map { it as JsonObject }.single { it.word("tag") == TailscaleOverlay.TAG }
+        }
+        val resolver = endpoint("ipv4_only")["domain_resolver"] as JsonObject
+        assertEquals("ipv4_only", resolver.word("strategy"))
+        assertTrue(resolver.word("server") in (build(null).items("dns", "servers").map { it.word("tag") }))
+        assertFalse("domain_resolver" in endpoint(null))
+    }
+
+    @Test
     fun `guests of the home share do not get into the tailnet`() {
         val rules = build(node, share = LanShareOptions("192.168.1.40", 10808, "ab12cd34", "p4ssw0rdp4ssw0rd")).items("route", "rules")
         val own = rules.indexOfFirst { it.word("outbound") == TailscaleOverlay.TAG }

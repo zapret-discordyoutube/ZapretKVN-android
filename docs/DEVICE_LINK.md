@@ -60,6 +60,8 @@ At most one pairing at a time, 2 minutes each, and after 5 failures in 10 minute
 
 After a pairing the phone offers «Выходить через компьютер» (owner 2026-12-24: one pairing gives both, the internet is not switched on by itself). It is a switch and shows its state (the owner took the button of 0.7.12 for a dead one, 2026-12-24): on asks `share.login` and keeps the PC as an ordinary server, off goes back to the server chosen before, connected if it was connected.
 
+The login renews itself (0.7.17). A phone that is forgotten on the PC and added again gets a new login; the server «Компьютер …» in its list kept the old one, the core of the PC refused every connection, the app advised a new subscription or went to the ordinary one and knocked with the dead login once a minute (the owner's phone, 2026-12-25: 252 refusals a minute). The link does not go through that VPN. So each time a paired PC comes on line, and at each start through it, the phone asks `share.login` and puts a changed login, port or address into that server, whether it runs or not. If the VPN runs or starts on it, it starts again; a start that has already failed is repeated only within two minutes. The phone asks only while the PC shares: a share switched off on the PC stays off. One PC is one server in the list: taking the way through the PC removes an entry of the same name left by the QR code of the older versions.
+
 Any scanner of the phone app takes any code: `kvnlink://pair` begins a pairing, `WIFI:` offers to join the network, `socks5://` and every other link goes to the import.
 
 ## Commands
