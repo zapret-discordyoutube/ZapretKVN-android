@@ -2,9 +2,9 @@
   "schema": 1,
   "releases": {
     "windows": "1.0.12",
-    "android": "v0.7.13"
+    "android": "v0.7.14"
   },
-  "checked_at_utc": "2026-12-24T18:55:04.078457+00:00",
+  "checked_at_utc": "2026-12-24T20:38:40.149725+00:00",
   "amnezia": {
     "id": "amnezia",
     "repository": "amnezia-vpn/amneziawg-go",
@@ -43,14 +43,14 @@
       "runtime/amnezia/go.sum": "77a60fc0283a2e791bda761901212184eb1418a90971cf55373f069934a9a778"
     },
     "android": {
-      "core.properties": "f611db14e983a67207285d356364031a5ee7eeee322ee46547cea15078086590",
-      "core-patches/series.sha256": "0cad423f10f4d1512284205ce660791c161934956f08f0507595f87ab68a59c5",
+      "core.properties": "273b88d1f1e7e84401ec64911d5e85e81c6574f70d60059cf027e35cbca7bae0",
+      "core-patches/series.sha256": "e04e88504aba8f22702c5dcc2a7926d5ace4a731b6f99692701103f7892a4632",
       "core-patches/0005-official-amnezia-wg-unified.patch": "cf1d25182ff5c3eb49ffe7a57c98f83a90d3135054245523f13e6cea273e8a9e"
     }
   },
   "patch_change": {
-    "carried_from_android": "v0.7.12",
+    "carried_from_android": "v0.7.13",
     "owner_decision": "2026-12-14",
-    "reason": "core patch 0051 (DNS fallback transport answers asynchronously) on the same core versions; Windows carries the same patch as dns-fallback-async.patch in 1.0.16"
+    "reason": "core patch 0052 (Tailscale endpoint for an app) on the same core versions; nothing to carry to Windows: its core is built without with_tailscale and Tailscale runs there as its own program (owner 2026-12-24)"
   }
 }
