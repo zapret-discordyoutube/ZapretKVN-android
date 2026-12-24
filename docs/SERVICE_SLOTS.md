@@ -584,8 +584,8 @@ could not start, so three more things changed with it:
 - **IPv4-only names for the slot.** Naive entries refuse IPv6 destinations and an app does not fall back ([NaiveIpv4Policy]).
   The main selector handles it with one restart when a naive line becomes the active server. A slot cannot do that cheaply (its
   server moves on failures, and a restart would not bring the slot back to the same server), so a slot whose pool holds a
-  naive server (`SlotRouteSpec.ipv4Only`, `NaiveIpv4Policy.forcedTags`) gets `strategy ipv4_only` on its DNS rules for its
-  apps and names. The cost is that the names of that slot get no AAAA answers while a naive server is in its pool.
+  naive server (`SlotRouteSpec.ipv4Only`, `NaiveIpv4Policy.forcedTags`) gets an empty AAAA answer in front of its DNS rules
+  for its apps and names (`DnsRuleStrategy`, 2026-12-24; before that a `strategy` inside the rule). The cost is that the names of that slot get no AAAA answers while a naive server is in its pool.
 - **A pin always joins the pool.** Servers of other profiles are capped at 64 (`ForeignServers.MAX_SERVERS`) so a user with
   many profiles does not make the core start hundreds of outbounds. The tab offers every server of every profile, so a pin on
   a server past the cap used to show «Закреплён» while the slot ran on another server. The pinned servers now join first.

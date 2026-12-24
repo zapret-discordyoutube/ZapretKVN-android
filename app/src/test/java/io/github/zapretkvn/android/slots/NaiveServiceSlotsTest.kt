@@ -1,6 +1,7 @@
 package io.github.zapretkvn.android.slots
 
 import io.github.zapretkvn.android.config.DnsMode
+import io.github.zapretkvn.android.config.DnsRuleStrategy
 import io.github.zapretkvn.android.config.JsonConfig
 import io.github.zapretkvn.android.config.ParsedConfig
 import io.github.zapretkvn.android.config.RealSubscription
@@ -125,9 +126,26 @@ class NaiveServiceSlotsTest {
         val dns = (root["dns"] as JsonObject)["rules"] as JsonArray
         val slotRules = dns.map { it as JsonObject }.filter { it.string("server") == SlotDns.tag("youtube") }
         assertTrue(slotRules.isNotEmpty())
-        assertTrue("the slot's DNS answers IPv4 only", slotRules.all { it.string("strategy") == "ipv4_only" })
         val telegramRules = dns.map { it as JsonObject }.filter { it.string("server") == SlotDns.tag("telegram") }
-        assertTrue("with a naive line in the pool every slot is IPv4-only", telegramRules.all { it.string("strategy") == "ipv4_only" })
+        assertTrue(telegramRules.isNotEmpty())
+        // The apps keep IPv6, so the slots say it themselves: an empty AAAA answer right in front of each of their rules.
+        for (rule in slotRules + telegramRules) {
+            val twin = dns[dns.indexOf(rule) - 1]
+            assertTrue("with a naive line in the pool every slot is IPv4-only", DnsRuleStrategy.isTwinOf(twin, rule))
+            assertEquals("AAAA", ((twin as JsonObject)["query_type"] as JsonArray).single().let { (it as JsonPrimitive).content })
+        }
+        assertTrue("one rule with a strategy next to a query_type stops the core", dns.none { "strategy" in it as JsonObject })
+
+        // The runtime copy fed back in: the same rules, and none of the pairs is left behind when IPv4 only becomes general.
+        fun rebuilt(ipv4Only: Boolean) = ((JsonConfig.parse((RuntimeConfigBuilder.build(
+            built.json,
+            options = RuntimeConfigOptions(
+                dnsMode = DnsMode.Automatic, proxyIpv4Only = ipv4Only, slotRoutes = plan.specs,
+                extraOutbounds = foreign.map { it.outbound }, naiveExecutablePath = libnaive,
+            ),
+        ) as RuntimeConfigResult.Ready).json) as JsonObject)["dns"] as JsonObject)["rules"] as JsonArray
+        assertEquals(dns, rebuilt(ipv4Only = false))
+        assertTrue(rebuilt(ipv4Only = true).none { "query_type" in it as JsonObject || "strategy" in it })
     }
 
     @Test

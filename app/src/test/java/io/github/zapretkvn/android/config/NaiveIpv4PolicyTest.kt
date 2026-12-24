@@ -72,8 +72,8 @@ class NaiveIpv4PolicyTest {
     }
 
     @Test
-    fun `the runtime builder writes IPv4-only DNS rules exactly when the effective flag is on`() {
-        fun dnsStrategies(ipv4Only: Boolean): Set<String> {
+    fun `the runtime builder answers IPv4 only exactly when the effective flag is on and never through a rule`() {
+        fun dns(ipv4Only: Boolean): JsonObject {
             val result = RuntimeConfigBuilder.build(
                 ParsedConfig.parse(stored),
                 options = RuntimeConfigOptions(
@@ -83,11 +83,13 @@ class NaiveIpv4PolicyTest {
                 ),
             )
             val ready = result as? RuntimeConfigResult.Ready ?: error("expected a runtime config, got $result")
-            val rules = ((ParsedConfig.parse(ready.json).root!!["dns"] as JsonObject)["rules"] as JsonArray)
-            return rules.mapNotNull { (it as? JsonObject)?.get("strategy")?.jsonPrimitive?.content }.toSet()
+            return ParsedConfig.parse(ready.json).root!!["dns"] as JsonObject
         }
-        assertTrue("on: a rule says ipv4_only", "ipv4_only" in dnsStrategies(true))
-        assertFalse("off: no rule says ipv4_only", "ipv4_only" in dnsStrategies(false))
+        for (ipv4Only in listOf(true, false)) {
+            val dns = dns(ipv4Only)
+            assertEquals(if (ipv4Only) "ipv4_only" else "prefer_ipv4", dns["strategy"]!!.jsonPrimitive.content)
+            assertTrue("a rule with a strategy turns on the core's old DNS mode", (dns["rules"] as JsonArray).none { "strategy" in it as JsonObject })
+        }
     }
 
     @Test

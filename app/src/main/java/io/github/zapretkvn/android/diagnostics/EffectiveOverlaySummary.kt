@@ -100,7 +100,7 @@ object EffectiveOverlaySummary {
                 put("dns_mode", dnsMode.name)
                 put(
                     "proxy_ipv4_only",
-                    managedDnsRules.any { it.string("strategy") == "ipv4_only" },
+                    dns?.string("strategy") == "ipv4_only" || managedDnsRules.any { it.string("strategy") == "ipv4_only" },
                 )
                 put(
                     "tun",

@@ -554,7 +554,11 @@ class RuntimeConfigBuilderTest {
             servers.map { (it as JsonObject).string("tag") },
         )
         assertEquals("zapret-secure-dns", (dns["final"] as JsonPrimitive).content)
-        assertEquals("zapret-android-dns", (root["route"] as JsonObject).string("default_domain_resolver"))
+        assertEquals(
+            "a server that has only an IPv6 address is still found while the apps get IPv4 only",
+            JsonConfig.parse("""{"server":"zapret-android-dns","strategy":"prefer_ipv4"}"""),
+            (root["route"] as JsonObject)["default_domain_resolver"],
+        )
         assertTrue(routeRules.any { (it as JsonObject).string("action") == "hijack-dns" })
         assertTrue((root["unknown_dns_owner"] as JsonPrimitive).boolean)
         assertFalse("stored JSON must not be rewritten", "zapret-android-dns" in stored)
@@ -655,8 +659,9 @@ class RuntimeConfigBuilderTest {
         val catchAll = rules.last()
         listOf(proxied, health, catchAll).forEach { viaNode ->
             assertEquals("zapret-secure-dns", viaNode.string("server"))
-            assertEquals("ipv4_only", viaNode.string("strategy"))
+            assertFalse("the general strategy speaks for every rule", "strategy" in viaNode)
         }
+        assertEquals("ipv4_only", dns.string("strategy"))
         assertEquals(
             listOf("cp.cloudflare.com", "connectivitycheck.gstatic.com", "www.google.com"),
             (health["domain"] as JsonArray).map { (it as JsonPrimitive).content },
@@ -792,7 +797,11 @@ class RuntimeConfigBuilderTest {
 
         assertEquals("zapret-android-dns", dns.string("final"))
         assertEquals("local", ((dns["servers"] as JsonArray).single() as JsonObject).string("type"))
-        assertEquals("zapret-android-dns", route.string("default_domain_resolver"))
+        assertEquals("the person's IPv4 only holds for the DNS the app puts in", "ipv4_only", dns.string("strategy"))
+        assertEquals(
+            JsonConfig.parse("""{"server":"zapret-android-dns","strategy":"prefer_ipv4"}"""),
+            route["default_domain_resolver"],
+        )
         assertEquals("hijack-dns", rules[0].string("action"))
         // The DNS sink reject follows hijack-dns so only non-53 sink traffic is rejected.
         assertEquals("reject", rules[1].string("action"))
@@ -962,10 +971,11 @@ class RuntimeConfigBuilderTest {
         assertTrue((dns["reverse_mapping"] as JsonPrimitive).boolean)
         assertTrue(
             rules.any {
-                it.string("server") == "zapret-secure-dns" &&
-                    it.string("strategy") == "ipv4_only"
+                it.string("server") == "zapret-secure-dns"
             },
         )
+        assertEquals("ipv4_only", dns.string("strategy"))
+        assertTrue("no rule turns on the core's old DNS mode", rules.none { "strategy" in it })
     }
 
     @Test
@@ -1087,9 +1097,9 @@ class RuntimeConfigBuilderTest {
         assertEquals("zapret-android-dns", direct.string("server"))
         assertFalse("strategy" in direct)
         assertEquals("zapret-secure-dns", secure.string("server"))
-        assertEquals("ipv4_only", secure.string("strategy"))
-        assertEquals("ipv4_only", secureFinal.string("strategy"))
-        assertEquals("prefer_ipv4", (dns["strategy"] as JsonPrimitive).content)
+        assertFalse("strategy" in secure)
+        assertFalse("strategy" in secureFinal)
+        assertEquals("ipv4_only", (dns["strategy"] as JsonPrimitive).content)
         assertFalse("stored JSON must not gain a DNS strategy", "ipv4_only" in stored)
 
         val android = RuntimeConfigBuilder.build(
@@ -1103,21 +1113,16 @@ class RuntimeConfigBuilderTest {
         val androidRules = (androidDns["rules"] as JsonArray).map { it as JsonObject }
         assertTrue(
             androidRules.any {
-                it.string("strategy") == "ipv4_only" &&
-                    it["domain"]?.toString()?.contains("cp.cloudflare.com") == true
+                it["domain"]?.toString()?.contains("cp.cloudflare.com") == true
             },
         )
         assertTrue(
             androidRules.any {
-                it.string("strategy") == "ipv4_only" && "domain" !in it
+                it["domain_suffix"]?.toString()?.contains(".ru") == true
             },
         )
-        assertTrue(
-            androidRules.any {
-                it["domain_suffix"]?.toString()?.contains(".ru") == true &&
-                    "strategy" !in it
-            },
-        )
+        assertEquals("ipv4_only", androidDns.string("strategy"))
+        assertTrue("no rule turns on the core's old DNS mode", androidRules.none { "strategy" in it })
 
         val androidRoot = JsonConfig.parse(android.json) as JsonObject
         val androidRouteRules = ((androidRoot["route"] as JsonObject)["rules"] as JsonArray)
@@ -1168,10 +1173,11 @@ class RuntimeConfigBuilderTest {
         assertTrue(
             directFinalRules.any {
                 it.string("server") == "zapret-secure-dns" &&
-                    it.string("strategy") == "ipv4_only" &&
                     "domain_suffix" in it
             },
         )
+        assertEquals("ipv4_only", directFinalDns.string("strategy"))
+        assertTrue(directFinalRules.none { "strategy" in it })
         assertFalse(
             directFinalRules.any {
                 it.string("server") == "zapret-secure-dns" && "domain_suffix" !in it
@@ -1191,10 +1197,11 @@ class RuntimeConfigBuilderTest {
             .map { it as JsonObject }
         assertTrue(
             directFinalAndroidRules.any {
-                it["domain_suffix"]?.toString()?.contains(".proxy.test") == true &&
-                    it.string("strategy") == "ipv4_only"
+                it["domain_suffix"]?.toString()?.contains(".proxy.test") == true
             },
         )
+        assertEquals("ipv4_only", directFinalAndroidDns.string("strategy"))
+        assertTrue(directFinalAndroidRules.none { "strategy" in it })
         // final = direct: безымянные прямые имена идут на системный DNS без отдельного catch-all.
         assertEquals("zapret-android-dns", directFinalAndroidDns.string("final"))
         assertTrue(
@@ -1254,7 +1261,7 @@ class RuntimeConfigBuilderTest {
         val dns = root["dns"] as JsonObject
 
         assertEquals("vpn.example", server.string("server"))
-        assertEquals("zapret-bootstrap-lkg", server.string("domain_resolver"))
+        assertEquals("zapret-bootstrap-lkg", (server["domain_resolver"] as JsonObject).string("server"))
         assertEquals("zapret-android-dns", dns.string("final"))
         assertEquals(2, (dns["servers"] as JsonArray).size)
         assertFalse("stored profile must stay untouched", "domain_resolver" in stored)
@@ -1292,7 +1299,9 @@ class RuntimeConfigBuilderTest {
         val wgResolver = wgOf(on)["domain_resolver"] as JsonObject
         assertEquals("the core races IPv6 and IPv4 for its one peer", "prefer_ipv6", wgResolver.string("strategy"))
         val off = build(false)
-        assertEquals("zapret-bootstrap-lkg", serverOf(off).string("domain_resolver"))
+        val kept = serverOf(off)["domain_resolver"] as JsonObject
+        assertEquals("zapret-bootstrap-lkg", kept.string("server"))
+        assertEquals("the apps' IPv4 only is not the server's: both families of its name stay", "prefer_ipv4", kept.string("strategy"))
         assertFalse("switch off: no race", strategyOf(wgOf(off)["domain_resolver"]) == "prefer_ipv6")
     }
 
@@ -1318,8 +1327,8 @@ class RuntimeConfigBuilderTest {
         val root = JsonConfig.parse(result.json) as JsonObject
         val endpoints = (root["endpoints"] as JsonArray).map { it as JsonObject }
 
-        assertEquals("zapret-bootstrap-lkg", endpoints.first { it.string("tag") == "wg-a" }.string("domain_resolver"))
-        assertEquals(null, endpoints.first { it.string("tag") == "wg-b" }.string("domain_resolver"))
+        assertEquals("zapret-bootstrap-lkg", (endpoints.first { it.string("tag") == "wg-a" }["domain_resolver"] as JsonObject).string("server"))
+        assertFalse("domain_resolver" in endpoints.first { it.string("tag") == "wg-b" })
         assertFalse("stored profile must stay untouched", "domain_resolver" in stored)
     }
 

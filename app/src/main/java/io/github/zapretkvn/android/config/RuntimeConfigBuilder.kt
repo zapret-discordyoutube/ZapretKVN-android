@@ -638,12 +638,19 @@ object RuntimeConfigBuilder {
                 slotRoutes.forEach { servers = servers + slotDnsServers(it) }
             }
             normalizedOverride?.let { servers = servers + dnsOverrideServer(it) }
-            dns["strategy"] = JsonPrimitive("prefer_ipv4")
+            // The apps' family is ONE general word, like on Windows: with `ipv4_only` the core also refuses every public IPv6
+            // ([ipv6RejectRule]), so an AAAA answer would only cost an app a refused attempt, the sites the rules send direct
+            // included. Server names keep both families ([DnsRuleStrategy.keepServerFamilies]).
+            dns["strategy"] = JsonPrimitive(if (proxyIpv4Only) IPV4_ONLY_STRATEGY else "prefer_ipv4")
             dns["cache_capacity"] = JsonPrimitive(4096)
             dns["reverse_mapping"] = JsonPrimitive(true)
 
-            val existingRules = ((dns["rules"] as? JsonArray)?.toList().orEmpty())
-                .filterNot(::isGeneratedDnsRule)
+            val storedRules = (dns["rules"] as? JsonArray)?.toList().orEmpty()
+            val existingRules = storedRules.filterIndexed { index, rule ->
+                val following = storedRules.getOrNull(index + 1)
+                !isGeneratedDnsRule(rule) &&
+                    !(following != null && isGeneratedDnsRule(following) && DnsRuleStrategy.isTwinOf(rule, following))
+            }
             val rejectRules = existingRules.filter(::isRejectRule)
             val otherRules = existingRules.filterNot(::isRejectRule)
             val generated = when (mode) {
@@ -714,6 +721,8 @@ object RuntimeConfigBuilder {
             // with no DNS section has nothing to use, so fall back only then to Android DNS.
             servers = servers + androidDnsServer()
             dns["final"] = JsonPrimitive(ANDROID_DNS_TAG)
+            // This DNS is ours, so the person's «IPv4 only for apps» speaks here too.
+            if (proxyIpv4Only && "strategy" !in dns) dns["strategy"] = JsonPrimitive(IPV4_ONLY_STRATEGY)
         }
         if (mode !in MANAGED_DNS_MODES && blockedPackages.isNotEmpty()) {
             val existingRules = (dns["rules"] as? JsonArray)?.toList().orEmpty()
@@ -819,7 +828,11 @@ object RuntimeConfigBuilder {
                 )
             }
         }
-        val nextObject = JsonObject(next)
+        val nextObject = JsonObject(next).let {
+            // «From JSON» keeps the DNS of a profile that has one word for word.
+            val ours = mode in MANAGED_DNS_MODES || fromJsonNeedsAndroidFallback
+            if (ours) DnsRuleStrategy.apply(DnsRuleStrategy.keepServerFamilies(it)) else it
+        }
         val json = JsonConfig.format(nextObject)
         return RuntimeConfigResult.Ready(json).withConfig(ParsedConfig.of(nextObject, json))
     }
