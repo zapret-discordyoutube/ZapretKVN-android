@@ -2,9 +2,9 @@
   "schema": 1,
   "releases": {
     "windows": "1.0.12",
-    "android": "v0.7.16"
+    "android": "v0.7.17"
   },
-  "checked_at_utc": "2026-12-24T22:25:45.125997+00:00",
+  "checked_at_utc": "2026-12-24T22:52:07.065449+00:00",
   "amnezia": {
     "id": "amnezia",
     "repository": "amnezia-vpn/amneziawg-go",
@@ -54,7 +54,7 @@
     "reason": "core patch 0052 (Tailscale endpoint for an app) on the same core versions; nothing to carry to Windows: its core is built without with_tailscale and Tailscale runs there as its own program (owner 2026-12-24)"
   },
   "hold": {
-    "carried_from_android": "v0.7.15",
+    "carried_from_android": "v0.7.16",
     "owner_decision": "2026-12-02",
     "reason": "upstream core moved on and the patch series is not ported yet; the verified core pair is carried over"
   }
