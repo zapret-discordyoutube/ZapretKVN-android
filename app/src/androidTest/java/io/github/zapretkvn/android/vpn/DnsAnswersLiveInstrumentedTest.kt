@@ -110,6 +110,39 @@ class DnsAnswersLiveInstrumentedTest {
         }
     }
 
+    /**
+     * A silent server holds only the questions that wait for it. The core answers DNS in the packet loop of the TUN: when it waited there
+     * (core patch 0051), one silent server stopped every packet for its whole timeout. The silence is real: the emulator's own firewall
+     * drops what the app sends outside, the phone's DNS stays reachable. Needs an emulator with root (`su 0`).
+     */
+    @Test
+    fun aSilentServerDoesNotHoldTheOtherQuestions() = runBlocking {
+        assumeTrue("no racing script", shell("cat $RACE").isNotEmpty())
+        assumeTrue("no root here", shell("su 0 id").startsWith("uid=0"))
+        val body = shell("cat $BODY")
+        val text = if ("://" in body) body else String(android.util.Base64.decode(body, android.util.Base64.DEFAULT))
+        container.appSelectionStore.replaceAllowlist(setOf("com.android.shell"))
+        container.profileStore.initialize()
+        val servers = (ImportParser.parse(text, ProfileSource.Subscription) as ImportCandidate.Managed).servers
+        val profile = container.profileStore.create("DNS silent server", withDirectSite(ManagedProfileFactory.subscription(servers)), ProfileSource.RawJson)
+        profileId = profile.id
+        container.uiSettingsStore.setActiveProfile(profile.id)
+        container.uiSettingsStore.setDnsMode(DnsMode.Automatic)
+        container.uiSettingsStore.setAppsFamily("v4")
+        container.vpnController.start(profile.id)
+        withTimeout(120_000) { container.vpnController.state.first { it is VpnConnectionState.Connected } }
+        assertTrue("a direct site before the silence", has("ya.ru", 1))
+        val wall = "OUTPUT ! -o lo ! -d 10.0.2.3 -m owner --uid-owner ${android.os.Process.myUid()} -j DROP"
+        shell("su 0 iptables -I $wall")
+        val waited = try {
+            List(3) { round -> shell("sh $RACE ya.ru silent-a$round.example.com silent-b$round.example.org silent-c$round.example.net").toInt() }
+        } finally {
+            shell("su 0 iptables -D $wall")
+        }
+        android.util.Log.i("DnsAnswers", "ms beside a silent server: $waited")
+        assertTrue("the tunnel waits for the silent server: $waited ms", waited.all { it < 1_500 })
+    }
+
     /** The person's own «directly» for one site: the split between the server's DNS and the phone's is part of the check. */
     private fun withDirectSite(json: String): String = org.json.JSONObject(json).apply {
         val route = getJSONObject("route")
@@ -146,5 +179,6 @@ class DnsAnswersLiveInstrumentedTest {
         const val BODY = "/data/local/tmp/kvn-test-sub-body"
         const val NAIVE = "/data/local/tmp/kvn-test-naive-key"
         const val ASK = "/data/local/tmp/kvn-dns-ask.sh"
+        const val RACE = "/data/local/tmp/kvn-dns-race.sh"
     }
 }
