@@ -24,7 +24,9 @@ import io.github.zapretkvn.android.importer.QR_PROMPT_COMPUTER
 import io.github.zapretkvn.android.importer.qrScanOptions
 import io.github.zapretkvn.android.link.DeviceLinkState
 import io.github.zapretkvn.android.ui.AppDependencies
+import io.github.zapretkvn.android.ui.AppNavigation
 import io.github.zapretkvn.android.ui.UiSettings
+import io.github.zapretkvn.android.ui.servers.SubscriptionPromptHost
 import java.util.Locale
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -35,7 +37,7 @@ import kotlinx.serialization.json.jsonArray
 
 /** The Android side of «Устройства»: the camera, the system's «add this network» window, the link itself. */
 @Composable
-internal fun DevicesRoute(deps: AppDependencies, padding: PaddingValues) {
+internal fun DevicesRoute(deps: AppDependencies, nav: AppNavigation, padding: PaddingValues) {
     val link = deps.deviceLink
     val settings by rememberUiSettings(deps)
     val state by link.state.collectAsStateWithLifecycle()
@@ -46,8 +48,10 @@ internal fun DevicesRoute(deps: AppDependencies, padding: PaddingValues) {
         onStopOrDispose { link.setPageOpen(false) }
     }
     val scanner = rememberLauncherForActivityResult(ScanContract()) { result ->
-        result.contents?.let { if (!link.pairByCode(it)) notice = "Это не код страницы «Устройства» на компьютере" }
+        // one door for every code: an invitation of a PC and its Wi-Fi come back to this page, a share of another phone or a key goes to the import
+        result.contents?.takeIf(String::isNotBlank)?.let(deps.profiles::importQr)
     }
+    SubscriptionPromptHost(deps.profiles)
     val scan = { scanner.launch(qrScanOptions(QR_PROMPT_COMPUTER)) }
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) scan() else notice = "Без камеры код не прочитать. Найдите компьютер в сети: кнопка «Найти в сети»"
@@ -71,8 +75,11 @@ internal fun DevicesRoute(deps: AppDependencies, padding: PaddingValues) {
             onPing = { link.command("ping.start") },
             onShare = { on -> link.command("share.set", JsonObject(mapOf("on" to JsonPrimitive(on)))) },
             onHotspot = { on -> link.command("hotspot.set", JsonObject(mapOf("on" to JsonPrimitive(on)))) },
-            onJoinHotspot = { ui.remote?.hotspot?.let { joinNetwork(context, it) } },
+            onJoinHotspot = { ui.remote?.hotspot?.let { spot -> spot.name?.let { joinNetwork(context, it, spot.password.orEmpty()) } } },
             onUsePc = { link.usePc(deps.startVpn) },
+            onOffer = { accepted -> link.answerOffer(deps.startVpn.takeIf { accepted }) },
+            onWifi = { join -> if (join) state.wifi?.let { joinNetwork(context, it.name, it.password) }; link.consumeWifi() },
+            onOpenShare = { nav.openSettingsPage(SettingsPage.Share.id) },
             onMessageShown = { if (notice != null) notice = null else link.consumeMessage() },
         ),
     )
@@ -91,6 +98,9 @@ internal fun devicesUi(state: DeviceLinkState, settings: UiSettings): DevicesUi 
         pairing = state.pairing?.let { PairingUi(it.peerName, it.digits, it.confirmed) },
         busy = state.busy,
         message = state.message,
+        offer = state.offer?.name,
+        wifi = state.wifi?.name,
+        shareSummary = shareSummary(settings.lanShare, settings.lanShareOpen),
     )
 }
 
@@ -110,7 +120,7 @@ private fun remoteUi(name: String, said: JsonObject, state: DeviceLinkState): Re
         allowed = said.yes("control"),
         usable = vpn == "on",
         share = said.yes("share"),
-        hotspot = HotspotUi(hotspot.yes("possible"), hotspot.yes("on"), hotspot?.word("name")?.ifEmpty { null }, hotspot?.word("password")?.ifEmpty { null }),
+        hotspot = HotspotUi(hotspot.yes("possible"), hotspot.yes("on"), hotspot?.word("name")?.ifEmpty { null }, hotspot?.word("password")?.ifEmpty { null }, state.hotspotBusy, hotspot.yes("vpn")),
         servers = state.servers?.get("servers")?.jsonArray?.mapNotNull { it as? JsonObject }?.map { s ->
             val ping = (s["ping"] as? JsonPrimitive)?.intOrNull ?: 0
             RemoteServerUi(s.word("id"), s.word("name"), listOf(s.word("proto"), subs[s.word("sub")].orEmpty(), if (ping in 1..9998) "$ping мс" else "").filter(String::isNotEmpty).joinToString(" · "), s.word("id") == current)
@@ -122,10 +132,9 @@ private fun JsonObject.word(key: String): String = (this[key] as? JsonPrimitive)
 private fun JsonObject?.yes(key: String): Boolean = (this?.get(key) as? JsonPrimitive)?.booleanOrNull == true
 
 /** Android 11+: the system's own window «save this network?»; before it the person picks the network in the Wi-Fi settings and types the password shown here. */
-private fun joinNetwork(context: Context, hotspot: HotspotUi) {
-    val name = hotspot.name ?: return
+private fun joinNetwork(context: Context, name: String, password: String) {
     val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-        val network = WifiNetworkSuggestion.Builder().setSsid(name).setWpa2Passphrase(hotspot.password.orEmpty()).build()
+        val network = WifiNetworkSuggestion.Builder().setSsid(name).setWpa2Passphrase(password).build()
         Intent(Settings.ACTION_WIFI_ADD_NETWORKS).putParcelableArrayListExtra(Settings.EXTRA_WIFI_NETWORK_LIST, arrayListOf(network))
     } else {
         Intent(Settings.ACTION_WIFI_SETTINGS)

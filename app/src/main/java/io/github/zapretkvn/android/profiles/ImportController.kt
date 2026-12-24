@@ -23,6 +23,8 @@ internal class ImportController(
     private val settings: ProfilesSettingsPort,
     /** Очередь подписок, до сервера которых не дошли без VPN; `null` — запоминать нечем (как раньше). */
     private val pending: PendingSubscriptions? = null,
+    /** Код страницы «Устройства» (приглашение компьютера, его Wi-Fi) прочитан сканером серверов: true — забрала та страница. */
+    private val deviceCode: (String) -> Boolean = { false },
 ) {
     private val retryLock = Mutex()
 
@@ -228,6 +230,7 @@ internal class ImportController(
 
     private suspend fun handleQrContents(contents: String, sourceDescription: String) {
         val value = contents.trim()
+        if (deviceCode(value)) return
         if (service.isSubscriptionLink(value)) {
             promptSubscriptionLink(value, SubscriptionLinkOrigin.Qr)
         } else {

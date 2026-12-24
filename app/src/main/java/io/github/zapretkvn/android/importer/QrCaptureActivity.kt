@@ -25,7 +25,7 @@ class QrCaptureActivity : CaptureActivity() {
 }
 
 const val QR_PROMPT_IMPORT = "Наведите камеру на QR с профилем или ссылкой"
-const val QR_PROMPT_COMPUTER = "Наведите на QR-код на компьютере"
+const val QR_PROMPT_COMPUTER = "Наведите на код компьютера или другого телефона"
 
 /**
  * The only way to open the scanner. The library's own host is removed from the manifest, so `ScanOptions()` without

@@ -34,6 +34,7 @@ class ImportControllerTest {
     private val vpn = FakeVpnPort()
     private val settings = FakeSettingsPort()
     private var feed = ""
+    private val deviceCodes = java.util.concurrent.CopyOnWriteArrayList<String>()
     private var fetchFailure: Throwable? = null
     private lateinit var store: ProfileStore
     private lateinit var sources: SubscriptionSourceStore
@@ -87,7 +88,21 @@ class ImportControllerTest {
             vpn = vpn,
             settings = settings,
             pending = pending,
+            deviceCode = { text -> text.startsWith("kvnlink://").also { if (it) deviceCodes += text } },
         )
+    }
+
+    @Test
+    fun `an invitation of a computer goes to the devices page and is not imported`() = runBlocking {
+        setUp()
+
+        controller.importQr(" kvnlink://pair?id=1 ")
+        awaitCondition { deviceCodes.isNotEmpty() }
+        idle()
+
+        assertEquals(listOf("kvnlink://pair?id=1"), deviceCodes)
+        assertNull(state.value.importPreview)
+        assertNull(state.value.message)
     }
 
     private fun unreachable(vpnUntried: Boolean) = SubscriptionUnreachableException(

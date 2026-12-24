@@ -8,7 +8,7 @@ enum class SettingsPage(val id: String, val title: String) {
     Dns("dns", "Сеть и DNS"),
     Automation("automation", "Автоматизация VPN"),
     Services("services", "Проверка сервисов"),
-    Share("share", "Раздать VPN"),
+    Share("share", "Раздать VPN этого телефона"),
     Devices("devices", "Устройства"),
     Hiding("hiding", "Скрытие VPN"),
     Masking("masking", "Маскировка"),

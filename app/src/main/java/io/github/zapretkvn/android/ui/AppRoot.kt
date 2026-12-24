@@ -67,6 +67,7 @@ import io.github.zapretkvn.android.ui.servers.SubscriptionsRoute
 import io.github.zapretkvn.android.ui.servers.ServersRoute
 import io.github.zapretkvn.android.ui.services.ServicesRoute
 import io.github.zapretkvn.android.ui.aboutus.AboutUsScreen
+import io.github.zapretkvn.android.ui.settings.SettingsPage
 import io.github.zapretkvn.android.ui.settings.SettingsPageRoute
 import io.github.zapretkvn.android.ui.settings.SettingsRoute
 import io.github.zapretkvn.android.ui.update.HomeWithUpdateBanner
@@ -175,6 +176,16 @@ fun ZapretRoot(deps: AppDependencies) {
     LifecycleStartEffect(deps.apps) {
         deps.apps.refreshIfPackagesChanged()
         onStopOrDispose { }
+    }
+
+    // A code of «Устройства» read by the scanner of the servers: the pairing goes on where the person can see it.
+    LaunchedEffect(deps.deviceLink, nav) {
+        deps.deviceLink.state.map { it.openPage }.distinctUntilChanged().collect { open ->
+            if (!open) return@collect
+            deps.deviceLink.pageOpened()
+            val page = Route.SettingsPage(SettingsPage.Devices.id)
+            if (navigator.top != page) navigator.push(page)
+        }
     }
 
     MessagesHost(deps, snackbarHostState)

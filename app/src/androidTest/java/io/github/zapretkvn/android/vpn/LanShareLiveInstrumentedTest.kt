@@ -35,7 +35,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * «Раздать VPN» on a device with REAL data: a VLESS server of the real test subscription (`/data/local/tmp/kvn-test-sub-body`,
+ * «Раздать VPN этого телефона» on a device with REAL data: a VLESS server of the real test subscription (`/data/local/tmp/kvn-test-sub-body`,
  * never printed), the real core, and an HTTP proxy client that comes to the device's home address the way a TV does. The port with
  * a login refuses a stranger, the port without one carries a real HTTPS answer, the core names the client. With `-e kvnShots 1` the
  * pages are photographed (`/data/local/tmp/kvn-share-*.png`).
@@ -131,9 +131,13 @@ class LanShareLiveInstrumentedTest {
             container.uiSettingsStore.setThemeMode(theme)
             shell("am start -n ${context.packageName}/io.github.zapretkvn.android.MainActivity")
             delay(4_000)
-            find("Раздать VPN", scroll = true)
+            find("Устройства", scroll = true)
             save("$name-home")
-            tap("Раздать VPN")
+            tap("Устройства")
+            delay(1_500)
+            save("$name-devices")
+            find("Раздать VPN этого телефона", scroll = true)
+            tap("Раздать VPN этого телефона")
             delay(1_500)
             for (kind in listOf("Телефон Android", "iPhone, iPad", "Компьютер", "Телевизор, приставка")) {
                 repeat(3) { scroll(forward = false); delay(500) }
@@ -148,10 +152,7 @@ class LanShareLiveInstrumentedTest {
                 delay(700)
                 save("$name-$id-3")
             }
-            shell("input keyevent KEYCODE_BACK")
-            delay(1_000)
-            shell("input keyevent KEYCODE_BACK")
-            delay(1_000)
+            repeat(3) { shell("input keyevent KEYCODE_BACK"); delay(1_000) }
         }
     }
 

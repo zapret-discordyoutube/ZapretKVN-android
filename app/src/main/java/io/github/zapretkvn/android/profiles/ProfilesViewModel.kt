@@ -115,6 +115,7 @@ class ProfilesViewModel internal constructor(
         private val serverLatencyStore: ServerLatencyStore? = null,
         private val serverCountryStore: ServerCountryStore? = null,
         private val pendingSubscriptionStore: SubscriptionSourceStore? = null,
+        private val deviceCode: (String) -> Boolean = { false },
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -134,6 +135,7 @@ class ProfilesViewModel internal constructor(
                     serverLatencyStore = serverLatencyStore,
                     serverCountryStore = serverCountryStore,
                     pendingSubscriptionStore = pendingSubscriptionStore,
+                    deviceCode = deviceCode,
                 )
             } as T
         }

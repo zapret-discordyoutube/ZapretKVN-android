@@ -2,7 +2,7 @@ package io.github.zapretkvn.android.ui.settings
 
 import androidx.compose.runtime.Immutable
 
-/** The kinds of device on the page «Раздать VPN»; the words for them stand on the screens of those devices (the twin of ShareGuide on Windows). */
+/** The kinds of device on the page «Раздать VPN этого телефона»; the words for them stand on the screens of those devices (the twin of ShareGuide on Windows). */
 enum class ShareKind(val id: String, val title: String) {
     Phone("phone", "Телефон Android"),
     IPhone("iphone", "iPhone, iPad"),
@@ -43,7 +43,7 @@ fun shareSteps(kind: ShareKind, ui: ShareUi): List<String> = buildList {
         ShareKind.Phone -> {
             add("Установите на второй телефон Zapret KVN. Подписка и ключи на нём не нужны.")
             add("Подключите его к той же сети Wi‑Fi, что и этот телефон.")
-            add("Откройте на нём Zapret KVN, вкладку «Подписки», нажмите «Добавить», затем «QR», и наведите камеру на код ниже.")
+            add("Откройте на нём Zapret KVN, «Настройки», «Устройства», нажмите «Сканировать QR-код» и наведите камеру на код ниже.")
             add("Выберите добавленный профиль и подключитесь.")
         }
         ShareKind.IPhone -> {
@@ -88,9 +88,9 @@ fun shareSeen(device: ShareDevice, nowMillis: Long): String {
     }
 }
 
-/** The row of the page in the list of settings and the tile on Home. */
+/** The sharing in a few words: the rows of «Устройства» and the tile on Home. */
 fun shareSummary(enabled: Boolean, open: Boolean): String = when {
-    !enabled -> "Выключено"
-    open -> "Включено, в домашней сети без пароля"
-    else -> "Включено, по логину и паролю"
+    !enabled -> "Раздача VPN выключена"
+    open -> "Раздача VPN включена, в домашней сети без пароля"
+    else -> "Раздача VPN включена, по логину и паролю"
 }

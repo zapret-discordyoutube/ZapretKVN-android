@@ -34,6 +34,7 @@ class LinkPhoneHost(
 
 /** A pairing on the screen. */
 class LinkPairingSession internal constructor(private val phone: LinkPhone, internal val connection: LinkConnection, private val machine: LinkPairing) {
+    val peerId: String get() = connection.peerId
     val peerName: String get() = connection.peer.name
     val status: PairingStatus get() = synchronized(machine) { machine.status }
     val digits: String get() = synchronized(machine) { machine.digits }

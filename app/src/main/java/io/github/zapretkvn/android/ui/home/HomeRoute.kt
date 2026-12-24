@@ -146,7 +146,7 @@ fun HomeRoute(deps: AppDependencies, nav: AppNavigation, padding: PaddingValues)
             onOpenServices = { nav.switchTab(AppTab.Services) },
             onOpenAboutUs = { nav.navigator.push(io.github.zapretkvn.android.ui.nav.Route.AboutUs) },
             onSendReport = deps.sendFailureReport,
-            onOpenShare = { nav.openSettingsPage(io.github.zapretkvn.android.ui.settings.SettingsPage.Share.id) },
+            onOpenDevices = { nav.openSettingsPage(io.github.zapretkvn.android.ui.settings.SettingsPage.Devices.id) },
             onEnableIpv6First = { deps.profiles.settings.setServerIpv6First(true) },
             onOpenWarpSetting = {
                 WarpOfferSpotlight.request()

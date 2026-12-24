@@ -105,16 +105,8 @@ fun SettingsMainScreen(
                 )
                 RowDivider()
                 SettingsRow(
-                    title = SettingsPage.Share.title,
-                    subtitle = ui.shareSummary,
-                    icon = ZapretIcons.Share,
-                    onClick = { onOpenPage(SettingsPage.Share) },
-                    modifier = Modifier.testTag("settings-share"),
-                )
-                RowDivider()
-                SettingsRow(
                     title = SettingsPage.Devices.title,
-                    subtitle = "Управлять VPN компьютера с телефона и наоборот",
+                    subtitle = "Компьютер, другой телефон, телевизор: управление и общий VPN. ${ui.shareSummary}",
                     icon = ZapretIcons.Servers,
                     onClick = { onOpenPage(SettingsPage.Devices) },
                     modifier = Modifier.testTag("settings-devices"),

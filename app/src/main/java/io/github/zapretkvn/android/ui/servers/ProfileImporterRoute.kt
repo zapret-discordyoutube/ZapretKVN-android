@@ -16,6 +16,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.journeyapps.barcodescanner.ScanContract
 import io.github.zapretkvn.android.importer.QR_PROMPT_IMPORT
 import io.github.zapretkvn.android.importer.qrScanOptions
@@ -91,15 +92,7 @@ internal fun rememberProfileImporter(
             },
         )
     }
-    subscriptionLinkPrompt?.let { prompt ->
-        UrlImportDialog(
-            initialUrl = prompt.url,
-            title = prompt.origin.title,
-            hideServerAddresses = hideServerAddresses,
-            onDismiss = viewModel::closeSubscriptionLinkPrompt,
-            onImport = viewModel::importPromptedSubscription,
-        )
-    }
+    subscriptionLinkPrompt?.let { SubscriptionPromptDialog(viewModel, it, hideServerAddresses) }
     if (qrSourceDialogOpen) {
         AlertDialog(
             onDismissRequest = { qrSourceDialogOpen = false },
@@ -161,4 +154,22 @@ internal fun rememberProfileImporter(
             askPhone = { phoneDialogOpen = true },
         )
     }
+}
+
+/** The form for a subscription link read from a code, on a page that has no importer of its own («Устройства»). */
+@Composable
+internal fun SubscriptionPromptHost(viewModel: ProfilesViewModel) {
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    state.subscriptionLinkPrompt?.let { SubscriptionPromptDialog(viewModel, it, state.settings.hideServerAddresses) }
+}
+
+@Composable
+private fun SubscriptionPromptDialog(viewModel: ProfilesViewModel, prompt: SubscriptionLinkPrompt, hideServerAddresses: Boolean) {
+    UrlImportDialog(
+        initialUrl = prompt.url,
+        title = prompt.origin.title,
+        hideServerAddresses = hideServerAddresses,
+        onDismiss = viewModel::closeSubscriptionLinkPrompt,
+        onImport = viewModel::importPromptedSubscription,
+    )
 }

@@ -179,8 +179,8 @@ data class HomeUi(
     val warpOffer: Boolean = false,
     /** Подсказка «IPv4 не ответил, у сервера есть IPv6»; null — нечего показать. */
     val ipv6Offer: Ipv6OfferUi? = null,
-    /** «Раздать VPN»: включено ли (владелец 2026-12-21: экран раздачи открывается и с Главной). */
-    val shareSummary: String = "Выключено",
+    /** Плитка «Устройства»: включена ли раздача VPN (владелец 2026-12-21: она видна и с Главной; с 2026-12-24 всё живёт на одной странице). */
+    val shareSummary: String = "Раздача VPN выключена",
 )
 
 class HomeCallbacks(
@@ -205,7 +205,7 @@ class HomeCallbacks(
     val onEnableIpv6First: () -> Unit = {},
     /** «О нас» at the bottom of Home (owner 2026-12-19: moved out of the bottom bar). */
     val onOpenAboutUs: () -> Unit = {},
-    val onOpenShare: () -> Unit = {},
+    val onOpenDevices: () -> Unit = {},
 )
 
 /**
@@ -281,18 +281,17 @@ fun HomeScreen(
         item(key = "shortcuts", contentType = "shortcuts") {
             Shortcuts(ui, callbacks, modifier = Modifier.animateItem())
         }
-        if (ui.stage != HomeStage.NoProfile) {
-            item(key = "share", contentType = "shortcuts") {
-                ShortcutTile(
-                    title = "Раздать VPN",
-                    value = ui.shareSummary,
-                    detail = "Телефону, компьютеру, телевизору или приставке в вашей домашней сети",
-                    icon = ZapretIcons.Wifi,
-                    color = ZapretColors.accent.session,
-                    onClick = callbacks.onOpenShare,
-                    modifier = Modifier.fillMaxWidth().animateItem().testTag("home-share"),
-                )
-            }
+        // Without a subscription too (2026-12-24): a phone may live on the VPN of the PC alone.
+        item(key = "devices", contentType = "shortcuts") {
+            ShortcutTile(
+                title = "Устройства",
+                value = ui.shareSummary,
+                detail = "Компьютер, другой телефон, телевизор или приставка: управление и общий VPN",
+                icon = ZapretIcons.Servers,
+                color = ZapretColors.accent.session,
+                onClick = callbacks.onOpenDevices,
+                modifier = Modifier.fillMaxWidth().animateItem().testTag("home-devices"),
+            )
         }
         // Owner 2026-12-19: «О нас» left the bottom bar (its place went to «Подписки») and lives here, at the end of Home.
         item(key = "about", contentType = "shortcuts") {

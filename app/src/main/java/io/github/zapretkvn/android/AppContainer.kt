@@ -689,6 +689,7 @@ class AppContainer(
             serverLatencyStore,
             serverCountryStore,
             pendingSubscriptionStore,
+            deviceLink::takeCode,
         )
 
     val appsViewModelFactory: AppsViewModel.Factory

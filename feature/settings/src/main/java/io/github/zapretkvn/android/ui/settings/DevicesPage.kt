@@ -42,7 +42,7 @@ import io.github.zapretkvn.core.designsystem.ZapretIcons
 data class DeviceUi(val id: String, val name: String, val online: Boolean, val picked: Boolean)
 data class FoundUi(val id: String, val name: String, val address: String)
 data class RemoteServerUi(val id: String, val name: String, val detail: String, val current: Boolean)
-data class HotspotUi(val possible: Boolean, val on: Boolean, val name: String?, val password: String?)
+data class HotspotUi(val possible: Boolean, val on: Boolean, val name: String?, val password: String?, val busy: Boolean = false, /** The PC runs in the TUN mode: its network has the VPN at once. */ val vpn: Boolean = false)
 
 /** The picked PC as its own state says it. */
 data class RemoteUi(
@@ -75,6 +75,12 @@ data class DevicesUi(
     val pairing: PairingUi?,
     val busy: Boolean,
     val message: String?,
+    /** The PC added a moment ago; null: nothing to offer. */
+    val offer: String? = null,
+    /** The name of the Wi-Fi network read from a code. */
+    val wifi: String? = null,
+    /** «Раздача VPN …»: the sharing of this phone in a few words. */
+    val shareSummary: String = "",
 )
 
 class DevicesActions(
@@ -94,10 +100,16 @@ class DevicesActions(
     val onHotspot: (Boolean) -> Unit,
     val onJoinHotspot: () -> Unit,
     val onUsePc: () -> Unit,
+    val onOffer: (accepted: Boolean) -> Unit,
+    val onWifi: (join: Boolean) -> Unit,
+    val onOpenShare: () -> Unit,
     val onMessageShown: () -> Unit,
 )
 
-/** «Устройства» (owner 2026-12-22): the PCs paired with this phone, the control of the picked one, the way to add another. */
+/**
+ * «Устройства» (owner 2026-12-22): the PCs paired with this phone, the control of the picked one, the way to add another. Since 2026-12-24 the one page
+ * for everything between devices: the internet through a PC and the VPN share of this phone start here too.
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DevicesScreen(contentPadding: PaddingValues, ui: DevicesUi, actions: DevicesActions) {
@@ -105,6 +117,16 @@ fun DevicesScreen(contentPadding: PaddingValues, ui: DevicesUi, actions: Devices
     var choosing by rememberSaveable { mutableStateOf(false) }
     if (choosing) ui.remote?.takeIf { it.allowed }?.let { ServerSheet(it, ui.busy, actions, onClose = { choosing = false }) }
     ui.pairing?.let { PairingDialog(it, actions) }
+    ui.offer?.let { name -> OfferDialog(name, actions) }
+    ui.wifi?.let { name ->
+        AlertDialog(
+            onDismissRequest = { actions.onWifi(false) },
+            title = { Text("Подключиться к Wi‑Fi «$name»?") },
+            text = { Text("Это сеть компьютера. Когда телефон подключится к ней, вернитесь сюда: здесь можно управлять компьютером и выходить через него в интернет.") },
+            confirmButton = { TextButton(onClick = { actions.onWifi(true) }) { Text("Подключиться") } },
+            dismissButton = { TextButton(onClick = { actions.onWifi(false) }) { Text("Отмена") } },
+        )
+    }
     ui.message?.let { text ->
         AlertDialog(onDismissRequest = actions.onMessageShown, text = { Text(text) }, confirmButton = { TextButton(onClick = actions.onMessageShown) { Text("Понятно") } })
     }
@@ -147,15 +169,24 @@ fun DevicesScreen(contentPadding: PaddingValues, ui: DevicesUi, actions: Devices
         item(key = "add", contentType = "card") {
             ZapretCard {
                 CardTitle("Добавить компьютер", icon = ZapretIcons.Add)
-                HintText("На компьютере откройте Zapret KVN, страницу «Устройства». Телефон и компьютер должны быть в одной сети. Если сети разные, включите на компьютере точку доступа и подключитесь к ней.")
+                HintText("Откройте на компьютере Zapret KVN, страницу «Устройства», и наведите камеру на код. Одно подключение даёт и управление, и интернет через компьютер. Нужна одна сеть: домашняя или Wi‑Fi самого компьютера.")
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
                     Button(onClick = actions.onScan, modifier = Modifier.testTag("device-scan")) { Text("Сканировать QR-код") }
                     OutlinedButton(onClick = actions.onSearch, enabled = !ui.searching, modifier = Modifier.testTag("device-search")) { Text(if (ui.searching) "Ищу…" else "Найти в сети") }
                 }
                 ui.found?.let { found ->
-                    if (found.isEmpty()) HintText("Никого не видно. Проверьте, что на компьютере открыта страница «Устройства».")
+                    if (found.isEmpty()) HintText("Никого не видно. Проверьте, что телефон и компьютер в одной сети и на компьютере открыта страница «Устройства».")
                     found.forEach { pc -> SettingsRow(title = pc.name, subtitle = pc.address, onClick = { actions.onPair(pc.id) }) }
                 }
+            }
+        }
+        item(key = "share", contentType = "rows") {
+            RowsCard {
+                SettingsRow(
+                    title = SettingsPage.Share.title,
+                    subtitle = ui.shareSummary + ". Другой телефон, компьютер, телевизор или приставка выходят в интернет через этот телефон",
+                    icon = ZapretIcons.Share, onClick = actions.onOpenShare, modifier = Modifier.testTag("device-share"),
+                )
             }
         }
         item(key = "rights", contentType = "rows") {
@@ -199,6 +230,17 @@ private fun PairingDialog(pairing: PairingUi, actions: DevicesActions) {
         },
         confirmButton = { TextButton(onClick = actions.onConfirm, enabled = pairing.digits.isNotEmpty() && !pairing.confirmed) { Text("Совпадают") } },
         dismissButton = { TextButton(onClick = actions.onReject) { Text("Отмена") } },
+    )
+}
+
+@Composable
+private fun OfferDialog(name: String, actions: DevicesActions) {
+    AlertDialog(
+        onDismissRequest = { actions.onOffer(false) },
+        title = { Text("«$name» добавлен") },
+        text = { Text("Теперь телефон и компьютер могут управлять друг другом. Телефон может ещё и выходить в интернет через VPN этого компьютера: свой ключ не нужен. Если на телефоне включён VPN, он переключится на компьютер. Это же есть на странице «Устройства».") },
+        confirmButton = { TextButton(onClick = { actions.onOffer(true) }, modifier = Modifier.testTag("device-offer-use")) { Text("Выходить через компьютер") } },
+        dismissButton = { TextButton(onClick = { actions.onOffer(false) }) { Text("Не сейчас") } },
     )
 }
 
@@ -263,7 +305,7 @@ private fun HomeSharing(remote: RemoteUi, busy: Boolean, actions: DevicesActions
             RowDivider()
             SwitchRow(
                 title = "Точка доступа Wi‑Fi на компьютере",
-                subtitle = if (hotspot.on) "Сеть включена. Для VPN подключитесь к ней и нажмите «Выходить в интернет через этот компьютер»" else "Телефон подключается к Wi‑Fi компьютера, даже если вы в разных домашних сетях",
+                subtitle = if (hotspot.busy) "Компьютер переключает сеть, это до 20 секунд…" else if (hotspot.on && hotspot.vpn) "Сеть включена, и VPN в ней есть сразу: просто подключитесь к ней" else if (hotspot.on) "Сеть включена. Для VPN подключитесь к ней и нажмите «Выходить в интернет через этот компьютер»" else "Телефон подключается к Wi‑Fi компьютера, даже если вы в разных домашних сетях",
                 icon = ZapretIcons.Wifi, checked = hotspot.on, enabled = !busy, onCheckedChange = actions.onHotspot, modifier = Modifier.testTag("device-hotspot"),
             )
             if (hotspot.name != null) {

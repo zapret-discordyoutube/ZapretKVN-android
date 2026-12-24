@@ -31,7 +31,7 @@ data class SettingsMainUi(
     val advancedSummary: String,
     val subscriptionUpdateHours: Int = SubscriptionAutoUpdate.DEFAULT_HOURS,
     val maskingSummary: String = "Выключена",
-    val shareSummary: String = "Выключено",
+    val shareSummary: String = "Раздача VPN выключена",
 )
 
 fun buildSettingsMain(

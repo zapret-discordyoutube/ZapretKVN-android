@@ -82,7 +82,7 @@ class ProfileSettingsActions internal constructor(
         apply("Смена страны сервиса") { settingsStore.setSlotCountry(serviceId, flag) }
 
     fun setLanShare(enabled: Boolean) =
-        apply("Раздача прокси в домашнюю сеть") { settingsStore.setLanShare(enabled) }
+        apply("Раздача VPN в домашнюю сеть") { settingsStore.setLanShare(enabled) }
 
     /** Без перезапуска: связь с компьютером живёт вне VPN и читает настройки сразу. */
     fun setAllowDeviceControl(enabled: Boolean) = apply { settingsStore.setAllowDeviceControl(enabled) }
@@ -92,7 +92,7 @@ class ProfileSettingsActions internal constructor(
         apply("Раздача без пароля в домашней сети") { settingsStore.setLanShareOpen(enabled) }
 
     fun renewLanShareLogin() =
-        apply("Новый логин раздачи прокси") { settingsStore.renewLanShareLogin() }
+        apply("Новый логин раздачи VPN") { settingsStore.renewLanShareLogin() }
 
     fun setBlockQuic(enabled: Boolean) =
         apply("Смена блокировки QUIC") { settingsStore.setBlockQuic(enabled) }

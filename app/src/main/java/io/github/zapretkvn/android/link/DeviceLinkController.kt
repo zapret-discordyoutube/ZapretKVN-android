@@ -34,6 +34,7 @@ import io.github.zapretkvn.devicelink.LinkPhone
 import io.github.zapretkvn.devicelink.LinkPhoneHost
 import io.github.zapretkvn.devicelink.LinkRefusedException
 import io.github.zapretkvn.devicelink.PairingStatus
+import io.github.zapretkvn.devicelink.WifiCode
 import io.github.zapretkvn.devicelink.flag
 import io.github.zapretkvn.devicelink.text
 import java.io.Closeable
@@ -86,7 +87,15 @@ data class DeviceLinkState(
     val pairing: LinkPairingSession? = null,
     /** Changes with every step of [pairing]: the session itself is the same object. */
     val pairingStep: Int = 0,
+    /** The PC added a moment ago: the page offers to go to the internet through it. */
+    val offer: LinkPeer? = null,
+    /** The Wi-Fi code read by the scanner of the app. */
+    val wifi: WifiCode? = null,
+    /** A code of this page was read somewhere else in the app: open the page. */
+    val openPage: Boolean = false,
     val busy: Boolean = false,
+    /** The PC is turning its hotspot on or off: Windows needs up to 20 s for it. */
+    val hotspotBusy: Boolean = false,
     val message: String? = null,
 )
 
@@ -413,7 +422,7 @@ class DeviceLinkController(
     fun command(method: String, args: JsonObject = JsonObject(emptyMap())) {
         val id = mutableState.value.picked ?: return
         if (mutableState.value.busy) return
-        mutableState.update { it.copy(busy = true) }
+        mutableState.update { it.copy(busy = true, hotspotBusy = method == "hotspot.set") }
         background {
             try {
                 val answer = phone.ask(id, method, args) as? JsonObject
@@ -431,7 +440,7 @@ class DeviceLinkController(
                 val leaving = method == "hotspot.set" && !args.flag("on") && error !is LinkRefusedException
                 if (!leaving) mutableState.update { it.copy(message = words(error)) }
             } finally {
-                mutableState.update { it.copy(busy = false) }
+                mutableState.update { it.copy(busy = false, hotspotBusy = false) }
             }
         }
     }
@@ -439,6 +448,7 @@ class DeviceLinkController(
     /**
      * «Выходить в интернет через этот компьютер»: the PC gives this phone a login of its VPN share (as its QR code does), it is kept as an ordinary
      * server «Компьютер …» and connected. Works over the PC's hotspot too, also when the PC is in the proxy mode. [start] runs on the main thread.
+     * The PC may restart its VPN to let the phone in: an answer that does not come is asked for again until the time is over.
      */
     fun usePc(start: (profileId: String) -> Unit) {
         val id = mutableState.value.picked ?: return
@@ -446,12 +456,16 @@ class DeviceLinkController(
         mutableState.update { it.copy(busy = true) }
         background {
             try {
+                if ((phone.ask(id, "state.get") as? JsonObject)?.get("vpn") == JsonPrimitive("off")) {
+                    mutableState.update { it.copy(message = "VPN на компьютере выключен. Подключите его кнопкой «Подключить VPN» и повторите") }
+                    return@background
+                }
                 // a share that has just been switched on needs a few seconds before it takes the phone
                 val until = System.nanoTime() + SHARE_READY_NANOS
-                var login = phone.ask(id, "share.login") as? JsonObject
-                while (login?.flag("ready") == false && System.nanoTime() < until) {
+                var login = askLogin(id, until)
+                while (login?.flag("ready") != true && System.nanoTime() < until) {
                     Thread.sleep(1_000)
-                    login = phone.ask(id, "share.login") as? JsonObject
+                    login = askLogin(id, until)
                 }
                 val profile = login?.takeIf { it.flag("ready") }?.let { answer -> runBlocking { keepPc(answer, mutableState.value.peers.first { it.id == id }.address) } }
                 if (profile == null) mutableState.update { it.copy(message = "Компьютер ещё не раздаёт VPN. Проверьте, что VPN на нём подключён, и повторите") }
@@ -462,6 +476,14 @@ class DeviceLinkController(
                 mutableState.update { it.copy(busy = false) }
             }
         }
+    }
+
+    /** Null: the PC is busy restarting its VPN. A refusal, or silence at the end of the time, goes to the person. */
+    private fun askLogin(id: String, until: Long): JsonObject? = try {
+        phone.ask(id, "share.login") as? JsonObject
+    } catch (error: IOException) {
+        if (error is LinkRefusedException || System.nanoTime() >= until) throw error
+        null
     }
 
     /** One profile per PC: a new address (its Wi-Fi hotspot) or a new login replaces the old one. */
@@ -500,24 +522,43 @@ class DeviceLinkController(
         return true
     }
 
+    /** Any scanner of the app may read a code of this page. False: the text is neither an invitation of a PC nor a Wi-Fi code. */
+    fun takeCode(text: String): Boolean {
+        val code = text.trim()
+        if (!pairByCode(code)) {
+            val wifi = WifiCode.parse(code) ?: return false
+            mutableState.update { it.copy(wifi = wifi) }
+        }
+        mutableState.update { it.copy(openPage = true) }
+        return true
+    }
+
+    fun pageOpened() = mutableState.update { it.copy(openPage = false) }
+    fun consumeWifi() = mutableState.update { it.copy(wifi = null) }
+
+    /** The answer to «Выходить в интернет через этот компьютер» after a pairing; null: not now. */
+    fun answerOffer(start: ((profileId: String) -> Unit)?) {
+        val peer = mutableState.value.offer ?: return
+        mutableState.update { it.copy(offer = null) }
+        if (start != null) { pick(peer.id); usePc(start) }
+    }
+
     private fun pairing(start: () -> Unit) = background {
         try {
             phone.start()
             start()
         } catch (error: IOException) {
-            mutableState.update { it.copy(message = "Компьютер не ответил. Проверьте, что телефон и компьютер в одной сети и на компьютере открыта страница «Устройства»") }
+            mutableState.update { it.copy(message = "Компьютер не ответил. Проверьте, что телефон и компьютер в одной сети и на компьютере открыт Zapret KVN") }
         }
     }
 
     private fun pairingMoved(session: LinkPairingSession) {
-        val over = when (session.status) {
-            PairingStatus.Paired -> "«${session.peerName}» добавлен"
-            PairingStatus.Failed -> "Не добавлено: ${session.why}"
-            else -> null
-        }
         mutableState.update {
-            if (over == null) it.copy(pairing = session, pairingStep = it.pairingStep + 1)
-            else it.copy(pairing = null, found = null, message = over)
+            when (session.status) {
+                PairingStatus.Paired -> it.copy(pairing = null, found = null, offer = it.peers.firstOrNull { peer -> peer.id == session.peerId })
+                PairingStatus.Failed -> it.copy(pairing = null, found = null, message = "Не добавлено: ${session.why}")
+                else -> it.copy(pairing = session, pairingStep = it.pairingStep + 1)
+            }
         }
     }
 
@@ -531,7 +572,7 @@ class DeviceLinkController(
         "denied" -> "На компьютере запрещено управление"
         "unpaired" -> "Компьютер забыл этот телефон: добавьте его заново"
         "no-server" -> "На компьютере нет такого сервера"
-        "limit" -> "Через компьютер уже выходят в интернет столько устройств, сколько разрешает тариф. Уберите лишний телефон на компьютере, страница «Раздать VPN»"
+        "limit" -> "Через компьютер уже выходят в интернет столько устройств, сколько разрешает тариф. Уберите лишнее на компьютере, страница «Устройства»"
         "hotspot" -> "Точка доступа не включилась: причина показана на компьютере"
         "unknown" -> "На компьютере старая версия программы"
         else -> "Компьютер не смог выполнить команду"

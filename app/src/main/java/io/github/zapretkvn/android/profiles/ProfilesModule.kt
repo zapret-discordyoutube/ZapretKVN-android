@@ -50,6 +50,7 @@ internal class ProfilesModule(
             serverLatencyStore: ServerLatencyStore?,
             serverCountryStore: ServerCountryStore?,
             pendingSubscriptionStore: SubscriptionSourceStore? = null,
+            deviceCode: (String) -> Boolean = { false },
         ): ProfilesModule {
             val state = MutableStateFlow(ProfilesUiState())
             val operations = ProfilesOperations(state, scope)
@@ -101,6 +102,7 @@ internal class ProfilesModule(
                 vpn = vpn,
                 settings = settingsPort,
                 pending = pendingSubscriptionStore?.let(::PendingSubscriptions),
+                deviceCode = deviceCode,
             )
             if (pendingSubscriptionStore != null) {
                 // Запомненные при отказе без VPN подписки повторяются, как только VPN подключился
