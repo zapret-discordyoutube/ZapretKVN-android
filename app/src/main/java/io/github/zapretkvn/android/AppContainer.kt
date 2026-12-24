@@ -559,6 +559,17 @@ class AppContainer(
             vpnController.state.first { it is VpnConnectionState.Connected }
             runCatching { serverIdBackfill.runOnce() }
         }
+        // The end of a Tailscale login that worked is told once; the VPN goes on without it.
+        backgroundScope.launch {
+            val notifier = io.github.zapretkvn.android.tailnet.TailnetNotifier(appContext)
+            vpnController.tailnet.collect { state ->
+                when (io.github.zapretkvn.android.tailnet.TailnetLoginNotice.next(uiSettingsStore.settings.first().tailscaleLoggedIn, state)) {
+                    io.github.zapretkvn.android.tailnet.TailnetLoginNotice.Step.Remember -> { uiSettingsStore.setTailscaleLoggedIn(true); notifier.cancel() }
+                    io.github.zapretkvn.android.tailnet.TailnetLoginNotice.Step.Notify -> { uiSettingsStore.setTailscaleLoggedIn(false); notifier.loginEnded() }
+                    null -> Unit
+                }
+            }
+        }
         // Выбор сервисов для проверки и состояние VPN доходят до проб без обращения к хранилищу.
         backgroundScope.launch {
             uiSettingsStore.settings.map { it.serviceChecks }.distinctUntilChanged()

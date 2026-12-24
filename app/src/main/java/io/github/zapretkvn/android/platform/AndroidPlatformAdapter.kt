@@ -286,7 +286,7 @@ internal class AndroidPlatformAdapter(
     override fun startNeighborMonitor(listener: NeighborUpdateListener) = Unit
     override fun closeNeighborMonitor(listener: NeighborUpdateListener) = Unit
 
-    // SSH-сервер, Tailscale и bridge ядра на телефоне не используются.
+    // SSH-сервер и bridge ядра на телефоне не используются. Имя узла Tailscale задаёт сам конфиг (TailscaleOverlay).
     override fun usePlatformShell(): Boolean = false
     override fun checkPlatformShell() = unsupported("platform shell")
     override fun openShellSession(

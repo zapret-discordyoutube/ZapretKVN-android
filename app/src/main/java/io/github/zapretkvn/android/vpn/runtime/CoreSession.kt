@@ -6,6 +6,7 @@ import io.github.zapretkvn.android.config.OutboundDescription
 import io.github.zapretkvn.android.diagnostics.RuntimeLog
 import io.github.zapretkvn.android.config.ParsedConfig
 import io.github.zapretkvn.android.config.SelectorGroup
+import io.github.zapretkvn.android.config.TailscaleOverlay
 import io.github.zapretkvn.android.diagnostics.CoreDiagnosticBatchCollector
 import io.github.zapretkvn.android.diagnostics.VpnRuntimeMetrics
 import io.github.zapretkvn.android.diagnostics.VpnTestHooks
@@ -29,6 +30,9 @@ import io.github.zapretkvn.android.slots.ServiceSlotRouter
 import io.github.zapretkvn.android.slots.SlotCatalog
 import io.github.zapretkvn.android.slots.SlotPlan
 import io.github.zapretkvn.android.slots.SlotTraffic
+import io.github.zapretkvn.android.tailnet.TailnetPhase
+import io.github.zapretkvn.android.tailnet.TailnetState
+import io.github.zapretkvn.android.tailnet.TailnetStatusReader
 import io.github.zapretkvn.android.vpn.RuntimeSelectorGroup
 import io.github.zapretkvn.android.vpn.VpnController
 import io.github.zapretkvn.android.vpn.withRelayHistory
@@ -45,6 +49,9 @@ import io.nekohasekai.libbox.OutboundGroupIterator
 import io.nekohasekai.libbox.StatusMessage
 import io.nekohasekai.libbox.StringIterator
 import io.nekohasekai.libbox.SystemProxyStatus
+import io.nekohasekai.libbox.TailscaleStatusHandler
+import io.nekohasekai.libbox.TailscaleStatusSubscription
+import io.nekohasekai.libbox.TailscaleStatusUpdate
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicBoolean
@@ -97,6 +104,8 @@ internal class CoreSession(
     val appsFamily: String = "auto",
     /** Whether the DNS of this session already hands apps IPv4 answers only (the switch, or a naive line, see NaiveIpv4Policy). */
     val dnsIpv4Applied: Boolean = false,
+    /** The Tailscale node runs inside this core. */
+    val tailnetOn: Boolean = false,
 ) : AutoCloseable {
     /** JSON профиля этой сессии (текст [profileConfig]). */
     val profileJson: String get() = profileConfig.raw
@@ -684,6 +693,43 @@ internal class CoreSession(
         }
     }
 
+    private var tailnetStatus: TailscaleStatusSubscription? = null
+
+    /** The words of the Tailscale node come by themselves when they change: a subscription on the group client, no asking by a timer. */
+    @Synchronized
+    fun openTailnet() {
+        if (!tailnetOn || closing.get() || tailnetStatus != null) return
+        controller.publishTailnet(generation, TailnetState(TailnetPhase.Starting))
+        val handler = object : TailscaleStatusHandler {
+            override fun onStatusUpdate(status: TailscaleStatusUpdate?) {
+                if (closing.get()) return
+                val state = status?.endpoints()?.let(TailnetStatusReader::read) ?: return
+                if (state.phase != controller.tailnet.value.phase) RuntimeLog.app(4, "Tailscale: ${state.phase}, устройств ${state.devices.size}")
+                controller.publishTailnet(generation, state)
+            }
+
+            override fun onError(message: String?) {
+                if (!closing.get()) RuntimeLog.app(3, "Tailscale: состояние недоступно: $message")
+            }
+        }
+        tailnetStatus = runCatching { groupClient?.subscribeTailscaleStatus(handler) }
+            .onFailure { RuntimeLog.app(3, "Tailscale: подписка на состояние не открылась: ${it.message}") }.getOrNull()
+    }
+
+    /** Removes this phone from the person's tailnet; the files of the login go at the next start. */
+    fun logoutTailnet() {
+        if (!tailnetOn || closing.get()) return
+        runCatching { groupClient?.tailscaleLogout(TailscaleOverlay.TAG) }.onFailure { RuntimeLog.app(3, "Tailscale: выход: ${it.message}") }
+    }
+
+    @Synchronized
+    private fun closeTailnet() {
+        if (!tailnetOn) return
+        runCatching { tailnetStatus?.close() }
+        tailnetStatus = null
+        controller.publishTailnet(generation, TailnetState())
+    }
+
     @Synchronized
     fun openStatusClient() {
         if (closing.get() || statusClient != null) return
@@ -873,6 +919,7 @@ internal class CoreSession(
                 jobs.forEach(Job::cancel)
             }
             timedStopStage("close_clients", "Отключение клиентов libbox") {
+                closeTailnet()
                 closeStatusClient()
                 closeSpeedMonitorClient()
                 synchronized(this) { closeTrafficClientLocked() }
@@ -921,7 +968,7 @@ internal class CoreSession(
         const val STATUS_INTERVAL_NANOS = 1_000_000_000L
 
         /** Outbounds that do not go through the line (zero_down counts only flows through the tunnel). */
-        val NOT_THROUGH_TUNNEL = setOf("block", "dns-out", "dns", "reject")
+        val NOT_THROUGH_TUNNEL = setOf("block", "dns-out", "dns", "reject", TailscaleOverlay.TAG)
 
         /** Отсчёт «умной проверки»: окно 20 с — это 4 отсчёта. */
         const val SPEED_MONITOR_INTERVAL_NANOS = 5_000_000_000L

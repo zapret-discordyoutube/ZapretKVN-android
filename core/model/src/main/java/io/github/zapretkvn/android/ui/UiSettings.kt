@@ -82,6 +82,15 @@ data class UiSettings(
     val allowDeviceControl: Boolean = true,
     /** «Всегда доступен»: a permanent notification keeps this phone reachable for a paired PC while the VPN is off and the app is closed. */
     val deviceLinkAlways: Boolean = false,
+    /** Tailscale inside the core (owner 2026-12-24, docs/TAILSCALE.md): the person's own devices open while the VPN is on. Off by default. */
+    val tailscale: Boolean = false,
+    /** The home network's own names: this domain is asked at this tailnet address. Both or none. */
+    val tailscaleHomeDomain: String = "",
+    val tailscaleHomeDns: String = "",
+    /** The next start forgets the login (the person left Tailscale, or its files are damaged). */
+    val tailscaleReset: Boolean = false,
+    /** The login worked once: its end is worth one notice. */
+    val tailscaleLoggedIn: Boolean = false,
     val dnsOverride: DnsOverride = DnsOverride(),
     val updateChannel: UpdateChannel = UpdateChannel.Stable,
     val vpnHiding: VpnHidingOptions = VpnHidingOptions(),

@@ -188,6 +188,16 @@ fun ZapretRoot(deps: AppDependencies) {
         }
     }
 
+    // The page a notification leads to («Войдите в Tailscale снова»).
+    LaunchedEffect(deps.vpn, nav) {
+        deps.vpn.pageRequest.collect { id ->
+            if (id == null) return@collect
+            deps.vpn.requestPage(null)
+            val page = Route.SettingsPage(id)
+            if (navigator.top != page) navigator.push(page)
+        }
+    }
+
     MessagesHost(deps, snackbarHostState)
 
     Box(Modifier.fillMaxSize()) {

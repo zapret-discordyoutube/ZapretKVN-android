@@ -252,6 +252,11 @@ class MainActivity : ComponentActivity() {
             if (updateController.state.value is UpdateState.Ready) requestUpdateInstall() else installWhenReady = true
             return
         }
+        if (intent.action == ACTION_OPEN_TAILSCALE) {
+            intent.action = null
+            vpnController.requestPage(io.github.zapretkvn.android.ui.settings.SettingsPage.Tailscale.id)
+            return
+        }
         if (intent.action == ACTION_SAVE_DIAGNOSTIC) {
             intent.action = null
             saveDiagnosticToDownloads()
@@ -369,6 +374,7 @@ class MainActivity : ComponentActivity() {
         const val EXTRA_PROFILE_ID = "profile_id"
 
         /** Нажатие на уведомление «Обновление готово — нажмите, чтобы установить». */
+        const val ACTION_OPEN_TAILSCALE = "io.github.zapretkvn.android.action.OPEN_TAILSCALE"
         const val ACTION_INSTALL_UPDATE = "io.github.zapretkvn.android.action.INSTALL_UPDATE"
 
         /** Действие окна отправки диагностики «Сохранить в Загрузки» (Android 14+), см. [DiagnosticDownloadsSaver]. */

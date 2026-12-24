@@ -94,6 +94,15 @@ class ProfileSettingsActions internal constructor(
     fun renewLanShareLogin() =
         apply("Новый логин раздачи VPN") { settingsStore.renewLanShareLogin() }
 
+    fun setTailscale(enabled: Boolean) =
+        apply("Смена Tailscale") { settingsStore.setTailscale(enabled) }
+
+    fun setTailscaleHomeNames(domain: String, dns: String) =
+        apply("Смена домашних имён Tailscale") { settingsStore.setTailscaleHomeNames(domain, dns) }
+
+    fun resetTailscale(keepOn: Boolean) =
+        apply("Сброс входа в Tailscale") { settingsStore.resetTailscale(keepOn) }
+
     fun setBlockQuic(enabled: Boolean) =
         apply("Смена блокировки QUIC") { settingsStore.setBlockQuic(enabled) }
 

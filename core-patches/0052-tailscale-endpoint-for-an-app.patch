@@ -1,0 +1,334 @@
+diff --git a/common/trafficcontrol/manager.go b/common/trafficcontrol/manager.go
+index 60b47844..ba4c292f 100644
+--- a/common/trafficcontrol/manager.go
++++ b/common/trafficcontrol/manager.go
+@@ -188,9 +188,10 @@ func (m *Manager) Clear() {
+ }
+ 
+ // IsProxyOutboundType: соединение идёт через прокси, а не напрямую, не в block и не в DNS.
++// Tailscale leads to the person's own devices, not through the VPN server: a computer that is off at home says nothing about the server.
+ func IsProxyOutboundType(outboundType string) bool {
+ 	switch outboundType {
+-	case "", "direct", "block", "dns":
++	case "", "direct", "block", "dns", "tailscale":
+ 		return false
+ 	default:
+ 		return true
+diff --git a/common/trafficcontrol/proxy_total_test.go b/common/trafficcontrol/proxy_total_test.go
+index 200ef87a..39a9db19 100644
+--- a/common/trafficcontrol/proxy_total_test.go
++++ b/common/trafficcontrol/proxy_total_test.go
+@@ -54,7 +54,7 @@ func atomicOf(value int64) *atomic.Int64 {
+ }
+ 
+ func TestIsProxyOutboundType(t *testing.T) {
+-	for _, value := range []string{"", "direct", "block", "dns"} {
++	for _, value := range []string{"", "direct", "block", "dns", "tailscale"} {
+ 		if IsProxyOutboundType(value) {
+ 			t.Fatalf("%q must not be proxy", value)
+ 		}
+diff --git a/option/tailscale.go b/option/tailscale.go
+index 1e440f7c..763380aa 100644
+--- a/option/tailscale.go
++++ b/option/tailscale.go
+@@ -34,6 +34,7 @@ type TailscaleEndpointOptions struct {
+ 	UDPTimeout                 UDPTimeoutCompat           `json:"udp_timeout,omitempty"`
+ 	SSHServer                  *TailscaleSSHServerOptions `json:"ssh_server,omitempty"`
+ 	TaildropDirectory          string                     `json:"taildrop_directory,omitempty"`
++	TaildropDisabled           bool                       `json:"taildrop_disabled,omitempty"`
+ }
+ 
+ type _TailscaleSSHServerOptions struct {
+diff --git a/protocol/tailscale/endpoint.go b/protocol/tailscale/endpoint.go
+index ca2f84b7..e006a947 100644
+--- a/protocol/tailscale/endpoint.go
++++ b/protocol/tailscale/endpoint.go
+@@ -122,6 +122,7 @@ type Endpoint struct {
+ 	sshServerInstance *tailssh.Server
+ 	sshServerOptions  *option.TailscaleSSHServerOptions
+ 	taildrop          *taildropManager
++	taildropDisabled  bool
+ 
+ 	systemInterface     bool
+ 	systemInterfaceName string
+@@ -241,6 +242,7 @@ func NewEndpoint(ctx context.Context, router adapter.Router, logger log.ContextL
+ 		relayServerStaticEndpoints: options.RelayServerStaticEndpoints,
+ 		sshServerOptions:           options.SSHServer,
+ 		taildrop:                   newTaildropManager(ctx, logger, tag, taildropDirectory, platformInterface),
++		taildropDisabled:           options.TaildropDisabled,
+ 		udpTimeout:                 udpTimeout,
+ 		icmpTimeout:                C.ICMPTimeout,
+ 		systemInterface:            options.SystemInterface,
+@@ -264,7 +266,7 @@ func (t *Endpoint) Start(stage adapter.StartStage, scope *adapter.Scope) error {
+ 		if mkdirErr != nil {
+ 			return E.Cause(mkdirErr, "create state directory")
+ 		}
+-		if !version.IsAppleTV() {
++		if !version.IsAppleTV() && !t.taildropDisabled {
+ 			mkdirErr = filemanager.MkdirAll(t.ctx, t.taildrop.directory, 0o700)
+ 			if mkdirErr != nil {
+ 				return E.Cause(mkdirErr, "create taildrop directory")
+@@ -274,7 +276,12 @@ func (t *Endpoint) Start(stage adapter.StartStage, scope *adapter.Scope) error {
+ 	case adapter.StartStateStart:
+ 		return t.start(scope)
+ 	case adapter.StartStatePostStart:
+-		return t.postStart(scope)
++		// The tailnet is an addition to the other outbounds: a node that cannot start (a damaged state file, no space) must not stop
++		// the whole instance. It stays not started: a connection to the tailnet is refused at once, the status says StartFailed.
++		err := t.postStart(scope)
++		if err != nil {
++			t.logger.Error(E.Cause(err, "Tailscale did not start, the rest goes on without it"))
++		}
+ 	}
+ 	return nil
+ }
+@@ -370,6 +377,9 @@ func (t *Endpoint) start(scope *adapter.Scope) error {
+ 		t.systemDialer = systemDialer
+ 		t.server.Tun = wgTunDevice
+ 	}
++	if t.detour != "" {
++		useRelayDetour(scope, t.server.Dialer)
++	}
+ 	if t.network.AutoRedirectOutputMark() != 0 {
+ 		netns.SetControlFunc(t.network.AutoRedirectOutputMarkFunc())
+ 		scope.Add(func() error {
+@@ -481,7 +491,8 @@ func (t *Endpoint) postStart(scope *adapter.Scope) error {
+ 		t.taildrop.close()
+ 		return nil
+ 	})
+-	if !version.IsAppleTV() {
++	// Not registered: the peer API answers "taildrop not available", nothing a peer sends is written to the disk.
++	if !version.IsAppleTV() && !t.taildropDisabled {
+ 		registerTaildropEndpoint(localBackend, t)
+ 		scope.Add(func() error {
+ 			unregisterTaildropEndpoint(localBackend)
+@@ -584,6 +595,25 @@ func (t *Endpoint) watchState(ctx context.Context) {
+ 	var reportedAuthURL string
+ 	exitNodePending := t.exitNode != ""
+ 	running := false
++	var renewingLogin atomic.Bool
++	// The login ended while the instance runs: only tsnet's start asks for a new link, so without this the status would say
++	// NeedsLogin with no link until a restart. The wait leaves the usual start and logout to ask for theirs first.
++	renewLogin := func() {
++		defer renewingLogin.Store(false)
++		select {
++		case <-ctx.Done():
++			return
++		case <-time.After(3 * time.Second):
++		}
++		status := localBackend.StatusWithoutPeers()
++		if status.BackendState != ipn.NeedsLogin.String() || status.AuthURL != "" {
++			return
++		}
++		err := localBackend.StartLoginInteractive(ctx)
++		if err != nil && ctx.Err() == nil {
++			t.logger.Error(E.Cause(err, "ask for a new login link"))
++		}
++	}
+ 	tryApplyExitNode := func() {
+ 		err := t.applyExitNode()
+ 		if err != nil {
+@@ -613,6 +643,9 @@ func (t *Endpoint) watchState(ctx context.Context) {
+ 					exitNodePending = true
+ 				}
+ 				authURL := status.AuthURL
++				if authURL == "" && !t.keyAuth && status.BackendState == ipn.NeedsLogin.String() && renewingLogin.CompareAndSwap(false, true) {
++					go renewLogin()
++				}
+ 				if authURL == "" || authURL == reportedAuthURL {
+ 					return true
+ 				}
+diff --git a/protocol/tailscale/endpoint_start_test.go b/protocol/tailscale/endpoint_start_test.go
+new file mode 100644
+index 00000000..46b7f09c
+--- /dev/null
++++ b/protocol/tailscale/endpoint_start_test.go
+@@ -0,0 +1,103 @@
++//go:build with_gvisor && with_tailscale
++
++package tailscale_test
++
++import (
++	"context"
++	"fmt"
++	"net"
++	"net/netip"
++	"os"
++	"path/filepath"
++	"testing"
++	"time"
++
++	box "github.com/sagernet/sing-box"
++	"github.com/sagernet/sing-box/adapter"
++	"github.com/sagernet/sing-box/include"
++	"github.com/sagernet/sing-box/option"
++	"github.com/sagernet/sing/common/json"
++	M "github.com/sagernet/sing/common/metadata"
++	"github.com/sagernet/sing/service"
++	"github.com/sagernet/tailscale/net/netmon"
++	"github.com/sagernet/tailscale/net/netns"
++
++	"github.com/stretchr/testify/require"
++)
++
++// The real instance with a real node whose state file is damaged: the instance has to start, the tailnet has to refuse at once.
++func TestZapretDamagedStateDoesNotStopTheInstance(t *testing.T) {
++	directory := t.TempDir()
++	require.NoError(t, os.WriteFile(filepath.Join(directory, "tailscaled.state"), []byte("{ damaged"), 0o600))
++	ctx, cancel := context.WithCancel(include.Context(context.Background()))
++	defer cancel()
++	encodedDirectory, err := json.Marshal(directory)
++	require.NoError(t, err)
++	options, err := json.UnmarshalExtendedContext[option.Options](ctx, []byte(`{
++		"log": {"level": "error"},
++		"dns": {"servers": [{"type": "local", "tag": "local"}]},
++		"endpoints": [{"type": "tailscale", "tag": "tailnet", "state_directory": `+string(encodedDirectory)+`, "hostname": "zapret-test", "taildrop_disabled": true}],
++		"outbounds": [{"type": "direct", "tag": "direct"}],
++		"route": {"final": "direct", "default_domain_resolver": "local"}
++	}`))
++	require.NoError(t, err)
++	instance, err := box.New(box.Options{Context: ctx, Options: options})
++	require.NoError(t, err)
++	defer instance.Close()
++	require.NoError(t, instance.Start())
++
++	endpoint, loaded := service.FromContext[adapter.EndpointManager](ctx).Get("tailnet")
++	require.True(t, loaded)
++	started := time.Now()
++	_, err = endpoint.DialContext(ctx, "tcp", M.SocksaddrFrom(netip.MustParseAddr("100.64.0.1"), 80))
++	require.Error(t, err)
++	require.Less(t, time.Since(started), time.Second)
++
++	statusCtx, stop := context.WithTimeout(ctx, 5*time.Second)
++	defer stop()
++	var state string
++	_ = endpoint.(adapter.TailscaleEndpoint).SubscribeTailscaleStatus(statusCtx, func(status *adapter.TailscaleEndpointStatus) {
++		state = status.BackendState
++		stop()
++	})
++	require.Equal(t, "StartFailed", state)
++}
++
++// The dialer of the relays has to follow the detour while the node runs, and has to be direct again after it. Fails when an update of the fork moves the hook.
++func TestZapretRelaysFollowTheDetour(t *testing.T) {
++	relay, err := net.Listen("tcp", "127.0.0.1:0")
++	require.NoError(t, err)
++	defer relay.Close()
++	proxy, err := net.Listen("tcp", "127.0.0.1:0")
++	require.NoError(t, err)
++	proxyPort := proxy.Addr().(*net.TCPAddr).Port
++	require.NoError(t, proxy.Close())
++	dialedPort := func() int {
++		connection, dialErr := netns.NewDialerAlwaysDirect(t.Logf, netmon.NewStatic()).DialContext(context.Background(), "tcp", relay.Addr().String())
++		require.NoError(t, dialErr)
++		defer connection.Close()
++		return connection.RemoteAddr().(*net.TCPAddr).Port
++	}
++	relayPort := relay.Addr().(*net.TCPAddr).Port
++	require.Equal(t, relayPort, dialedPort())
++
++	ctx, cancel := context.WithCancel(include.Context(context.Background()))
++	defer cancel()
++	encodedDirectory, err := json.Marshal(t.TempDir())
++	require.NoError(t, err)
++	options, err := json.UnmarshalExtendedContext[option.Options](ctx, []byte(fmt.Sprintf(`{
++		"log": {"level": "error"},
++		"dns": {"servers": [{"type": "local", "tag": "local"}]},
++		"inbounds": [{"type": "mixed", "tag": "in", "listen": "127.0.0.1", "listen_port": %d}],
++		"endpoints": [{"type": "tailscale", "tag": "tailnet", "state_directory": %s, "hostname": "zapret-test", "detour": "proxy", "taildrop_disabled": true}],
++		"outbounds": [{"type": "socks", "tag": "proxy", "server": "127.0.0.1", "server_port": %d}, {"type": "direct", "tag": "direct"}],
++		"route": {"final": "direct", "default_domain_resolver": "local"}
++	}`, proxyPort, encodedDirectory, proxyPort)))
++	require.NoError(t, err)
++	instance, err := box.New(box.Options{Context: ctx, Options: options})
++	require.NoError(t, err)
++	require.NoError(t, instance.Start())
++	require.Equal(t, proxyPort, dialedPort())
++	require.NoError(t, instance.Close())
++	require.Equal(t, relayPort, dialedPort())
++}
+diff --git a/protocol/tailscale/relay_dialer.go b/protocol/tailscale/relay_dialer.go
+new file mode 100644
+index 00000000..29b06127
+--- /dev/null
++++ b/protocol/tailscale/relay_dialer.go
+@@ -0,0 +1,62 @@
++package tailscale
++
++import (
++	"context"
++	"net"
++	"sync/atomic"
++	_ "unsafe" // for go:linkname
++
++	"github.com/sagernet/sing-box/adapter"
++	M "github.com/sagernet/sing/common/metadata"
++	N "github.com/sagernet/sing/common/network"
++	"github.com/sagernet/tailscale/net/netns"
++)
++
++// Tailscale's relays (DERP) are what two devices talk through when a direct
++// UDP path cannot be made. The fork dials them with NewDialerAlwaysDirect, so
++// the endpoint's detour covered the control server but not the relays: where
++// the relays are blocked, the devices could not reach each other although a
++// working proxy was there. The relay is the only user of that dialer, and
++// wrapDialer is its only hook.
++//
++//go:linkname netnsWrapDialer github.com/sagernet/tailscale/net/netns.wrapDialer
++var netnsWrapDialer func(netns.Dialer) netns.Dialer
++
++// relayDetour is replaced while relays of an older endpoint may still be
++// dialing, therefore the hook is set once and reads it atomically.
++var relayDetour atomic.Pointer[relayDialer]
++
++func init() {
++	previous := netnsWrapDialer
++	netnsWrapDialer = func(direct netns.Dialer) netns.Dialer {
++		if detour := relayDetour.Load(); detour != nil {
++			return detour
++		}
++		if previous != nil {
++			return previous(direct)
++		}
++		return direct
++	}
++}
++
++// useRelayDetour sends relay connections through the dialer until the scope ends.
++func useRelayDetour(scope *adapter.Scope, dialer N.Dialer) {
++	detour := &relayDialer{dialer}
++	relayDetour.Store(detour)
++	scope.Add(func() error {
++		relayDetour.CompareAndSwap(detour, nil)
++		return nil
++	})
++}
++
++type relayDialer struct {
++	dialer N.Dialer
++}
++
++func (d *relayDialer) Dial(network, address string) (net.Conn, error) {
++	return d.DialContext(context.Background(), network, address)
++}
++
++func (d *relayDialer) DialContext(ctx context.Context, network, address string) (net.Conn, error) {
++	return d.dialer.DialContext(ctx, network, M.ParseSocksaddr(address))
++}
+diff --git a/protocol/tailscale/status.go b/protocol/tailscale/status.go
+index bd1630ed..852e243a 100644
+--- a/protocol/tailscale/status.go
++++ b/protocol/tailscale/status.go
+@@ -15,6 +15,12 @@ import (
+ var _ adapter.TailscaleEndpoint = (*Endpoint)(nil)
+ 
+ func (t *Endpoint) SubscribeTailscaleStatus(ctx context.Context, fn func(*adapter.TailscaleEndpointStatus)) error {
++	if !t.started.Load() {
++		// The node did not start (Endpoint.Start logs the reason): there is no backend to watch, the state stays for the whole session.
++		fn(&adapter.TailscaleEndpointStatus{BackendState: "StartFailed"})
++		<-ctx.Done()
++		return ctx.Err()
++	}
+ 	localBackend := t.server.ExportLocalBackend()
+ 	// The notification callback must stay cheap and non-blocking: a
+ 	// watcher whose queue fills is disconnected by the IPN bus, so

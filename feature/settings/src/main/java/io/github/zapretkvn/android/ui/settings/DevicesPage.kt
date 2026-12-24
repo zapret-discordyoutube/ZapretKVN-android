@@ -81,6 +81,7 @@ data class DevicesUi(
     val wifi: String? = null,
     /** «Раздача VPN …»: the sharing of this phone in a few words. */
     val shareSummary: String = "",
+    val tailscaleSummary: String = "",
 )
 
 class DevicesActions(
@@ -103,6 +104,7 @@ class DevicesActions(
     val onOffer: (accepted: Boolean) -> Unit,
     val onWifi: (join: Boolean) -> Unit,
     val onOpenShare: () -> Unit,
+    val onOpenTailscale: () -> Unit,
     val onMessageShown: () -> Unit,
 )
 
@@ -186,6 +188,12 @@ fun DevicesScreen(contentPadding: PaddingValues, ui: DevicesUi, actions: Devices
                     title = SettingsPage.Share.title,
                     subtitle = ui.shareSummary + ". Другой телефон, компьютер, телевизор или приставка выходят в интернет через этот телефон",
                     icon = ZapretIcons.Share, onClick = actions.onOpenShare, modifier = Modifier.testTag("device-share"),
+                )
+                RowDivider()
+                SettingsRow(
+                    title = "Домашние устройства через Tailscale",
+                    subtitle = ui.tailscaleSummary,
+                    icon = ZapretIcons.Home, onClick = actions.onOpenTailscale, modifier = Modifier.testTag("device-tailscale"),
                 )
             }
         }

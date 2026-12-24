@@ -193,6 +193,7 @@ internal class VpnRuntime(
 
     init {
         controller.inboundDevicesReader = ::inboundDevices
+        controller.tailnetLogout = { sessions.active()?.logoutTailnet() }
         scope.launch {
             for (message in inbox) {
                 try {
@@ -308,6 +309,7 @@ internal class VpnRuntime(
      */
     fun destroy(): VpnConnectionState? {
         controller.inboundDevicesReader = null
+        controller.tailnetLogout = null
         inbox.close()
         scope.cancel()
         controller.cancelCurrentConnectionDiagnostic()
@@ -1063,6 +1065,7 @@ internal class VpnRuntime(
                     if (visible) session.openLogClient() else session.closeLogClient()
                 }
             })
+            session.openTailnet()
             switching.onSessionActivated(session)
             if (!controller.diagnosticsVisible.value) session.closeLogClient()
             // Поток счётчиков трафика сессии идёт, пока экран горит (или открыты главная/диагностика).

@@ -1,0 +1,248 @@
+package io.github.zapretkvn.android.vpn
+
+import android.Manifest
+import android.app.NotificationManager
+import android.content.Context
+import android.graphics.Bitmap
+import android.os.Build
+import android.os.SystemClock
+import android.util.Log
+import androidx.test.core.app.ActivityScenario
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import io.github.zapretkvn.android.AppContainer
+import io.github.zapretkvn.android.MainActivity
+import io.github.zapretkvn.android.ZapretApplication
+import io.github.zapretkvn.android.config.DnsMode
+import io.github.zapretkvn.android.importer.ImportCandidate
+import io.github.zapretkvn.android.importer.ImportParser
+import io.github.zapretkvn.android.profiles.ManagedProfileFactory
+import io.github.zapretkvn.android.profiles.ProfileSource
+import io.github.zapretkvn.android.tailnet.TailnetPhase
+import io.github.zapretkvn.android.tailnet.TailnetState
+import io.github.zapretkvn.android.ui.ThemeMode
+import java.io.File
+import java.io.FileInputStream
+import java.net.InetAddress
+import java.net.ServerSocket
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.concurrent.thread
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/**
+ * Tailscale inside the running VPN, end to end: the real core, the real servers of the test subscription, a real control server
+ * (Headscale) and a real second node with a web page on the host. The host script reads the lines `HOST …` of the log and does what a
+ * person does elsewhere: approves the login, ends it, knocks on the phone from the other device. Without
+ * `/data/local/tmp/kvn-tailscale-control` (the address of the control server) the test is skipped. Pictures go to `shots/`.
+ */
+@RunWith(AndroidJUnit4::class)
+class TailscaleLiveInstrumentedTest {
+    private val context: Context = InstrumentationRegistry.getInstrumentation().targetContext
+    private val container: AppContainer = (context.applicationContext as ZapretApplication).container
+    private val vpn get() = container.vpnController
+    private val control = File(context.filesDir, "tailscale-control-url")
+    private var profileId: String? = null
+    private var scenario: ActivityScenario<MainActivity>? = null
+
+    private fun shell(command: String): String =
+        InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(command).use { fd ->
+            FileInputStream(fd.fileDescriptor).use { it.readBytes().toString(Charsets.UTF_8).trim() }
+        }
+
+    @Before
+    fun prepare() {
+        val address = shell("cat /data/local/tmp/kvn-tailscale-control")
+        assumeTrue("no control server", address.startsWith("http"))
+        assumeTrue("no real subscription body", shell("cat $BODY").length > 100)
+        shell("appops set ${context.packageName} ACTIVATE_VPN allow")
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) shell("pm grant ${context.packageName} ${Manifest.permission.POST_NOTIFICATIONS}")
+        control.writeText(address)
+        File(context.filesDir, "tailscale").deleteRecursively()
+    }
+
+    @After
+    fun restore() {
+        scenario?.close()
+        runBlocking {
+            stop()
+            container.uiSettingsStore.resetTailscale(keepOn = false)
+            container.uiSettingsStore.setTailscaleHomeNames("", "")
+            profileId?.let { container.profileStore.delete(it) }
+        }
+        control.delete()
+        shell("appops set ${context.packageName} ACTIVATE_VPN default")
+    }
+
+    @Test
+    fun theHomeOpensThroughTheVpnAndNothingElseSuffers() = runBlocking {
+        val body = shell("cat $BODY")
+        val text = if ("://" in body) body else String(android.util.Base64.decode(body, android.util.Base64.DEFAULT))
+        container.appSelectionStore.replaceAllowlist(setOf("com.android.shell"))
+        container.profileStore.initialize()
+        val servers = (ImportParser.parse(text, ProfileSource.Subscription) as ImportCandidate.Managed).servers
+        val profile = container.profileStore.create("Tailscale real servers", ManagedProfileFactory.subscription(servers), ProfileSource.RawJson)
+        profileId = profile.id
+        container.uiSettingsStore.setActiveProfile(profile.id)
+        container.uiSettingsStore.setDnsMode(DnsMode.Automatic)
+        container.uiSettingsStore.setTailscale(false)
+        scenario = ActivityScenario.launch(MainActivity::class.java)
+        vpn.requestPage("tailscale")
+        shots("1-off")
+        container.uiSettingsStore.setTailscale(true)
+
+        // 1. The first login by the link.
+        connect(profile.id)
+        assertTrue("an ordinary site before the login", ordinary())
+        val link = phase(TailnetPhase.NeedsLogin) { it.loginUrl != null }
+        shots("2-login")
+        host("login ${link.loginUrl}")
+        val running = phase(TailnetPhase.Running) { it.devices.any { d -> d.online } }
+        shots("3-running")
+        val home = running.devices.first()
+        val times = listOf("http://${home.address}:$PORT/", "http://${home.name}:$PORT/", "http://${home.name.substringBefore('.')}:$PORT/", "http://nas.home.arpa:$PORT/")
+            .associateWith { opened(it) }
+        Log.i(TAG, "opened: $times")
+        vpn.requestPage("devices")
+        shots("5-devices-page")
+        vpn.requestPage("tailscale")
+        delay(1_500)
+        // The row «Домашние имена» of the working page on this 1080x2400 screen.
+        shell("input tap 540 1570")
+        shots("6-names")
+        shell("input keyevent KEYCODE_BACK")
+        times.forEach { (page, seconds) -> assertNotNull("not opened: $page", seconds) }
+        assertTrue("an ordinary site beside the tailnet", ordinary())
+
+        // 2. Another device of the tailnet does not get to the local ports of the phone.
+        val knocks = AtomicInteger()
+        ServerSocket(LOCAL_PORT, 5, InetAddress.getByName("127.0.0.1")).use { socket ->
+            thread(isDaemon = true) { runCatching { while (true) { socket.accept().close(); knocks.incrementAndGet() } } }
+            java.net.Socket("127.0.0.1", LOCAL_PORT).close()
+            delay(500)
+            assertEquals("the port listens", 1, knocks.get())
+            host("knock ${running.selfAddress} $LOCAL_PORT")
+            delay(12_000)
+            assertEquals("the neighbour got in", 1, knocks.get())
+        }
+
+        // 3. A new start needs no login; how long the home takes to open.
+        connect(profile.id)
+        phase(TailnetPhase.Running)
+        Log.i(TAG, "after a new start: ${opened("http://${home.address}:$PORT/")} s")
+        shell("svc wifi disable")
+        delay(4_000)
+        withTimeout(90_000) { vpn.state.first { it is VpnConnectionState.Connected } }
+        Log.i(TAG, "on mobile data: ${opened("http://${home.address}:$PORT/")} s, ordinary=${ordinary()}")
+        assertNotNull("not opened after the change of the network", opened("http://${home.address}:$PORT/"))
+        shell("svc wifi enable")
+        delay(6_000)
+        withTimeout(90_000) { vpn.state.first { it is VpnConnectionState.Connected } }
+        assertNotNull("not opened back on Wi-Fi", opened("http://${home.address}:$PORT/"))
+
+        // 4. The login ends while the VPN works: one notice, the internet goes on, a new link without a restart.
+        host("expire")
+        val again = phase(TailnetPhase.NeedsLogin) { it.loginUrl != null }
+        delay(1_500)
+        val manager = context.getSystemService(NotificationManager::class.java)
+        assertEquals("one notice", 1, manager.activeNotifications.count { it.id == 4103 })
+        Log.i(TAG, "ended: own address known ${again.selfAddress.isNotEmpty()}")
+        shots("7-ended")
+        shell("cmd statusbar expand-notifications")
+        shots("8-notice")
+        shell("cmd statusbar collapse")
+        assertTrue("an ordinary site without the login", ordinary())
+        host("login ${again.loginUrl}")
+        phase(TailnetPhase.Running)
+        delay(1_500)
+        assertEquals("the notice is gone", 0, manager.activeNotifications.count { it.id == 4103 })
+        assertNotNull("not opened after the new login", opened("http://${home.address}:$PORT/"))
+
+        // 5. Damaged files of the login: the VPN starts, the page says what to do.
+        stop()
+        File(context.filesDir, "tailscale/tailscaled.state").writeText("{ damaged")
+        connect(profile.id)
+        phase(TailnetPhase.Failed)
+        shots("4-failed")
+        assertTrue("an ordinary site with a damaged login", ordinary())
+        container.uiSettingsStore.resetTailscale(keepOn = true)
+        connect(profile.id)
+        phase(TailnetPhase.NeedsLogin) { it.loginUrl != null }
+
+        // 6. Switched off: no trace.
+        container.uiSettingsStore.setTailscale(false)
+        connect(profile.id)
+        assertEquals(TailnetPhase.Off, vpn.tailnet.value.phase)
+        assertTrue("an ordinary site without Tailscale", ordinary())
+    }
+
+    private suspend fun connect(profileId: String) {
+        val before = vpn.state.value
+        vpn.start(profileId)
+        val state = withTimeout(120_000) { vpn.state.first { it != before && (it is VpnConnectionState.Connected || it is VpnConnectionState.Error) } }
+        assertTrue("not connected: $state", state is VpnConnectionState.Connected)
+    }
+
+    private suspend fun stop() {
+        if (vpn.state.value is VpnConnectionState.Stopped) return
+        vpn.stop()
+        withTimeout(20_000) { vpn.state.first { it is VpnConnectionState.Stopped } }
+    }
+
+    private suspend fun phase(wanted: TailnetPhase, also: (TailnetState) -> Boolean = { true }): TailnetState {
+        val from = SystemClock.elapsedRealtime()
+        val state = runCatching { withTimeout(90_000) { vpn.tailnet.first { it.phase == wanted && also(it) } } }
+            .getOrElse { throw AssertionError("waited for $wanted, have ${vpn.tailnet.value}") }
+        Log.i(TAG, "$wanted in ${SystemClock.elapsedRealtime() - from} ms")
+        return state
+    }
+
+    /** Seconds until the page of the home server came (the shell user is inside the tunnel), null when it did not. */
+    private fun opened(url: String): Double? {
+        val from = SystemClock.elapsedRealtime()
+        repeat(4) {
+            if ("kvn-home" in get(url)) return (SystemClock.elapsedRealtime() - from) / 1000.0
+        }
+        return null
+    }
+
+    private fun ordinary(): Boolean = (1..3).any {
+        val answer = get("http://www.gstatic.com/generate_204")
+        (" 204" in answer).also { if (!it) Log.i(TAG, "ordinary site: ${answer.take(200)}, vpn ${vpn.state.value}") }
+    }
+
+    /** The answer to a plain HTTP request of the shell user, who is inside the tunnel. The images have no curl: `kvn-get.sh` uses nc. */
+    private fun get(url: String): String {
+        val address = java.net.URI(url)
+        return shell("sh /data/local/tmp/kvn-get.sh ${address.host} ${address.port.takeIf { it > 0 } ?: 80} ${address.path}")
+    }
+
+    private fun host(word: String) = Log.i(TAG, "HOST $word").let { }
+
+    private suspend fun shots(name: String) {
+        val folder = File(context.getExternalFilesDir(null), "shots").apply { mkdirs() }
+        for (theme in listOf(ThemeMode.Dark, ThemeMode.Light)) {
+            container.uiSettingsStore.setThemeMode(theme)
+            delay(1_800)
+            val picture = InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot() ?: continue
+            File(folder, "${theme.name.lowercase()}-tailscale-$name.png").outputStream().use { picture.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        }
+    }
+
+    private companion object {
+        const val TAG = "TailscaleLive"
+        const val BODY = "/data/local/tmp/kvn-test-sub-body"
+        const val PORT = 18081
+        const val LOCAL_PORT = 18099
+    }
+}

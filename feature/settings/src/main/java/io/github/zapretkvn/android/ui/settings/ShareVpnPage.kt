@@ -193,7 +193,7 @@ fun ShareVpnScreen(
 }
 
 @Composable
-private fun StepRow(number: Int, text: String) {
+internal fun StepRow(number: Int, text: String) {
     Row(horizontalArrangement = Arrangement.spacedBy(Spacing.m), modifier = Modifier.fillMaxWidth()) {
         Box(
             // as high as the line of the number and a little more: with a fixed size a large system font was cut by the circle

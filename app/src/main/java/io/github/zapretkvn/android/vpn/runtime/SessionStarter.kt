@@ -379,6 +379,11 @@ internal class SessionStarter(
         }
         profile = profile.copy(json = effectiveJson)
         val uiSettings = container.uiSettingsStore.settings.first()
+        // The old session is closed by now: nobody writes these files.
+        if (uiSettings.tailscaleReset) {
+            withContext(Dispatchers.IO) { java.io.File(service.filesDir, TAILSCALE_DIRECTORY).deleteRecursively() }
+            container.uiSettingsStore.tailscaleResetDone()
+        }
         val masking = container.maskingTrial.applyTo(container.maskingSettingsStore.settings.first())
         val configuredDnsMode = uiSettings.dnsMode
         check(dnsMode != DnsMode.Automatic) {
@@ -640,6 +645,8 @@ internal class SessionStarter(
         val keysStartedAt = SystemClock.elapsedRealtime()
         val maskingKeys = MaskingServerKeys.of(profileId, effectiveConfig.root, foreignServers)
         val keysMillis = SystemClock.elapsedRealtime() - keysStartedAt
+        val tailnet = tailnetOptions(uiSettings, service.filesDir)
+        if (tailnet != null) RuntimeLog.app(4, "Tailscale: узел включён" + if (tailnet.homeDns != null) ", домашние имена спрашиваются у своего DNS" else "")
         val buildStartedAt = SystemClock.elapsedRealtime()
         RemovedLines.reset()   // a new session starts from the stored (fresh) profile
         // lines pinned to IPv4 report ip_family v4 even where the app never sees the address (naive resolves in its own process)
@@ -690,6 +697,7 @@ internal class SessionStarter(
                     maskingServerKeys = maskingKeys,
                     lanShare = lanShareOptions(uiSettings),
                     appRoutes = io.github.zapretkvn.android.config.AppRouteSpec.of(serviceModes, selectedPackages),
+                    tailnet = tailnet,
                 ),
             )
         ) {
@@ -774,6 +782,7 @@ internal class SessionStarter(
             userIpv4Only = uiSettings.appsFamily == "v4",
             appsFamily = uiSettings.appsFamily,
             dnsIpv4Applied = dnsIpv4Only,
+            tailnetOn = tailnet != null,
         )
         session.zeroDownSink = container.clientReporter::onZeroDown   // destination networks the line cannot reach (zero_down, owner 2026-12-17)
         if (!sessions.registerPending(session, token)) {
@@ -1267,6 +1276,25 @@ internal class SessionStarter(
         const val BOOTSTRAP_MAX_NETWORK_CHANGES = 2
     }
 }
+
+/** The Tailscale node of this start; null: it is off. The files of the login stay in the app's private storage and in no backup. */
+internal fun tailnetOptions(settings: io.github.zapretkvn.android.ui.UiSettings, filesDir: java.io.File): io.github.zapretkvn.android.config.TailnetOptions? {
+    if (!settings.tailscale) return null
+    val names = io.github.zapretkvn.android.tailnet.TailnetNames
+    val domain = names.domain(settings.tailscaleHomeDomain)
+    val dns = names.dnsAddress(settings.tailscaleHomeDns)
+    return io.github.zapretkvn.android.config.TailnetOptions(
+        stateDirectory = java.io.File(filesDir, TAILSCALE_DIRECTORY).absolutePath,
+        hostname = names.hostname(android.os.Build.MODEL.orEmpty()),
+        homeDomain = domain.takeIf { dns != null },
+        homeDns = dns.takeIf { domain != null },
+        // The tests run their own control server; a release build never reads the file.
+        controlUrl = if (!io.github.zapretkvn.android.BuildConfig.DEBUG) null
+        else java.io.File(filesDir, "tailscale-control-url").takeIf { it.isFile }?.readText()?.trim(),
+    )
+}
+
+internal const val TAILSCALE_DIRECTORY = "tailscale"
 
 /** The LAN share of this start: on, with a login, and the device has a home-network address (none on mobile data only). */
 internal fun lanShareOptions(settings: io.github.zapretkvn.android.ui.UiSettings): io.github.zapretkvn.android.config.LanShareOptions? {

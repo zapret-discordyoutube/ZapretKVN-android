@@ -153,6 +153,8 @@ data class RuntimeConfigOptions(
     val lanShare: LanShareOptions? = null,
     /** Services on the main server or past the tunnel (owner 2026-12-18, the «Сервисы» tab like Windows): plain route rules. */
     val appRoutes: List<AppRouteSpec> = emptyList(),
+    /** Tailscale inside the core ([TailscaleOverlay]); null: off. Runtime copy only. */
+    val tailnet: TailnetOptions? = null,
 )
 
 /**
@@ -512,6 +514,7 @@ object RuntimeConfigBuilder {
         )
         if (dnsOverlay is RuntimeConfigResult.Invalid) return dnsOverlay
         val ready = (dnsOverlay as RuntimeConfigResult.Ready).let { if (options.lanShare?.openPort == null) it else guardOpenShare(it) }
+            .let { ready -> options.tailnet?.let { withTailnet(ready, it, selectedProxyTag) } ?: ready }
         phase("DNS и маршруты")
         if (options.entryHop != null) {
             // WARP is an entry only: it may be nothing but a server's detour. Never start a config that made it an exit.
@@ -845,6 +848,13 @@ object RuntimeConfigBuilder {
         val guarded = JsonObject(root + ("route" to JsonObject(route + ("rules" to JsonArray(rules)))))
         val json = JsonConfig.format(guarded)
         return ready.copy(json = json).withConfig(ParsedConfig.of(guarded, json))
+    }
+
+    /** Last of all: the refusal of what comes from the tailnet has to stand before every other rule. */
+    private fun withTailnet(ready: RuntimeConfigResult.Ready, tailnet: TailnetOptions, proxyTag: String?): RuntimeConfigResult.Ready {
+        val root = TailscaleOverlay.apply(ready.config.root ?: return ready, tailnet, proxyTag)
+        val json = JsonConfig.format(root)
+        return ready.copy(json = json).withConfig(ParsedConfig.of(root, json))
     }
 
     private fun packageRejectRules(packages: Set<String>): List<JsonObject> =

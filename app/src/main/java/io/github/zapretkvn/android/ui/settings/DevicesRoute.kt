@@ -27,6 +27,7 @@ import io.github.zapretkvn.android.ui.AppDependencies
 import io.github.zapretkvn.android.ui.AppNavigation
 import io.github.zapretkvn.android.ui.UiSettings
 import io.github.zapretkvn.android.ui.servers.SubscriptionPromptHost
+import io.github.zapretkvn.android.vpn.VpnConnectionState
 import java.util.Locale
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -41,6 +42,8 @@ internal fun DevicesRoute(deps: AppDependencies, nav: AppNavigation, padding: Pa
     val link = deps.deviceLink
     val settings by rememberUiSettings(deps)
     val state by link.state.collectAsStateWithLifecycle()
+    val vpnState by deps.vpn.state.collectAsStateWithLifecycle()
+    val tailnet by deps.vpn.tailnet.collectAsStateWithLifecycle()
     val context = LocalContext.current
     var notice by remember { mutableStateOf<String?>(null) }
     LifecycleStartEffect(link) {
@@ -56,7 +59,10 @@ internal fun DevicesRoute(deps: AppDependencies, nav: AppNavigation, padding: Pa
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) scan() else notice = "Без камеры код не прочитать. Найдите компьютер в сети: кнопка «Найти в сети»"
     }
-    val ui = remember(state, settings, notice) { devicesUi(state, settings).let { if (notice != null) it.copy(message = notice) else it } }
+    val ui = remember(state, settings, notice, vpnState, tailnet) {
+        devicesUi(state, settings).copy(tailscaleSummary = tailscaleSummary(settings.tailscale, vpnState is VpnConnectionState.Connected, tailnet))
+            .let { if (notice != null) it.copy(message = notice) else it }
+    }
     DevicesScreen(
         contentPadding = padding,
         ui = ui,
@@ -80,6 +86,7 @@ internal fun DevicesRoute(deps: AppDependencies, nav: AppNavigation, padding: Pa
             onOffer = { accepted -> link.answerOffer(deps.startVpn.takeIf { accepted }) },
             onWifi = { join -> if (join) state.wifi?.let { joinNetwork(context, it.name, it.password) }; link.consumeWifi() },
             onOpenShare = { nav.openSettingsPage(SettingsPage.Share.id) },
+            onOpenTailscale = { nav.openSettingsPage(SettingsPage.Tailscale.id) },
             onMessageShown = { if (notice != null) notice = null else link.consumeMessage() },
         ),
     )

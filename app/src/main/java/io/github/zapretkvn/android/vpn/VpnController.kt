@@ -26,6 +26,7 @@ import io.github.zapretkvn.android.network.probes.services.ServiceCatalog
 import io.github.zapretkvn.android.network.probes.services.ServiceId
 import io.github.zapretkvn.android.platform.VpnSystemPolicy
 import java.util.concurrent.atomic.AtomicLong
+import io.github.zapretkvn.android.tailnet.TailnetState
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -180,6 +181,29 @@ class VpnController(
             ),
         )
     }
+
+    private val mutableTailnet = MutableStateFlow(TailnetState())
+    /** Tailscale inside the running VPN; Off without one. */
+    val tailnet: StateFlow<TailnetState> = mutableTailnet.asStateFlow()
+
+    private var tailnetOwner = Long.MIN_VALUE
+
+    /** A session that closes late does not wipe the words of the one after it. */
+    @Synchronized
+    internal fun publishTailnet(generation: Long, state: TailnetState) {
+        if (generation < tailnetOwner) return
+        tailnetOwner = generation
+        mutableTailnet.value = state
+    }
+
+    /** Set by the running VPN: leaves the tailnet, so that this phone goes from the person's list of devices. Blocking. */
+    @Volatile
+    internal var tailnetLogout: (() -> Unit)? = null
+
+    /** The page a notification asked to open (an id of SettingsPage); the window takes it once. */
+    private val mutablePageRequest = MutableStateFlow<String?>(null)
+    val pageRequest: StateFlow<String?> = mutablePageRequest.asStateFlow()
+    fun requestPage(id: String?) { mutablePageRequest.value = id }
 
     /** Set by the running VPN: who uses it through one inbound of the home share. */
     @Volatile

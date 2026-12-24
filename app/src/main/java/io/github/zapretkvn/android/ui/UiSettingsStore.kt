@@ -78,6 +78,11 @@ class UiSettingsStore(
                 lanShareOpen = preferences[LAN_SHARE_OPEN] ?: false,
                 allowDeviceControl = preferences[ALLOW_DEVICE_CONTROL] ?: true,
                 deviceLinkAlways = preferences[DEVICE_LINK_ALWAYS] ?: false,
+                tailscale = preferences[TAILSCALE] ?: false,
+                tailscaleHomeDomain = preferences[TAILSCALE_HOME_DOMAIN].orEmpty(),
+                tailscaleHomeDns = preferences[TAILSCALE_HOME_DNS].orEmpty(),
+                tailscaleReset = preferences[TAILSCALE_RESET] ?: false,
+                tailscaleLoggedIn = preferences[TAILSCALE_LOGGED_IN] ?: false,
                 dnsOverride = DnsOverride(
                     enabled = preferences[DNS_OVERRIDE_ENABLED] ?: true,
                     hostname = preferences[DNS_OVERRIDE_HOSTNAME] ?: DnsOverride.DEFAULT_HOSTNAME,
@@ -271,6 +276,28 @@ class UiSettingsStore(
         dataStore.edit { it[DEVICE_LINK_ALWAYS] = enabled }
     }
 
+    suspend fun setTailscale(enabled: Boolean) {
+        dataStore.edit { it[TAILSCALE] = enabled }
+    }
+
+    /** The name server of the home network behind the tailnet; two empty words remove it. */
+    suspend fun setTailscaleHomeNames(domain: String, dns: String) {
+        dataStore.edit { it[TAILSCALE_HOME_DOMAIN] = domain; it[TAILSCALE_HOME_DNS] = dns }
+    }
+
+    /** The next start deletes the files of the login; [keepOn]: Tailscale stays on and asks to log in again. */
+    suspend fun resetTailscale(keepOn: Boolean) {
+        dataStore.edit { it[TAILSCALE_RESET] = true; it[TAILSCALE] = keepOn; it[TAILSCALE_LOGGED_IN] = false }
+    }
+
+    suspend fun tailscaleResetDone() {
+        dataStore.edit { it.remove(TAILSCALE_RESET) }
+    }
+
+    suspend fun setTailscaleLoggedIn(value: Boolean) {
+        dataStore.edit { it[TAILSCALE_LOGGED_IN] = value }
+    }
+
     suspend fun setLanShareOpen(enabled: Boolean) {
         dataStore.edit { it[LAN_SHARE_OPEN] = enabled }
     }
@@ -446,6 +473,11 @@ class UiSettingsStore(
         val LAN_SHARE_OPEN = booleanPreferencesKey("lan_share_open")
         val ALLOW_DEVICE_CONTROL = booleanPreferencesKey("allow_device_control")
         val DEVICE_LINK_ALWAYS = booleanPreferencesKey("device_link_always")
+        val TAILSCALE = booleanPreferencesKey("tailscale")
+        val TAILSCALE_HOME_DOMAIN = stringPreferencesKey("tailscale_home_domain")
+        val TAILSCALE_HOME_DNS = stringPreferencesKey("tailscale_home_dns")
+        val TAILSCALE_RESET = booleanPreferencesKey("tailscale_reset")
+        val TAILSCALE_LOGGED_IN = booleanPreferencesKey("tailscale_logged_in")
         val SLOT_PINS = stringPreferencesKey("slot_pins")
         val DNS_OVERRIDE_ENABLED = booleanPreferencesKey("dns_override_enabled")
         val DNS_OVERRIDE_HOSTNAME = stringPreferencesKey("dns_override_hostname")
