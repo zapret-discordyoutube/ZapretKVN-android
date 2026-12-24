@@ -1,5 +1,5 @@
 # ADB/device checks actually run for one release (create-release-bundle.sh).
 # The first non-comment line must be "tag: vMAJOR.MINOR.PATCH"; for any other tag the default attestation is used.
-tag: v0.7.12
+tag: v0.7.13
 Release attestation: host-verified; phone emulator (API 36, x86_64) ADB-verified on a debug build of these sources; physical device not tested for this tag.
-Эмулятор телефона, API 36, с настоящим кодом Windows-приложения на другой стороне (24.12.2026): сопряжение по шести цифрам, предложение выходить через компьютер, карточка управления, переключатель точки доступа и страница раздачи открываются в обеих темах. Чтение кодов приложения проверено передачей текста кода в импорт: код Wi-Fi, приглашение компьютера и код раздачи. Камера и выход в интернет через настоящий компьютер после сопряжения не проверялись.
+Эмулятор телефона, API 36, настоящие серверы подписки и настоящий ключ NaiveProxy (24.12.2026): пока три имени через VPN ждут молчащий сервер, прямой сайт отвечает за 60-90 мс, на прежнем ядре за 6 с ответа не было. Адреса сайтов в режимах «только IPv4», «IPv4 и IPv6» и «Из JSON» те же, что в 0.7.11.
