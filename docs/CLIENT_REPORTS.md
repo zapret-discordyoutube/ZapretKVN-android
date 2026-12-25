@@ -118,6 +118,11 @@ no name of the ingest answers on any road, the public copy beside the feed of na
 `?format=lines`): `{"v":1,"at":"…Z","gz":"…"}`, inside the very body of `/v1/lines`; the ingest itself always wins over it. The phone puts no mark
 from its own measurements: the word beside the ping («быстро») is ours, the triangle is the service's. Nothing about the person is sent.
 
+A server that will be taken away (since 2026-12-26): `leaving` of the same answer names its lines, `leaves_at` is the second (UTC) until which the
+line works, missing while nobody named the day, `leaving_words` is the word. The row says «Скоро уйдёт, 29.12» (the day in Moscow) beside the marks,
+never instead of them, a compact row says it only when there is no trouble, and the sheet adds the advice to choose another one. A line that is
+only in `leaving` has no state (`LineState.known` is false), so nobody calls it «Хорошо». A day that has passed is not named.
+
 There is no timer: `ClientReporter.askLineMarks` is called by the events of the server list (opened, returned to, a check of the
 servers, a line opened) and asks only when the copy is older than 10 to 15 minutes (a minute after no answer at all).
 

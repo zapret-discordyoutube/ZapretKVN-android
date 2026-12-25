@@ -776,7 +776,7 @@ class AppContainer(
 @Suppress("DEPRECATION") // allNetworks is the only synchronous way to see the
 // underlying physical transports while a VPN holds the default network.
 /** Ответ подписки через браузерный транспорт; null — транспорта в сборке нет. */
-private fun browserSubscriptionReply(url: String, headers: Map<String, String>): HttpSubscriptionFetcher.Reply? {
+internal fun browserSubscriptionReply(url: String, headers: Map<String, String>): HttpSubscriptionFetcher.Reply? {
     val limit = HttpSubscriptionFetcher.MAX_IMPORT_BYTES
     val response = try {
         BrowserTransport.fetch(

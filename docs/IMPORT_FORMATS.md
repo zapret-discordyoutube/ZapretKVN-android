@@ -125,6 +125,15 @@ successful fetch, and disappears when a reply no longer carries the header. The 
 journal records "ответ сервиса Zapret VPN" when it acts. The diagnostics archive the user
 sends on purpose keeps real addresses (privacy rule 6).
 
+An ended subscription (owner 2026-12-26: a plain word, not an error). The key service answers 403 with `X-VPnBot-Outcome: access_lost` and may
+name the pages of the payment: `X-VPnBot-Renew` (the bot) and `X-VPnBot-Renew-Web` (the cabinet); only https is taken, otherwise the built-in ones.
+The word is kept beside the other facts of the subscription (`SubscriptionSourceStore.noteEnded`) and goes away with the next good answer; the
+servers, the choice and the favourites are not touched. Home (for the chosen subscription) and «Подписки» say «Подписка закончилась» with
+«Продлить» and «Обновить»; a refused start of an ended subscription is shown as «VPN выключен», not as an error. «Продлить» opens the bot, or the
+cabinet when no app takes `tg:` links; on return the app asks once. A payment made elsewhere is found when the app is opened, the VPN connects or
+the scheduled refresh runs: `refreshServiceIfStale` asks an ended subscription every time, without the hour of rest. No timer. Both transports read
+the headers in one place, `HttpSubscriptionFetcher.Reply.of` (the browser transport once dropped the outcome).
+
 The manual "IP выхода" check shows «скрыт сервером» when api64.ipify.org does not answer
 but the same tunnel answers `generate_204`: Zapret VPN nodes close IP-lookup services on
 purpose. A timeout of the IP request no longer leaves the row stuck at «определяем…».
@@ -322,8 +331,8 @@ group is affected stops with code `CFG-121`. Windows mirrors the rule in `xray_o
   копирует весь текст в родную память ICU: память росла как число ссылок × размер текста. Измерено на эмуляторе по
   настоящему рендеру REALITY-строк (472 Б на строку, `hwm` процесса): 1024 строки 1132 МБ, 1250 строк 1628 МБ, от 1550
   процесс убивала система; после правки 1024 → 401 МБ, 1885 → 484 МБ, 3000 → 473 МБ, все серверы на месте.
-- Подписка сообщает версию приложения заголовком `X-Zapret-App: android/<versionName>` (только профиль `zapret`,
-  имитируемые клиенты его не шлют; `User-Agent` базового профиля остаётся без версии: панели знают его буквально).
+- Подписка сообщает версию приложения заголовком `X-Zapret-App: android/<versionName>` (профиль `zapret`; с 26.12.2026
+  при любом профиле клиента, но только на ссылку нашего сервиса; чужому серверу имитируемый клиент его не шлёт; `User-Agent` базового профиля остаётся без версии: панели знают его буквально).
   По нему служба ключей отличает исправленные версии и снимает предел числа строк.
 
 ## Xray JSON subscriptions (2026-12-23)
