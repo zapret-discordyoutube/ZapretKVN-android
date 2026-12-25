@@ -342,6 +342,9 @@ class DeviceLinkController(
 
     private fun countryOf(endpoint: String?): String = endpointHostKey(endpoint)?.let { countries.countries.value[it] }.orEmpty().lowercase(java.util.Locale.ROOT)
 
+    /** The server whose start failed, «profile|tag»: another one chosen after it has not failed. */
+    @Volatile private var failedServer: String? = null
+
     private suspend fun stateJson(): JsonObject {
         val ui: UiSettings = settings.settings.first()
         val now = vpn.state.value
@@ -350,6 +353,8 @@ class DeviceLinkController(
         val live = vpn.selectorGroups.value.firstOrNull { it.primary }?.takeIf { now is VpnConnectionState.Connected }
         val tag = live?.selected?.takeIf(String::isNotBlank) ?: summary?.selectedLabel
         val option = summary?.groups?.firstNotNullOfOrNull { g -> g.options.firstOrNull { it.tag == tag } }
+        val chosen = if (profileId != null && tag != null) "$profileId|$tag" else null
+        failedServer = if (now is VpnConnectionState.Error) failedServer ?: chosen else null
         return buildJsonObject {
             put("vpn", when (now) {
                 is VpnConnectionState.Connected -> "on"
@@ -357,12 +362,14 @@ class DeviceLinkController(
                 is VpnConnectionState.Stopping -> "stopping"
                 else -> "off"
             })
+            // without it the PC could only say «VPN выключен» (the owner's phone, 2026-12-25)
+            if (now is VpnConnectionState.Error && chosen != null && failedServer == chosen) put("failed", true)
             put("control", ui.allowDeviceControl)
             put("share", ui.lanShare)
             put("servers", summary?.groups?.sumOf { it.options.size } ?: 0)
             if (now is VpnConnectionState.Connected) put("since", now.connectedAtEpochMillis / 1000)
-            if (profileId != null && tag != null) put("server", buildJsonObject {
-                put("id", "$profileId|$tag"); put("name", tag); put("country", countryOf(option?.endpoint)); put("proto", option?.type.orEmpty())
+            if (chosen != null && tag != null) put("server", buildJsonObject {
+                put("id", chosen); put("name", tag); put("country", countryOf(option?.endpoint)); put("proto", option?.type.orEmpty())
             })
         }
     }

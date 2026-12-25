@@ -73,7 +73,10 @@ class TailscaleOverlayTest {
             val picks = rules.filterNot { it.word("action") == "reject" }
             assertEquals("$mode", listOf("home.arpa"), picks[0].words("domain"))
             assertEquals("$mode", TailscaleOverlay.HOME_DNS_TAG, picks[0].word("server"))
-            assertEquals("$mode", listOf(TailscaleOverlay.DNS_TAG), picks[1].words("preferred_by"))
+            // From the first second and never kept: before the node had its names, a public «no such name» stood for five minutes (2026-12-25).
+            assertEquals("$mode", listOf(".ts.net"), picks[1].words("domain_suffix"))
+            assertEquals("$mode", listOf(TailscaleOverlay.DNS_TAG), picks[2].words("preferred_by"))
+            for (rule in picks.subList(1, 3)) { assertEquals("$mode", TailscaleOverlay.DNS_TAG, rule.word("server")); assertEquals("$mode", "true", rule.word("disable_cache")) }
             assertEquals("$mode", "reject", rules.first().word("action"))
         }
     }
@@ -124,9 +127,9 @@ class TailscaleOverlayTest {
             assertTrue("$mode", rules.indexOfFirst { it.word("action") == "reject" && "443" in (it["port"]?.toString().orEmpty()) } > own)
             assertTrue("$mode", rules.drop(own + 1).none { it.words("package_name").any(apps::contains) })
             val questions = root.items("dns", "rules").filterNot { it.word("action") == "reject" }
-            assertEquals("$mode", listOf(TailscaleOverlay.DNS_TAG), questions[0].words("preferred_by"))
-            assertEquals("$mode", apps.sorted(), questions[1].words("package_name"))
-            assertEquals("$mode", TailscaleOverlay.APPS_DNS_TAG, questions[1].word("server"))
+            assertEquals("$mode", listOf(TailscaleOverlay.DNS_TAG), questions[1].words("preferred_by"))
+            assertEquals("$mode", apps.sorted(), questions[2].words("package_name"))
+            assertEquals("$mode", TailscaleOverlay.APPS_DNS_TAG, questions[2].word("server"))
             assertEquals("$mode", "local", root.items("dns", "servers").single { it.word("tag") == TailscaleOverlay.APPS_DNS_TAG }.word("type"))
         }
         assertFalse(TailscaleOverlay.APPS_DNS_TAG in build(node).toString())

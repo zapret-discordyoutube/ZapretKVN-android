@@ -185,12 +185,16 @@ fun TailscaleScreen(contentPadding: PaddingValues, ui: TailscaleUi, actions: Tai
     }
 }
 
+private const val ASK_SHOWN = 4
+
 /** Apps past the VPN do not see the home, and Android tells nobody about it: the person says which of them need it. */
 @Composable
 private fun AskAppsCard(apps: List<HomeAppUi>, actions: TailscaleActions) {
     val packages = apps.map { it.packageName }
     // One app: the question is about it, nothing to tick.
     var ticked by rememberSaveable(packages) { mutableStateOf(if (packages.size == 1) packages else emptyList()) }
+    // The state of the network stands below: a list of twenty would push it off the screen.
+    var all by rememberSaveable(packages) { mutableStateOf(apps.size <= ASK_SHOWN + 1) }
     ZapretCard {
         CardTitle(if (apps.size == 1) "«${apps[0].label}» не видит домашние устройства" else "Кому ещё нужны домашние устройства?", icon = ZapretIcons.Warning)
         HintText(
@@ -198,7 +202,7 @@ private fun AskAppsCard(apps: List<HomeAppUi>, actions: TailscaleActions) {
             else "Эти приложения идут мимо VPN и домашних устройств не видят. Отметьте нужные: обычный интернет в них не изменится. VPN перезапустится.",
         )
         if (apps.size > 1) {
-            apps.forEach { app ->
+            (if (all) apps else apps.take(ASK_SHOWN)).forEach { app ->
                 Row(
                     modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("tailscale-ask-${app.packageName}").toggleable(
                         value = app.packageName in ticked, role = Role.Checkbox,
@@ -211,6 +215,7 @@ private fun AskAppsCard(apps: List<HomeAppUi>, actions: TailscaleActions) {
                     Text(app.label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
                 }
             }
+            if (!all) TextButton(onClick = { all = true }, modifier = Modifier.fillMaxWidth().testTag("tailscale-ask-all")) { Text("Показать все: ${apps.size}") }
         }
         Button(
             // The rest was seen and not chosen: it is not asked about again.

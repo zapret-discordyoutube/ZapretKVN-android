@@ -1,5 +1,5 @@
 # ADB/device checks actually run for one release (create-release-bundle.sh).
 # The first non-comment line must be "tag: vMAJOR.MINOR.PATCH"; for any other tag the default attestation is used.
-tag: v0.7.20
-Release attestation: host-verified; phone emulator (API 36, x86_64) ADB-verified on a debug build of these sources; physical device not tested for this tag.
-Эмулятор телефона, API 36, настоящие серверы и своя сеть Tailscale (25.12.2026): приложение мимо VPN не открывает домашний сервер, после доступа открывает его по адресу и по имени, а его выход в интернет остаётся прежним.
+tag: v0.7.21
+Release attestation: host-verified; the causes were measured on a physical Pixel (Android 17) with 0.7.20, this tag itself was not run on a device by the author of these changes.
+Настоящий телефон с 0.7.20 (25.12.2026): имя домашнего сервера, спрошенное в первую секунду после включения VPN, не находилось ещё пять минут, в журнале видна причина.

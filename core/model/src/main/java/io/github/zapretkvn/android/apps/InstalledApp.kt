@@ -6,6 +6,6 @@ data class InstalledApp(
     val system: Boolean,
     val enabled: Boolean,
     val suggestion: String? = null,
-    /** Installed from a file, not by a store. */
+    /** Installed from a file, not by a store, may use the network and is no VPN client itself: it can be the client of a home server. */
     val sideloaded: Boolean = false,
 )

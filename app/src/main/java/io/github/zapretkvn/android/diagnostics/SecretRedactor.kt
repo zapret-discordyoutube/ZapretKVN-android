@@ -28,11 +28,12 @@ object SecretRedactor {
      */
     fun redactInline(text: String): String {
         val lower = text.lowercase()
-        if (SECRET_WORDS.none { lower.contains(it) } && !text.contains("://") && !text.contains("-----BEGIN") &&
+        if (SECRET_WORDS.none { lower.contains(it) } && !text.contains("://") && !text.contains("-----BEGIN") && !text.contains('@') &&
             (text.length < UUID_LENGTH || !text.contains('-'))
         ) return text
         var result = text
         if (result.contains("://")) result = URI.replace(result, MASK)
+        if (result.contains('@')) result = EMAIL.replace(result, MASK)
         if (result.contains("-----BEGIN")) result = PEM_BLOCK.replace(result, MASK)
         val keyword = SECRET_WORDS.any { lower.contains(it) }
         if (keyword) {
@@ -61,6 +62,7 @@ object SecretRedactor {
         // scheme/host/fragment made Hysteria2 links identifiable and allowed a
         // credential-like fragment to survive the old query-only pass.
         result = URI.replace(result, MASK)
+        result = EMAIL.replace(result, MASK)
         result = PEM_BLOCK.replace(result, MASK)
         result = HEADER_SECRET.replace(result) { match ->
             "${match.groupValues[1]}${match.groupValues[2]}$MASK"
@@ -136,6 +138,8 @@ object SecretRedactor {
         // values. Keep consuming them so no recognizable URI suffix survives.
         "(?i)\\b[a-z][a-z0-9+.-]*://[^\\s\\\"'<>\\\\}]+",
     )
+    /** The node of Tailscale writes the account it is logged in with into every network map (a real archive, 2026-12-25). */
+    private val EMAIL = Regex("[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\\.[A-Za-z0-9-]+)+")
     private val PEM_BLOCK = Regex(
         "(?s)-----BEGIN [^-\\r\\n]+-----.*?-----END [^-\\r\\n]+-----",
     )

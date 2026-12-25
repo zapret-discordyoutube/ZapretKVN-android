@@ -113,15 +113,16 @@ internal fun devicesUi(state: DeviceLinkState, settings: UiSettings): DevicesUi 
 
 private fun remoteUi(name: String, said: JsonObject, state: DeviceLinkState): RemoteUi {
     val vpn = said.word("vpn")
+    val failed = vpn == "off" && said.yes("failed")
     val server = said["server"] as? JsonObject
     val current = server?.word("id")
     val hotspot = state.hotspot ?: said["hotspot"] as? JsonObject
     val subs = (state.servers?.get("subs") as? kotlinx.serialization.json.JsonArray).orEmpty().mapNotNull { it as? JsonObject }.associate { it.word("id") to it.word("name") }
     return RemoteUi(
         name = name,
-        state = when (vpn) { "on" -> "VPN подключён"; "connecting" -> "Подключается…"; "stopping" -> "Отключается…"; else -> "VPN выключен" },
+        state = when (vpn) { "on" -> "VPN подключён"; "connecting" -> "Подключается…"; "stopping" -> "Отключается…"; else -> if (failed) "VPN не подключился" else "VPN выключен" },
         server = server?.word("name").orEmpty().ifEmpty { "Сервер не выбран" },
-        speed = if (vpn == "on") String.format(Locale.ROOT, "↓ %.1f · ↑ %.1f Мбит/с", state.downMbps, state.upMbps) else "",
+        speed = if (vpn == "on") String.format(Locale.ROOT, "↓ %.1f · ↑ %.1f Мбит/с", state.downMbps, state.upMbps) else if (failed) "Выберите другой сервер или попробуйте ещё раз" else "",
         button = when (vpn) { "on" -> "Отключить VPN"; "connecting" -> "Отменить"; else -> "Подключить VPN" },
         turnsOff = vpn == "on" || vpn == "connecting",
         allowed = said.yes("control"),

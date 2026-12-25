@@ -27,12 +27,19 @@ class SecretRedactorGateTest {
         "ping 34 ms, check ok, echo, keyboard",
         "pin-sha256=abc certificate_path=/x/y",
         "xray: [Warning] common/errors: The feature gRPC transport is deprecated",
+        "netmap: self: [abcde] auth=machine u=user.name@example.com [100.64.0.7/32]",
+        "at Lcom.example.Foo@1a2b3c",
         "",
     )
 
     @Test
     fun `gated and plain chains agree on every form`() {
         forms.forEach { assertEquals(it, SecretRedactor.redactInlineUngated(it), SecretRedactor.redactInline(it)) }
+    }
+
+    @Test
+    fun `the account of Tailscale does not stay in the journal`() {
+        assertEquals("netmap: self: [abcde] u=${SecretRedactor.MASK} [100.64.0.7/32]", SecretRedactor.redactInline("netmap: self: [abcde] u=user.name@example.com [100.64.0.7/32]"))
     }
 
     @Test

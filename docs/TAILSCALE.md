@@ -24,6 +24,9 @@ Off by default. The switch is on the page «Настройки → Tailscale», 
 | everything else, other private addresses included | as without Tailscale |
 | everything else of an app that is here for the home only | straight, asked at the DNS of the network, as outside the VPN |
 
+- Every `*.ts.net` name is asked at the node, from the first moment, and the answers of the node are not cached (`disable_cache`, 0.7.21). Until then only
+  `preferred_by` led there, and it matches nothing before the first network map (0.1-1 s after the start): the question went to the public DNS,
+  its «no such name» was kept for 300 s, and an app that asked in that second found the home closed for five minutes (the owner's phone, 2026-12-25).
 - The address decides the way, a name only picks the name server. A domain of the home DNS often answers with an address of the home Wi-Fi,
   and the node has no way there: until 0.7.15 the name alone sent such a connection to the node and it ended with «address unreachable».
   A request that comes with a name and no address (a local proxy) is resolved by the node's name server first.
@@ -48,7 +51,7 @@ owner's panel app failed that way (2026-12-25), and the owner asked for a check 
 - Known clients of a home server (Immich, Home Assistant, Jellyfin and others) join by themselves before a start with Tailscale, once. An
   app the person took out, or gave no internet, is not brought back.
 - An app installed from a file is asked about: one notification, and a card on the page with one button. The answer «Не нужно» is kept.
-  Russian apps are not asked about.
+  Russian apps, other VPN clients and apps without the network permission are not asked about (0.7.21: a real phone had 20 names in the card).
 - Not every app is let in, because an app inside a VPN sees that a VPN is on, and banks refuse to work then.
 - The list of the apps is fixed when the VPN starts, so a change restarts it, once, when the person leaves the list.
 
@@ -70,7 +73,7 @@ page has the button. The new link comes without a restart of the VPN.
 ## Files and secrets
 
 - The login is in `files/tailscale`, out of the backup. «Выйти» logs out at the control server and deletes it.
-- The login link and the names of the devices are not written to the runtime log.
+- The login link and the names of the devices are not written to the runtime log. The account name (an e-mail) is masked there since 0.7.21.
 
 ## Tests
 

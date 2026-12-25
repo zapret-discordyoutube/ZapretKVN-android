@@ -1,11 +1,13 @@
 package io.github.zapretkvn.android.apps
 
+import android.Manifest
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.content.pm.ResolveInfo
 import android.net.Uri
+import android.net.VpnService
 import android.os.Build
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -48,6 +50,7 @@ class AppCatalog(context: Context) {
         val telegramPackages = installedTelegramPackages()
         val youtubePackages = installedYouTubePackages()
         val discovery = discoverApplications()
+        val vpnClients = installedVpnClients()
         val apps = discovery.applications
             .asSequence()
             .filterNot { it.packageName == appContext.packageName }
@@ -63,7 +66,7 @@ class AppCatalog(context: Context) {
                         telegramPackages = telegramPackages.packages,
                         youtubePackages = youtubePackages.packages,
                     ),
-                    sideloaded = !application.system && installedFromFile(application.packageName),
+                    sideloaded = !application.system && application.packageName !in vpnClients && usesNetwork(application.packageName) && installedFromFile(application.packageName),
                 )
             }
             .distinctBy(InstalledApp::packageName)
@@ -83,6 +86,15 @@ class AppCatalog(context: Context) {
             },
         )
     }
+
+    /** Other VPN clients: a phone of the project has a dozen of them, all from files, and none is the client of a home server (2026-12-25). */
+    @Suppress("DEPRECATION")
+    private fun installedVpnClients(): Set<String> = runCatching {
+        packageManager.queryIntentServices(Intent(VpnService.SERVICE_INTERFACE), PackageManager.MATCH_ALL).mapNotNull { it.serviceInfo?.packageName }.toSet()
+    }.getOrDefault(emptySet())
+
+    private fun usesNetwork(packageName: String): Boolean =
+        packageManager.checkPermission(Manifest.permission.INTERNET, packageName) == PackageManager.PERMISSION_GRANTED
 
     private fun installedFromFile(packageName: String): Boolean = runCatching {
         HomeApps.isFromFile(

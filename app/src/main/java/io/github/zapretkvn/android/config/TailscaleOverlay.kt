@@ -34,6 +34,9 @@ data class TailnetOptions(
  *   of the home Wi-Fi or of the internet, and the node has no way there (field report 2026-12-25). So such a name is resolved first and only
  *   tailnet addresses go to the node. A home name with a private address is opened straight in every routing mode, a VPN server cannot reach
  *   the home either; everything else keeps its way.
+ * - A name of the tailnet is asked at the node from the first moment and its answer is never kept. In the first second the node has no names
+ *   yet, `preferred_by` matches nothing: the question went to the public DNS, «no such name» was kept for 300 s, and a home address stayed closed
+ *   for five minutes after every start of the VPN (the owner's phone, 2026-12-25). The node answers from its memory, a cache saves nothing.
  * - An app that is here for the home only ([TailnetOptions.homeApps]) keeps its own internet: its other names are asked at the DNS of the
  *   network, its other connections go straight, before the refusals of QUIC and IPv6 and before every rule that picks a server.
  * - The node itself talks to Tailscale through the selected server ([proxyTag]), like every request of this app. The packets between two
@@ -47,6 +50,7 @@ object TailscaleOverlay {
     const val HOME_DNS_TAG = "zapret-tailnet-home-dns"
     const val LAN_TAG = "zapret-tailnet-lan"
     const val APPS_DNS_TAG = "zapret-tailnet-apps-dns"
+    const val TAILNET_SUFFIX = "ts.net"
     val ADDRESSES = listOf("100.64.0.0/10", "fd7a:115c:a1e0::/48")
 
     fun apply(root: JsonObject, options: TailnetOptions, proxyTag: String?): JsonObject {
@@ -102,11 +106,8 @@ object TailscaleOverlay {
             home?.let {
                 JsonObject(names(it) + buildJsonObject { put("action", "route"); put("server", HOME_DNS_TAG) })
             },
-            buildJsonObject {
-                put("preferred_by", array(DNS_TAG))
-                put("action", "route")
-                put("server", DNS_TAG)
-            },
+            buildJsonObject { put("domain_suffix", array(".$TAILNET_SUFFIX")); put("action", "route"); put("server", DNS_TAG); put("disable_cache", true) },
+            buildJsonObject { put("preferred_by", array(DNS_TAG)); put("action", "route"); put("server", DNS_TAG); put("disable_cache", true) },
             options.apps()?.let { buildJsonObject { put("package_name", it); put("action", "route"); put("server", APPS_DNS_TAG) } },
         )
         val rules = dns.list("rules")
