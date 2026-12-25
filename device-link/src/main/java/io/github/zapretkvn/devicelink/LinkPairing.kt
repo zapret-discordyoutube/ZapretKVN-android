@@ -72,7 +72,8 @@ class LinkPairing(
                 return null
             }
             "pair.no" -> {
-                fail("на другом устройстве отказались")
+                // called by a QR code: nobody was asked there, the code was too old or already used
+                fail(if (saidYes && digits.isEmpty()) "код устарел или уже использован. Покажите на компьютере новый" else "на другом устройстве отказались")
                 return null
             }
         }

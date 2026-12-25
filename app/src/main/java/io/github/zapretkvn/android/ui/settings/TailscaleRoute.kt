@@ -15,10 +15,13 @@ import androidx.core.net.toUri
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.zapretkvn.android.BuildConfig
+import io.github.zapretkvn.android.apps.HomeApps
+import io.github.zapretkvn.android.tailnet.TailnetNotifier
 import io.github.zapretkvn.android.ui.AppDependencies
 import io.github.zapretkvn.android.ui.AppNavigation
 import io.github.zapretkvn.android.ui.AppPickerMode
 import io.github.zapretkvn.android.vpn.VpnConnectionState
+import io.github.zapretkvn.android.vpn.runtime.RestartTriggers
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -29,6 +32,8 @@ internal fun TailscaleRoute(deps: AppDependencies, nav: AppNavigation, padding: 
     val settings by rememberUiSettings(deps)
     val vpnState by deps.vpn.state.collectAsStateWithLifecycle()
     val tailnet by deps.vpn.tailnet.collectAsStateWithLifecycle()
+    val apps by deps.apps.state.collectAsStateWithLifecycle()
+    val askApps = remember(apps) { HomeApps.toAsk(apps).map { HomeAppUi(it.packageName, it.label) } }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var strictDns by remember { mutableStateOf(strictPrivateDns(context)) }
@@ -45,6 +50,8 @@ internal fun TailscaleRoute(deps: AppDependencies, nav: AppNavigation, padding: 
             homeDomain = settings.tailscaleHomeDomain,
             homeDns = settings.tailscaleHomeDns,
             strictPrivateDns = strictDns,
+            askApps = askApps,
+            homeApps = apps.homePackages.size,
             loggedIn = settings.tailscaleLoggedIn || tailnet.selfAddress.isNotEmpty(),
         ),
         actions = TailscaleActions(
@@ -59,6 +66,12 @@ internal fun TailscaleRoute(deps: AppDependencies, nav: AppNavigation, padding: 
             onLoginAgain = { deps.profiles.settings.resetTailscale(keepOn = true) },
             onHomeNames = deps.profiles.settings::setTailscaleHomeNames,
             onApps = { nav.openAppPicker(AppPickerMode.VpnScope) },
+            onAllowApps = { packages -> deps.apps.setHome(packages, on = true) { deps.vpn.restartIfConnected(RestartTriggers.HOME_APPS_REASON) } },
+            onSkipApps = { packages ->
+                deps.apps.skipHome(packages)
+                TailnetNotifier(context).cancelApps()
+            },
+            onHomeApps = { nav.openAppPicker(AppPickerMode.Home) },
         ),
     )
 }

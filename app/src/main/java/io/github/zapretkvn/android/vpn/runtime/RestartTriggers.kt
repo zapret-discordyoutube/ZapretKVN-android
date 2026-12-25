@@ -40,6 +40,7 @@ internal object RestartTriggers {
         "Смена Tailscale" to "tailscale_change",
         "Смена домашних имён Tailscale" to "tailscale_home_names",
         "Сброс входа в Tailscale" to "tailscale_reset",
+        HOME_APPS_REASON to "tailscale_home_apps",
         "Смена DNS-переопределения" to "dns_override_change",
         "Смена защиты от localhost-чекеров" to "endpoint_policy_change",
         "Смена имени VPN-сессии" to "session_name_change",
@@ -63,5 +64,7 @@ internal object RestartTriggers {
     fun fromReason(reason: String): String = KNOWN[reason] ?: GENERIC
 
     /** The home computer was left or returned to after a network change (owner 2026-12-17, [HomeLanPolicy]). */
+    /** The list of the apps that enter the TUN for the home devices of Tailscale only. */
+    const val HOME_APPS_REASON = "Смена приложений для домашних устройств"
     const val HOME_NETWORK_REASON = "Смена сети Android: другой профиль (домашний компьютер)"
 }

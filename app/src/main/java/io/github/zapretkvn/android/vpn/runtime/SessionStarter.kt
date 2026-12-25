@@ -9,6 +9,7 @@ import io.github.zapretkvn.android.diagnostics.RuntimeLog
 import io.github.zapretkvn.android.masking.MaskingServerKeys
 import io.github.zapretkvn.android.apps.AllowedApplicationSink
 import io.github.zapretkvn.android.apps.AppScopeMode
+import io.github.zapretkvn.android.apps.homeOnlyPackages
 import io.github.zapretkvn.android.apps.DisallowedApplicationSink
 import io.github.zapretkvn.android.apps.VpnAppScopeResult
 import io.github.zapretkvn.android.apps.selectedPackagesForTunBoundary
@@ -393,8 +394,14 @@ internal class SessionStarter(
         if (dnsMode == DnsMode.FromJson) {
             ConfigAnalyzer.dnsWarnings(effectiveConfig).forEach(controller::publishDiagnosticWarning)
         }
+        if (uiSettings.tailscale) {
+            val installed = io.github.zapretkvn.android.apps.AndroidPackageAvailability(service.packageManager)
+            val joined = container.appSelectionStore.adoptKnownHome(io.github.zapretkvn.android.apps.HomeApps.KNOWN.filterTo(HashSet(), installed::isInstalled))
+            if (joined.isNotEmpty()) RuntimeLog.app(4, "Tailscale: приложения для домашнего сервера сами получили доступ к домашним устройствам: ${joined.size}")
+        }
         val appSelection = container.appSelectionStore.selection.first()
-        val selectedPackages = appSelection.selectedPackagesForTunBoundary()
+        val homeApps = if (uiSettings.tailscale) appSelection.homeOnlyPackages() else emptySet()
+        val selectedPackages = appSelection.selectedPackagesForTunBoundary(withHome = uiSettings.tailscale)
         val preflight = container.vpnAppScopePreflight.apply(
             selectedPackages = selectedPackages,
             mode = appSelection.mode,
@@ -645,8 +652,12 @@ internal class SessionStarter(
         val keysStartedAt = SystemClock.elapsedRealtime()
         val maskingKeys = MaskingServerKeys.of(profileId, effectiveConfig.root, foreignServers)
         val keysMillis = SystemClock.elapsedRealtime() - keysStartedAt
-        val tailnet = tailnetOptions(uiSettings, service.filesDir)
-        if (tailnet != null) RuntimeLog.app(4, "Tailscale: узел включён" + if (tailnet.homeDns != null) ", домашние имена спрашиваются у своего DNS" else "")
+        val tailnet = tailnetOptions(uiSettings, service.filesDir)?.copy(homeApps = homeApps)
+        if (tailnet != null) RuntimeLog.app(
+            4,
+            "Tailscale: узел включён" + (if (tailnet.homeDns != null) ", домашние имена спрашиваются у своего DNS" else "") +
+                (if (homeApps.isNotEmpty()) ", только к домашним устройствам ходят приложений: ${homeApps.size}" else ""),
+        )
         val buildStartedAt = SystemClock.elapsedRealtime()
         RemovedLines.reset()   // a new session starts from the stored (fresh) profile
         // lines pinned to IPv4 report ip_family v4 even where the app never sees the address (naive resolves in its own process)

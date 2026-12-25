@@ -19,11 +19,21 @@ data class AppSelection(
     val blockedPackages: Set<String> = emptySet(),
     val mode: AppScopeMode = AppScopeMode.Include,
     val initialized: Boolean = false,
+    val homePackages: Set<String> = emptySet(),
+    val homeOffered: Set<String> = emptySet(),
 )
 
-internal fun AppSelection.selectedPackagesForTunBoundary(): Set<String> = when (mode) {
-    AppScopeMode.Include -> allowedPackages + blockedPackages
-    AppScopeMode.Exclude -> allowedPackages
+/** The apps that see the home devices of Tailscale and keep their own internet ([HomeApps]). */
+internal fun AppSelection.homeOnlyPackages(): Set<String> = HomeApps.homeOnly(mode, allowedPackages, blockedPackages, homePackages)
+
+/** [withHome]: Tailscale is on, so the apps of [homeOnlyPackages] enter the TUN too. */
+internal fun AppSelection.selectedPackagesForTunBoundary(withHome: Boolean = false): Set<String> {
+    val home = if (withHome) homeOnlyPackages() else emptySet()
+    return when (mode) {
+        AppScopeMode.Include -> allowedPackages + blockedPackages + home
+        // An empty list of direct apps is refused at the start: the last app stays outside then.
+        AppScopeMode.Exclude -> (allowedPackages - home).ifEmpty { allowedPackages }
+    }
 }
 
 private val Context.vpnScopeDataStore: DataStore<Preferences> by preferencesDataStore(
@@ -53,6 +63,8 @@ class AppSelectionStore(context: Context) {
                     ?.let { stored -> AppScopeMode.entries.firstOrNull { it.name == stored } }
                     ?: AppScopeMode.Include,
                 initialized = preferences[INITIALIZED] ?: false,
+                homePackages = normalizePackageNames(preferences[HOME_PACKAGES].orEmpty(), appContext.packageName),
+                homeOffered = preferences[HOME_OFFERED].orEmpty(),
             )
         }
 
@@ -167,6 +179,48 @@ class AppSelectionStore(context: Context) {
         }
     }
 
+    /** «Только домашние устройства»: lets the apps in or takes them out; an app taken out is not brought back by itself. */
+    suspend fun setHome(packages: Set<String>, on: Boolean) {
+        dataStore.edit { preferences ->
+            val chosen = normalizePackageNames(packages, appContext.packageName)
+            val home = preferences[HOME_PACKAGES].orEmpty()
+            preferences[HOME_PACKAGES] = if (on) home + chosen else home - chosen
+            preferences[HOME_OFFERED] = preferences[HOME_OFFERED].orEmpty() + chosen
+        }
+    }
+
+    /** The person does not need these apps at home: not asked again. */
+    suspend fun skipHome(packages: Set<String>) {
+        dataStore.edit { preferences -> preferences[HOME_OFFERED] = preferences[HOME_OFFERED].orEmpty() + packages }
+    }
+
+    /** Before a start with Tailscale: known clients of a home server join by themselves. Returns the ones that joined now. */
+    suspend fun adoptKnownHome(installed: Set<String>): Set<String> {
+        var adopted = emptySet<String>()
+        dataStore.edit { preferences ->
+            val home = preferences[HOME_PACKAGES].orEmpty()
+            val offered = preferences[HOME_OFFERED].orEmpty()
+            val mode = preferences[SCOPE_MODE]?.let { stored -> AppScopeMode.entries.firstOrNull { it.name == stored } } ?: AppScopeMode.Include
+            adopted = HomeApps.adoptKnown(installed, mode, preferences[ALLOWED_PACKAGES].orEmpty(), preferences[BLOCKED_PACKAGES].orEmpty(), home, offered)
+            if (adopted.isNotEmpty()) {
+                preferences[HOME_PACKAGES] = home + adopted
+                preferences[HOME_OFFERED] = offered + adopted
+            }
+        }
+        return adopted
+    }
+
+    /** Which of these apps the person has had no notice about yet; they count as told from now on. */
+    suspend fun takeUntoldHome(packages: Set<String>): Set<String> {
+        var untold = emptySet<String>()
+        dataStore.edit { preferences ->
+            val told = preferences[HOME_TOLD].orEmpty()
+            untold = packages - told
+            if (untold.isNotEmpty()) preferences[HOME_TOLD] = told + untold
+        }
+        return untold
+    }
+
     suspend fun setMode(mode: AppScopeMode) {
         dataStore.edit { preferences ->
             preferences[SCOPE_MODE] = mode.name
@@ -214,6 +268,9 @@ class AppSelectionStore(context: Context) {
         val SCOPE_MODE = stringPreferencesKey("scope_mode")
         val GEMINI_COMPANION_MIGRATED = booleanPreferencesKey("gemini_companion_migrated")
         val OFFERED_SUGGESTIONS = stringSetPreferencesKey("offered_suggestions")
+        val HOME_PACKAGES = stringSetPreferencesKey("home_packages")
+        val HOME_OFFERED = stringSetPreferencesKey("home_offered")
+        val HOME_TOLD = stringSetPreferencesKey("home_told")
     }
 }
 

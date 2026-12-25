@@ -54,6 +54,7 @@ import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.github.zapretkvn.android.vpn.runtime.RestartTriggers
 import io.github.zapretkvn.android.apps.AppsViewModel
 import io.github.zapretkvn.android.profiles.ProfilesViewModel
 import io.github.zapretkvn.android.routing.RoutingViewModel
@@ -437,5 +438,12 @@ private fun EditorRoute(deps: AppDependencies, snackbarHostState: SnackbarHostSt
 @Composable
 private fun AppPickerRoute(deps: AppDependencies, mode: AppPickerMode, onBack: () -> Unit) {
     val appsState by deps.apps.state.collectAsStateWithLifecycle()
+    if (mode == AppPickerMode.Home) {
+        // The list of the apps in the TUN is fixed at the start of the VPN: one restart when the person leaves the page, not one for every tick.
+        LifecycleStartEffect(Unit) {
+            val before = deps.apps.state.value.homePackages
+            onStopOrDispose { if (deps.apps.state.value.homePackages != before) deps.vpn.restartIfConnected(RestartTriggers.HOME_APPS_REASON) }
+        }
+    }
     AppPickerScreen(state = appsState, viewModel = deps.apps, mode = mode, onBack = onBack)
 }

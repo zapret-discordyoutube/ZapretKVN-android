@@ -40,6 +40,8 @@ class AppsViewModel(
             apps = catalogState.apps,
             allowedPackages = selection.allowedPackages,
             blockedPackages = selection.blockedPackages,
+            homePackages = selection.homePackages,
+            homeOffered = selection.homeOffered,
             scopeMode = selection.mode,
             initialized = selection.initialized,
             catalogLoaded = catalogState.loaded,
@@ -116,6 +118,23 @@ class AppsViewModel(
         viewModelScope.launch {
             selectionStore.setBlocked(packageName, blocked)
         }
+    }
+
+    /** See [HomeApps]. [onSaved] restarts a running VPN: the list of its apps is fixed at the start. */
+    fun setHome(packages: Set<String>, on: Boolean, onSaved: () -> Unit = {}) {
+        viewModelScope.launch {
+            selectionStore.setHome(packages, on)
+            onSaved()
+        }
+    }
+
+    fun skipHome(packages: Set<String>) {
+        viewModelScope.launch { selectionStore.skipHome(packages) }
+    }
+
+    fun removeMissingHomePackages() {
+        val available = catalog.value.apps.asSequence().map(InstalledApp::packageName).toSet()
+        viewModelScope.launch { selectionStore.setHome(state.value.homePackages - available, on = false) }
     }
 
     fun removeMissingAllowedPackages() {

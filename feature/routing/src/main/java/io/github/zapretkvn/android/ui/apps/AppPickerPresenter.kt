@@ -3,6 +3,7 @@ package io.github.zapretkvn.android.ui.apps
 import androidx.compose.runtime.Immutable
 import io.github.zapretkvn.android.apps.AppScopeMode
 import io.github.zapretkvn.android.apps.AppsUiState
+import io.github.zapretkvn.android.apps.HomeApps
 import io.github.zapretkvn.android.apps.InstalledApp
 import io.github.zapretkvn.android.ui.AppPickerMode
 
@@ -15,7 +16,7 @@ internal enum class AppFilter(val title: String) {
 /** Фильтры, доступные в режиме: «Популярные» есть только у выбора приложений для VPN. */
 internal fun availableFilters(mode: AppPickerMode): List<AppFilter> = when (mode) {
     AppPickerMode.VpnScope -> AppFilter.entries
-    AppPickerMode.Blocked -> listOf(AppFilter.All, AppFilter.Selected)
+    AppPickerMode.Blocked, AppPickerMode.Home -> listOf(AppFilter.All, AppFilter.Selected)
 }
 
 /** Готовые к показу секции списка. Считаются один раз на смену входов, а не на каждую перекомпозицию. */
@@ -25,6 +26,7 @@ internal data class AppPickerModel(
     val suggested: List<InstalledApp>,
     val installed: List<InstalledApp>,
     val installedTitle: String,
+    val suggestedTitle: String = "Популярные",
 ) {
     val isEmpty: Boolean get() = missing.isEmpty() && suggested.isEmpty() && installed.isEmpty()
 }
@@ -32,20 +34,28 @@ internal data class AppPickerModel(
 internal fun AppsUiState.selectedFor(mode: AppPickerMode): Set<String> = when (mode) {
     AppPickerMode.VpnScope -> allowedPackages
     AppPickerMode.Blocked -> blockedPackages
+    AppPickerMode.Home -> homePackages
 }
 
 internal fun AppsUiState.missingFor(mode: AppPickerMode): Set<String> = when (mode) {
     AppPickerMode.VpnScope -> missingAllowedPackages
     AppPickerMode.Blocked -> missingBlockedPackages
+    AppPickerMode.Home -> missingHomePackages
 }
 
 internal fun pickerTitle(mode: AppPickerMode, scopeMode: AppScopeMode): String = when (mode) {
     AppPickerMode.Blocked -> "Блокировать приложения"
+    AppPickerMode.Home -> "Только домашние устройства"
     AppPickerMode.VpnScope -> when (scopeMode) {
         AppScopeMode.Include -> "Приложения для VPN"
         AppScopeMode.Exclude -> "Приложения напрямую"
     }
 }
+
+/** «Только домашние устройства»: an app that uses the VPN sees the home anyway, an app without internet stays without it. */
+internal fun AppsUiState.appsFor(mode: AppPickerMode): List<InstalledApp> =
+    if (mode != AppPickerMode.Home) apps
+    else apps.filter { it.packageName in homePackages || (it.packageName !in blockedPackages && !HomeApps.seesByVpn(it.packageName, scopeMode, allowedPackages)) }
 
 /** Поиск по названию и имени пакета без учёта регистра; пустой запрос оставляет всё. */
 internal fun filterByQuery(apps: List<InstalledApp>, query: String): List<InstalledApp> {
@@ -74,7 +84,10 @@ internal fun buildAppPickerModel(
     showSystem: Boolean,
 ): AppPickerModel {
     val onlySelected = filter == AppFilter.Selected
-    val suggested = if (mode == AppPickerMode.VpnScope) {
+    fun likelyHome(app: InstalledApp) = app.sideloaded || app.packageName in HomeApps.KNOWN
+    val suggested = if (mode == AppPickerMode.Home) {
+        matching.filter { app -> likelyHome(app) && (!onlySelected || app.packageName in selected) }
+    } else if (mode == AppPickerMode.VpnScope) {
         matching.filter { app ->
             app.suggestion != null && (!onlySelected || app.packageName in selected)
         }
@@ -85,7 +98,7 @@ internal fun buildAppPickerModel(
         emptyList()
     } else {
         matching.filter { app ->
-            (mode == AppPickerMode.Blocked || app.suggestion == null) &&
+            (mode == AppPickerMode.Blocked || (mode == AppPickerMode.VpnScope && app.suggestion == null) || (mode == AppPickerMode.Home && !likelyHome(app))) &&
                 (!app.system || showSystem || app.packageName in selected) &&
                 (!onlySelected || app.packageName in selected)
         }
@@ -95,6 +108,7 @@ internal fun buildAppPickerModel(
         suggested = suggested,
         installed = installed,
         installedTitle = if (showSystem) "Все приложения" else "Установленные",
+        suggestedTitle = if (mode == AppPickerMode.Home) "Скорее всего нужны" else "Популярные",
     )
 }
 

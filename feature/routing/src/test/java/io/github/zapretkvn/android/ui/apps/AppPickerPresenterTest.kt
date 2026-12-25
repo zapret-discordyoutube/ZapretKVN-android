@@ -110,6 +110,21 @@ class AppPickerPresenterTest {
     }
 
     @Test
+    fun theHomeListOffersOnlyAppsPastTheVpnAndTheLikelyOnesFirst() {
+        val immich = InstalledApp("app.alextran.immich", "Immich", system = false, enabled = true)
+        val fromFile = InstalledApp("com.example.homepanel", "Панель", system = false, enabled = true, sideloaded = true)
+        val state = AppsUiState(apps = listOf(notes, immich, fromFile), allowedPackages = setOf(notes.packageName), homePackages = setOf(immich.packageName))
+        assertEquals(listOf(immich, fromFile), state.appsFor(AppPickerMode.Home))
+        assertEquals(listOf(notes, immich, fromFile), state.appsFor(AppPickerMode.VpnScope))
+        assertEquals(state.homePackages, state.selectedFor(AppPickerMode.Home))
+        val open = state.copy(allowedPackages = emptySet())
+        val result = buildAppPickerModel(open.appsFor(AppPickerMode.Home), open.homePackages, emptySet(), AppPickerMode.Home, AppFilter.All, showSystem = false)
+        assertEquals(listOf(immich, fromFile), result.suggested)
+        assertEquals(listOf(notes), result.installed)
+        assertEquals("Скорее всего нужны", result.suggestedTitle)
+    }
+
+    @Test
     fun titlesFollowModeAndScope() {
         assertEquals("Приложения для VPN", pickerTitle(AppPickerMode.VpnScope, AppScopeMode.Include))
         assertEquals("Приложения напрямую", pickerTitle(AppPickerMode.VpnScope, AppScopeMode.Exclude))

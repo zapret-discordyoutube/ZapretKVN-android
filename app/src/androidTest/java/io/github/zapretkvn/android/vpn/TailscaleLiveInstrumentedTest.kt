@@ -191,6 +191,109 @@ class TailscaleLiveInstrumentedTest {
         assertTrue("an ordinary site without Tailscale", ordinary())
     }
 
+    /**
+     * An app past the VPN does not see the home and nothing says so (the owner's phone, 2026-12-25). The shell user plays such an app here;
+     * Immich and ntfy are the real programs, installed from a file: a known client joins by itself, the other one is asked about.
+     */
+    @Test
+    fun anAppPastTheVpnIsLetInForTheHomeAndKeepsItsInternet() = runBlocking {
+        val body = shell("cat $BODY")
+        val text = if ("://" in body) body else String(android.util.Base64.decode(body, android.util.Base64.DEFAULT))
+        container.appSelectionStore.replaceAllowlist(setOf("com.android.chrome"))
+        container.appSelectionStore.setHome(container.appSelectionStore.selection.first().homePackages, on = false)
+        container.profileStore.initialize()
+        val servers = (ImportParser.parse(text, ProfileSource.Subscription) as ImportCandidate.Managed).servers
+        val profile = container.profileStore.create("Tailscale real servers", ManagedProfileFactory.subscription(servers), ProfileSource.RawJson)
+        profileId = profile.id
+        container.uiSettingsStore.setActiveProfile(profile.id)
+        container.uiSettingsStore.setDnsMode(DnsMode.Automatic)
+        container.uiSettingsStore.setTailscale(true)
+        scenario = ActivityScenario.launch(MainActivity::class.java)
+        connect(profile.id)
+        val link = phase(TailnetPhase.NeedsLogin) { it.loginUrl != null }.loginUrl
+        // As a person does: the core asks for a second link when the first login ends within its first three seconds.
+        delay(6_000)
+        host("login $link")
+        val home = phase(TailnetPhase.Running) { it.devices.any { d -> d.online } }.devices.first()
+        val pages = listOf("http://${home.address}:$PORT/", "http://${home.name}:$PORT/", "http://${home.name.substringBefore('.')}:$PORT/", "http://nas.home.arpa:$PORT/")
+
+        // 1. Past the VPN: the home is not there, the internet is.
+        val direct = exit()
+        Log.i(TAG, "past the VPN: ${pages.map { "kvn-home" in get(it) }}, exit ${direct.first}")
+        pages.forEach { assertTrue("opened past the VPN: $it", "kvn-home" !in get(it)) }
+        val joined = container.appSelectionStore.selection.first()
+        if (installed(IMMICH)) assertTrue("a known client did not join", IMMICH in joined.homePackages)
+        assertTrue("nobody asked for this app", ASKED !in joined.homePackages)
+        delay(3_000)
+        val manager = context.getSystemService(NotificationManager::class.java)
+        if (installed(ASKED)) assertEquals("one notice about the apps", 1, manager.activeNotifications.count { it.id == 4104 })
+        shell("cmd statusbar expand-notifications")
+        shots("h1-notice")
+        shell("cmd statusbar collapse")
+
+        // 2. The question on the page: ticked, let in, the VPN starts again by itself.
+        vpn.requestPage("tailscale")
+        delay(2_000)
+        shots("h2-question")
+        if (installed(ASKED)) {
+            press("ntfy")
+            delay(500)
+            shots("h3-ticked")
+            press("Пустить к домашним устройствам")
+            withTimeout(60_000) { container.appSelectionStore.selection.first { ASKED in it.homePackages } }
+            withTimeout(60_000) { vpn.state.first { it !is VpnConnectionState.Connected } }
+            withTimeout(120_000) { vpn.state.first { it is VpnConnectionState.Connected } }
+            phase(TailnetPhase.Running)
+            shots("h4-after")
+        }
+        shell("input swipe 540 1900 540 700 400")
+        delay(1_500)
+        shots("h4-bottom")
+        press("Только домашние устройства")
+        delay(1_500)
+        shots("h5-list")
+        shell("input keyevent KEYCODE_BACK")
+
+        // 3. The shell user the same way: every way to the home opens, the exit to the internet stays the one of the phone.
+        container.appSelectionStore.setHome(setOf("com.android.shell"), on = true)
+        connect(profile.id)
+        phase(TailnetPhase.Running)
+        val times = pages.associateWith { opened(it) }
+        val kept = exit()
+        Log.i(TAG, "for the home only: $times, exit ${kept.first}, the same address ${kept.second == direct.second}")
+        times.forEach { (page, seconds) -> assertNotNull("not opened: $page", seconds) }
+        assertTrue("an ordinary site", ordinary())
+        assertEquals("the exit of an app for the home only", direct.second, kept.second)
+
+        // 4. In the list of the VPN the exit is the one of the server, and the home opens too.
+        container.appSelectionStore.replaceAllowlist(setOf("com.android.chrome", "com.android.shell"))
+        connect(profile.id)
+        phase(TailnetPhase.Running)
+        val server = exit()
+        Log.i(TAG, "in the VPN: home ${opened(pages[0])}, exit ${server.first}, another address ${server.second != direct.second}")
+        assertTrue("the exit of the VPN", server.second != direct.second)
+
+        // 5. Without Tailscale the app is outside again.
+        container.appSelectionStore.replaceAllowlist(setOf("com.android.chrome"))
+        container.uiSettingsStore.setTailscale(false)
+        connect(profile.id)
+        assertEquals("outside again", direct.second, exit().second)
+        container.appSelectionStore.setHome(setOf("com.android.shell"), on = false)
+    }
+
+    private fun installed(name: String) = runCatching { context.packageManager.getApplicationInfo(name, 0) }.isSuccess
+
+    /** Country and address of the exit to the internet of the shell user; the address is only compared, never written down. */
+    private fun exit(): Pair<String, String> {
+        repeat(4) {
+            val lines = get("http://www.cloudflare.com/cdn-cgi/trace").lines().map(String::trim)
+            val country = lines.firstOrNull { it.startsWith("loc=") }
+            val address = lines.firstOrNull { it.startsWith("ip=") }
+            if (country != null && address != null) return country.removePrefix("loc=") to address
+        }
+        throw AssertionError("the exit is unknown")
+    }
+
     private suspend fun connect(profileId: String) {
         val before = vpn.state.value
         vpn.start(profileId)
@@ -261,5 +364,7 @@ class TailscaleLiveInstrumentedTest {
         /** A name of the home DNS that points into the Wi-Fi (10.0.2.2 for the emulator), not into the tailnet. */
         const val WIFI_NAME = "wifi.home.arpa"
         const val LOCAL_PORT = 18099
+        const val IMMICH = "app.alextran.immich"
+        const val ASKED = "io.heckel.ntfy"
     }
 }

@@ -15,9 +15,21 @@ data class TailscaleUi(
     val homeDns: String = "",
     /** «Частный DNS-сервер» with a name in the Android settings: Android asks it past the VPN, so names of the tailnet are not found. */
     val strictPrivateDns: Boolean = false,
+    /** Apps that run past the VPN and may need the home ([io.github.zapretkvn.android.apps.HomeApps.toAsk]). */
+    val askApps: List<HomeAppUi> = emptyList(),
+    /** How many apps are in the VPN for the home devices only. */
+    val homeApps: Int = 0,
     /** The person has logged in before: the way to the first login is not shown again. */
     val loggedIn: Boolean = false,
 )
+
+@Immutable
+data class HomeAppUi(val packageName: String, val label: String)
+
+/** «Только домашние устройства» in the list of the settings. */
+fun homeAppsSummary(count: Int): String =
+    if (count == 0) "Приложения, которые идут мимо VPN, но должны открывать домашние устройства"
+    else "Приложений: $count. К домашним устройствам они ходят через Tailscale, обычный интернет у них как без VPN"
 
 /** The state in a few words: the row of «Устройства». */
 fun tailscaleSummary(enabled: Boolean, connected: Boolean, state: TailnetState): String = when {

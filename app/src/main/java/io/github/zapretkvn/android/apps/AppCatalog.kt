@@ -63,6 +63,7 @@ class AppCatalog(context: Context) {
                         telegramPackages = telegramPackages.packages,
                         youtubePackages = youtubePackages.packages,
                     ),
+                    sideloaded = !application.system && installedFromFile(application.packageName),
                 )
             }
             .distinctBy(InstalledApp::packageName)
@@ -82,6 +83,17 @@ class AppCatalog(context: Context) {
             },
         )
     }
+
+    private fun installedFromFile(packageName: String): Boolean = runCatching {
+        HomeApps.isFromFile(
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                packageManager.getInstallSourceInfo(packageName).installingPackageName
+            } else {
+                @Suppress("DEPRECATION")
+                packageManager.getInstallerPackageName(packageName)
+            },
+        )
+    }.getOrDefault(false)
 
     private fun installedBrowserPackages(): HandlerPackagesResult {
         return handlerPackages(

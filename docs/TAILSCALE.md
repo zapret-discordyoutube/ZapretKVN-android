@@ -22,6 +22,7 @@ Off by default. The switch is on the page «Настройки → Tailscale», 
 | the domain from «Домашние имена» | the name server the person typed, through the node |
 | a name of the home DNS that answers with a private address (`192.168.0.0/16` …) | straight into the Wi-Fi, in every routing mode |
 | everything else, other private addresses included | as without Tailscale |
+| everything else of an app that is here for the home only | straight, asked at the DNS of the network, as outside the VPN |
 
 - The address decides the way, a name only picks the name server. A domain of the home DNS often answers with an address of the home Wi-Fi,
   and the node has no way there: until 0.7.15 the name alone sent such a connection to the node and it ended with «address unreachable».
@@ -35,6 +36,21 @@ Off by default. The switch is on the page «Настройки → Tailscale», 
 - While the apps are told IPv4 only, the node asks for IPv4 addresses only too (`domain_resolver` of the endpoint, 0.7.17). It always tried an IPv6 address of the control server first; behind a PC with Windows 1.0.20 or older, whose SOCKS5
   entrance said «connected» and then cut every IPv6 connection, it stayed at that one address for good: «Подключается…» without an end (the owner's phone, 2026-12-25). Windows 1.0.21 refuses in the SOCKS5 answer itself.
 - Traffic to the tailnet does not count as traffic of the VPN server: a home computer that is off says nothing about the server.
+
+## Which apps see the home
+
+An app outside the VPN never reaches the tailnet: its names are unknown there, and Android tells the VPN app nothing about the attempt. The
+owner's panel app failed that way (2026-12-25), and the owner asked for a check and a repair by the program itself. `HomeApps` holds the rules:
+
+- «Только домашние устройства» is a third state of an app beside «через VPN» and «мимо VPN». The app enters the TUN, the home devices go to
+  the node, everything else goes straight, before the refusals of QUIC and IPv6. The list is in `AppSelectionStore` and acts only while
+  Tailscale is on. In the mode «Приложения напрямую» it takes a direct app into the TUN the same way.
+- Known clients of a home server (Immich, Home Assistant, Jellyfin and others) join by themselves before a start with Tailscale, once. An
+  app the person took out, or gave no internet, is not brought back.
+- An app installed from a file is asked about: one notification, and a card on the page with one button. The answer «Не нужно» is kept.
+  Russian apps are not asked about.
+- Not every app is let in, because an app inside a VPN sees that a VPN is on, and banks refuse to work then.
+- The list of the apps is fixed when the VPN starts, so a change restarts it, once, when the person leaves the list.
 
 ## Failures
 
@@ -58,7 +74,9 @@ page has the button. The new link comes without a restart of the VPN.
 
 ## Tests
 
-- `TailscaleOverlayTest`, `TailnetStateTest`, `TailscalePresenterTest`.
+- `TailscaleOverlayTest`, `TailnetStateTest`, `TailscalePresenterTest`, `HomeAppsTest`.
+- `TailscaleLiveInstrumentedTest#anAppPastTheVpnIsLetInForTheHomeAndKeepsItsInternet`: past the VPN nothing of the home opens; for the home
+  only every way opens and the exit address stays the one of the phone; in the list of the VPN the exit is the one of the server.
 - `TailscaleLiveInstrumentedTest`: the real app on the real subscription servers with a Headscale control server and a second node on the
   host. It covers the login, names, addresses, a knock on the local ports, a change of the network, the ended login, damaged files and the
   switch off. The file `files/tailscale-control-url` names the control server, only a debug build reads it.

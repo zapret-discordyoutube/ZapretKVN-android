@@ -583,6 +583,23 @@ class AppContainer(
                 }
             }
         }
+        // Apps outside the VPN never reach the home devices, and nothing tells the person why: told once for every such app.
+        backgroundScope.launch {
+            vpnController.tailnet.map { it.phase == io.github.zapretkvn.android.tailnet.TailnetPhase.Running }.distinctUntilChanged().collect { running ->
+                if (!running) return@collect
+                runCatching {
+                    val selection = appSelectionStore.selection.first()
+                    val ask = io.github.zapretkvn.android.apps.HomeApps.toAsk(
+                        io.github.zapretkvn.android.apps.AppsUiState(
+                            apps = appCatalog.load().apps, allowedPackages = selection.allowedPackages, blockedPackages = selection.blockedPackages,
+                            homePackages = selection.homePackages, homeOffered = selection.homeOffered, scopeMode = selection.mode,
+                        ),
+                    )
+                    val untold = appSelectionStore.takeUntoldHome(ask.mapTo(HashSet()) { it.packageName })
+                    if (untold.isNotEmpty()) io.github.zapretkvn.android.tailnet.TailnetNotifier(appContext).appsOutside(ask.filter { it.packageName in untold }.map { it.label })
+                }.onFailure { io.github.zapretkvn.android.diagnostics.RuntimeLog.app(3, "Tailscale: проверка приложений не прошла: ${it.javaClass.simpleName}") }
+            }
+        }
         // Выбор сервисов для проверки и состояние VPN доходят до проб без обращения к хранилищу.
         backgroundScope.launch {
             uiSettingsStore.settings.map { it.serviceChecks }.distinctUntilChanged()

@@ -18,6 +18,8 @@ data class TailnetOptions(
     val hostname: String,
     val homeDomain: String? = null,
     val homeDns: String? = null,
+    /** Apps that are in the TUN for the home devices only: everything else of theirs goes straight, as outside the VPN. */
+    val homeApps: Set<String> = emptySet(),
     /** Another control server; only a debug build sets it (the tests run their own one). */
     val controlUrl: String? = null,
 )
@@ -32,6 +34,8 @@ data class TailnetOptions(
  *   of the home Wi-Fi or of the internet, and the node has no way there (field report 2026-12-25). So such a name is resolved first and only
  *   tailnet addresses go to the node. A home name with a private address is opened straight in every routing mode, a VPN server cannot reach
  *   the home either; everything else keeps its way.
+ * - An app that is here for the home only ([TailnetOptions.homeApps]) keeps its own internet: its other names are asked at the DNS of the
+ *   network, its other connections go straight, before the refusals of QUIC and IPv6 and before every rule that picks a server.
  * - The node itself talks to Tailscale through the selected server ([proxyTag]), like every request of this app. The packets between two
  *   devices go straight when they can.
  * - While the apps are told IPv4 only, the node asks for IPv4 addresses only too: most servers carry no IPv6, and a server that says «connected»
@@ -42,6 +46,7 @@ object TailscaleOverlay {
     const val DNS_TAG = "zapret-tailnet-dns"
     const val HOME_DNS_TAG = "zapret-tailnet-home-dns"
     const val LAN_TAG = "zapret-tailnet-lan"
+    const val APPS_DNS_TAG = "zapret-tailnet-apps-dns"
     val ADDRESSES = listOf("100.64.0.0/10", "fd7a:115c:a1e0::/48")
 
     fun apply(root: JsonObject, options: TailnetOptions, proxyTag: String?): JsonObject {
@@ -75,7 +80,7 @@ object TailscaleOverlay {
 
     private fun dns(dns: JsonObject, options: TailnetOptions): JsonObject {
         val home = options.home()
-        val servers = dns.list("servers").filterNot { it.tag() in setOf(DNS_TAG, HOME_DNS_TAG) } + listOfNotNull(
+        val servers = dns.list("servers").filterNot { it.tag() in setOf(DNS_TAG, HOME_DNS_TAG, APPS_DNS_TAG) } + listOfNotNull(
             buildJsonObject {
                 put("type", "tailscale")
                 put("tag", DNS_TAG)
@@ -91,6 +96,7 @@ object TailscaleOverlay {
                     put("detour", TAG)
                 }
             },
+            options.apps()?.let { buildJsonObject { put("type", "local"); put("tag", APPS_DNS_TAG) } },
         )
         val own = listOfNotNull(
             home?.let {
@@ -101,6 +107,7 @@ object TailscaleOverlay {
                 put("action", "route")
                 put("server", DNS_TAG)
             },
+            options.apps()?.let { buildJsonObject { put("package_name", it); put("action", "route"); put("server", APPS_DNS_TAG) } },
         )
         val rules = dns.list("rules")
         // After the refusals (an app without internet stays without it), before every rule that picks a server.
@@ -123,7 +130,8 @@ object TailscaleOverlay {
             // Only a request that came with a name and no address (a local proxy) is resolved here; out of the TUN every address is known.
             buildJsonObject { put("preferred_by", array(TAG)); put("action", "resolve"); put("server", DNS_TAG) },
             buildJsonObject { put("ip_cidr", array(ADDRESSES)); put("action", "route"); put("outbound", TAG) },
-        ) + listOfNotNull(buildJsonObject { put("preferred_by", array(TAG)) }, options.home()?.let(::names)).map(::lan)
+        ) + listOfNotNull(buildJsonObject { put("preferred_by", array(TAG)) }, options.home()?.let(::names)).map(::lan) +
+            listOfNotNull(options.apps()?.let { buildJsonObject { put("package_name", it); put("action", "route"); put("outbound", LAN_TAG) } })
         return JsonObject(route + ("rules" to JsonArray(listOf(fromTailnet) + rules.take(at) + own + rules.drop(at))))
     }
 
@@ -136,6 +144,7 @@ object TailscaleOverlay {
         put("outbound", LAN_TAG)
     }
 
+    private fun TailnetOptions.apps() = homeApps.sorted().takeIf { it.isNotEmpty() }?.let(::array)
     private fun TailnetOptions.home() = homeDomain?.takeIf { homeDns != null }
     private fun names(domain: String) = buildJsonObject { put("domain", array(domain)); put("domain_suffix", array(".$domain")) }
 

@@ -61,6 +61,19 @@ class LinkCasesTest {
         assertEquals(PairingStatus.Failed, early.status)
     }
 
+    /** Real check 2026-12-25: the PC refuses an old code with the same frame as a person does, the phone said «отказались». */
+    @Test
+    fun aRefusedCodeIsSaidToBeOld() {
+        val byCode = LinkPairing(true, "1".repeat(64), "2".repeat(64))
+        byCode.start("0123456789abcdef".repeat(2))
+        byCode.handle(message("pair.no"))
+        assertTrue(byCode.why, "устарел" in byCode.why)
+        val byDigits = LinkPairing(true, "1".repeat(64), "2".repeat(64))
+        byDigits.start()
+        byDigits.handle(message("pair.no"))
+        assertTrue(byDigits.why, "отказались" in byDigits.why)
+    }
+
     @Test
     fun theInviteOfThePc() {
         val id = "ab".repeat(32)

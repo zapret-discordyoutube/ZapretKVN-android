@@ -108,4 +108,27 @@ class TailscaleOverlayTest {
         val guests = rules.take(own).filter { LanShareOptions.TAG in it.words("inbound") && it.word("action") == "reject" }
         assertEquals(2, guests.size)
     }
+
+    @Test
+    fun `an app that is here for the home only keeps its own internet`() {
+        val apps = setOf("app.alextran.immich", "com.example.homepanel")
+        for (mode in listOf(DnsMode.Automatic, DnsMode.Android, DnsMode.Secure)) {
+            val root = build(node.copy(homeApps = apps), mode)
+            val rules = root.items("route", "rules")
+            val own = rules.indexOfFirst { it.words("package_name") == apps.sorted() }
+            assertEquals("$mode", "route", rules[own].word("action"))
+            assertEquals("$mode", TailscaleOverlay.LAN_TAG, rules[own].word("outbound"))
+            // After the home devices, before the refusals of QUIC and IPv6 and before every server.
+            assertTrue("$mode", own > rules.indexOfFirst { it.word("outbound") == TailscaleOverlay.TAG })
+            assertTrue("$mode", rules.indexOfFirst { it.word("action") == "hijack-dns" } in 0 until own)
+            assertTrue("$mode", rules.indexOfFirst { it.word("action") == "reject" && "443" in (it["port"]?.toString().orEmpty()) } > own)
+            assertTrue("$mode", rules.drop(own + 1).none { it.words("package_name").any(apps::contains) })
+            val questions = root.items("dns", "rules").filterNot { it.word("action") == "reject" }
+            assertEquals("$mode", listOf(TailscaleOverlay.DNS_TAG), questions[0].words("preferred_by"))
+            assertEquals("$mode", apps.sorted(), questions[1].words("package_name"))
+            assertEquals("$mode", TailscaleOverlay.APPS_DNS_TAG, questions[1].word("server"))
+            assertEquals("$mode", "local", root.items("dns", "servers").single { it.word("tag") == TailscaleOverlay.APPS_DNS_TAG }.word("type"))
+        }
+        assertFalse(TailscaleOverlay.APPS_DNS_TAG in build(node).toString())
+    }
 }

@@ -83,12 +83,14 @@ fun AppPickerContent(
 
     val selected = state.selectedFor(mode)
     val missing = remember(state.apps, state.catalogLoaded, selected) { state.missingFor(mode) }
-    val matching = remember(state.apps, query) { filterByQuery(state.apps, query) }
+    // «Только домашние устройства»: the list is taken once, a ticked or cleared row does not jump away under the finger.
+    val offered = remember(state.apps, mode, state.allowedPackages, state.scopeMode) { state.appsFor(mode) }
+    val matching = remember(offered, query) { filterByQuery(offered, query) }
     val model = remember(matching, selected, missing, mode, filter, showSystem) {
         buildAppPickerModel(matching, selected, missing, mode, filter, showSystem)
     }
     val blocked = mode == AppPickerMode.Blocked
-    val showSuggestion = !blocked
+    val showSuggestion = mode == AppPickerMode.VpnScope
 
     Scaffold(
         topBar = {
@@ -196,7 +198,7 @@ fun AppPickerContent(
 
             if (model.suggested.isNotEmpty()) {
                 stickyHeader(key = "suggested-header", contentType = "header") {
-                    SectionHeaderRow(title = "Популярные", count = model.suggested.size)
+                    SectionHeaderRow(title = model.suggestedTitle, count = model.suggested.size)
                 }
                 items(
                     model.suggested,
@@ -261,6 +263,9 @@ private fun ModeHint(mode: AppPickerMode, scopeMode: AppScopeMode) {
         mode == AppPickerMode.Blocked ->
             "Отмеченные приложения не смогут использовать Wi‑Fi или мобильную сеть, пока подключён " +
                 "Zapret KVN. Изменения применятся при следующем подключении." to Tone.Bad
+        mode == AppPickerMode.Home ->
+            "Отмеченные приложения открывают ваши домашние устройства через Tailscale, а обычный интернет у них идёт мимо VPN, как раньше. " +
+                "Приложения, которые идут через VPN, видят домашние устройства и так: здесь их нет." to Tone.Neutral
         scopeMode == AppScopeMode.Exclude ->
             "Отмеченные приложения используют обычную сеть Android вне VPN, все остальные идут " +
                 "через VPN. Пустой список заблокирован." to Tone.Warning

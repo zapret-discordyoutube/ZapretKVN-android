@@ -3,10 +3,14 @@ package io.github.zapretkvn.android.ui.settings
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -17,8 +21,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import io.github.zapretkvn.android.tailnet.TailnetDevice
@@ -42,6 +48,11 @@ class TailscaleActions(
     val onHomeNames: (domain: String, dns: String) -> Unit,
     /** The list of the apps that use the VPN: the home opens only in them. */
     val onApps: () -> Unit,
+    /** Lets the apps in for the home devices only; restarts the VPN. */
+    val onAllowApps: (packages: Set<String>) -> Unit,
+    /** The person does not need the home in these apps. */
+    val onSkipApps: (packages: Set<String>) -> Unit,
+    val onHomeApps: () -> Unit,
 )
 
 /**
@@ -93,6 +104,9 @@ fun TailscaleScreen(contentPadding: PaddingValues, ui: TailscaleUi, actions: Tai
                 }
             }
         }
+        if (running && ui.askApps.isNotEmpty()) {
+            item(key = "ask-apps", contentType = "card") { AskAppsCard(ui.askApps, actions) }
+        }
         if (running) {
             item(key = "devices", contentType = "card") {
                 ZapretCard {
@@ -127,10 +141,18 @@ fun TailscaleScreen(contentPadding: PaddingValues, ui: TailscaleUi, actions: Tai
                 RowsCard {
                     SettingsRow(
                         title = "Приложения для VPN",
-                        subtitle = "Домашние устройства открываются только в них. Проверьте, что нужное приложение включено",
+                        subtitle = "Весь их интернет идёт через VPN, и домашние устройства в них открываются",
                         icon = ZapretIcons.Apps,
                         onClick = actions.onApps,
                         modifier = Modifier.testTag("tailscale-apps"),
+                    )
+                    RowDivider()
+                    SettingsRow(
+                        title = "Только домашние устройства",
+                        subtitle = homeAppsSummary(ui.homeApps),
+                        icon = ZapretIcons.Home,
+                        onClick = actions.onHomeApps,
+                        modifier = Modifier.testTag("tailscale-home-apps"),
                     )
                     RowDivider()
                     SettingsRow(
@@ -160,6 +182,43 @@ fun TailscaleScreen(contentPadding: PaddingValues, ui: TailscaleUi, actions: Tai
                 HintText("Остальной интернет идёт как раньше. Другие ваши устройства не могут зайти на этот телефон.")
             }
         }
+    }
+}
+
+/** Apps past the VPN do not see the home, and Android tells nobody about it: the person says which of them need it. */
+@Composable
+private fun AskAppsCard(apps: List<HomeAppUi>, actions: TailscaleActions) {
+    val packages = apps.map { it.packageName }
+    // One app: the question is about it, nothing to tick.
+    var ticked by rememberSaveable(packages) { mutableStateOf(if (packages.size == 1) packages else emptyList()) }
+    ZapretCard {
+        CardTitle(if (apps.size == 1) "«${apps[0].label}» не видит домашние устройства" else "Кому ещё нужны домашние устройства?", icon = ZapretIcons.Warning)
+        HintText(
+            if (apps.size == 1) "Приложение идёт мимо VPN, а Tailscale работает внутри него. Обычный интернет в приложении не изменится. VPN перезапустится."
+            else "Эти приложения идут мимо VPN и домашних устройств не видят. Отметьте нужные: обычный интернет в них не изменится. VPN перезапустится.",
+        )
+        if (apps.size > 1) {
+            apps.forEach { app ->
+                Row(
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("tailscale-ask-${app.packageName}").toggleable(
+                        value = app.packageName in ticked, role = Role.Checkbox,
+                        onValueChange = { on -> ticked = if (on) ticked + app.packageName else ticked - app.packageName },
+                    ),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.m),
+                ) {
+                    Checkbox(checked = app.packageName in ticked, onCheckedChange = null)
+                    Text(app.label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                }
+            }
+        }
+        Button(
+            // The rest was seen and not chosen: it is not asked about again.
+            onClick = { actions.onSkipApps(packages.toSet()); actions.onAllowApps(ticked.toSet()) },
+            enabled = ticked.isNotEmpty(),
+            modifier = Modifier.fillMaxWidth().testTag("tailscale-allow-apps"),
+        ) { Text("Пустить к домашним устройствам") }
+        TextButton(onClick = { actions.onSkipApps(packages.toSet()) }, modifier = Modifier.fillMaxWidth().testTag("tailscale-skip-apps")) { Text("Не нужно") }
     }
 }
 
