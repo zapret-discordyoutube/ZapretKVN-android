@@ -141,8 +141,11 @@ class TailscaleLiveInstrumentedTest {
             assertEquals("the neighbour got in", 1, knocks.get())
         }
 
-        // 3. A new start needs no login; how long the home takes to open.
+        // 3. A new start needs no login; how long the home takes to open. The very first question by name is not refused while the node learns the names.
         connect(profile.id)
+        val asked = SystemClock.elapsedRealtime()
+        val atOnce = "kvn-home" in get("http://${home.name}:$PORT/")
+        Log.i(TAG, "by name at once after a start: $atOnce in ${SystemClock.elapsedRealtime() - asked} ms, node ${vpn.tailnet.value.phase}")
         phase(TailnetPhase.Running)
         Log.i(TAG, "after a new start: ${opened("http://${home.address}:$PORT/")} s")
         shell("svc wifi disable")

@@ -91,6 +91,9 @@ Core patch 0056 (after 0.7.21) and the steady port: the first connection to a de
 
 Measured in the emulator with the real app, each part taken out in turn: neither 5.1 s and 24 s; the port alone 0.09 s, 24 s and 8 s; the patch alone 5.2 s; both 0.05-0.15 s.
 
+Core patch 0058 (after 0.7.22): in the first 4 s after a start «no such name» is not said for a name the node cannot know yet, the question waits for the first
+network map (`dns_patience.go`). Until then an app that asked in the first second was refused and came back only after a pause of its own.
+
 ## Files and secrets
 
 - The login is in `files/tailscale`, out of the backup. «Выйти» logs out at the control server and deletes it.

@@ -1,0 +1,150 @@
+diff --git a/protocol/tailscale/dns_patience.go b/protocol/tailscale/dns_patience.go
+new file mode 100644
+index 00000000..8697a0e1
+--- /dev/null
++++ b/protocol/tailscale/dns_patience.go
+@@ -0,0 +1,45 @@
++//go:build with_gvisor
++
++package tailscale
++
++import (
++	"context"
++	"errors"
++	"time"
++
++	"github.com/sagernet/sing-box/dns"
++
++	mDNS "github.com/miekg/dns"
++)
++
++const (
++	// namesWait is how long after a start the node may still learn the names of its devices.
++	namesWait  = 4 * time.Second
++	namesRetry = 150 * time.Millisecond
++)
++
++// exchangePatiently does not say «no such name» while the node cannot know it yet.
++//
++// The first network map comes 0.1-2 s after the start. An app that asked in
++// that time was told that the home does not exist: a browser showed an error,
++// other apps came back after a pause of their own (the owner's phone,
++// 2026-12-25: 12 s). Only such answers wait, only in the first seconds after
++// the start, and every other answer goes at once.
++func (t *DNSTransport) exchangePatiently(ctx context.Context, message *mDNS.Msg, exchange func(context.Context, *mDNS.Msg, func(*mDNS.Msg, error)), callback func(*mDNS.Msg, error)) {
++	exchange(ctx, message, func(response *mDNS.Msg, err error) {
++		// An answer with an authority section comes from a real name server: it knows.
++		unknown := errors.Is(err, dns.RcodeNameError) || err == nil && response != nil && response.Rcode == mDNS.RcodeNameError && len(response.Ns) == 0
++		if !unknown || !time.Now().Before(t.patientUntil) {
++			callback(response, err)
++			return
++		}
++		go func() {
++			select {
++			case <-ctx.Done():
++				callback(response, err)
++			case <-time.After(namesRetry):
++				t.exchangePatiently(ctx, message, exchange, callback)
++			}
++		}()
++	})
++}
+diff --git a/protocol/tailscale/dns_patience_test.go b/protocol/tailscale/dns_patience_test.go
+new file mode 100644
+index 00000000..29231017
+--- /dev/null
++++ b/protocol/tailscale/dns_patience_test.go
+@@ -0,0 +1,54 @@
++//go:build with_gvisor
++
++package tailscale
++
++import (
++	"context"
++	"net/netip"
++	"testing"
++	"time"
++
++	mDNS "github.com/miekg/dns"
++	"github.com/stretchr/testify/require"
++)
++
++func TestZapretNamesAreWaitedForAfterAStart(t *testing.T) {
++	ask := func(transport *DNSTransport, name string) (*mDNS.Msg, error, time.Duration) {
++		message := new(mDNS.Msg)
++		message.SetQuestion(name, mDNS.TypeA)
++		started := time.Now()
++		response, err := transport.Exchange(context.Background(), message)
++		return response, err, time.Since(started)
++	}
++	learn := func(transport *DNSTransport) {
++		transport.access.Lock()
++		defer transport.access.Unlock()
++		transport.domains = tailnetDomains{
++			hosts:         map[string][]netip.Addr{"home.tail0.ts.net.": {netip.MustParseAddr("100.64.0.1")}},
++			localSuffixes: []string{"tail0.ts.net."},
++		}
++	}
++
++	// Asked before the first network map: the answer comes with the map, not «no such name».
++	transport := &DNSTransport{patientUntil: time.Now().Add(namesWait)}
++	time.AfterFunc(500*time.Millisecond, func() { learn(transport) })
++	response, err, took := ask(transport, "home.tail0.ts.net.")
++	require.NoError(t, err)
++	require.Len(t, response.Answer, 1)
++	require.InDelta(t, 0.55, took.Seconds(), 0.3)
++
++	// A name nobody has is refused when the first seconds are over, later at once.
++	transport.patientUntil = time.Now().Add(400 * time.Millisecond)
++	response, err, took = ask(transport, "nobody.tail0.ts.net.")
++	require.NoError(t, err)
++	require.Equal(t, mDNS.RcodeNameError, response.Rcode)
++	require.InDelta(t, 0.45, took.Seconds(), 0.3)
++	_, _, took = ask(transport, "nobody.tail0.ts.net.")
++	require.Less(t, took, 50*time.Millisecond)
++
++	// The node never starts: an error, and no wait after the first seconds.
++	silent := &DNSTransport{patientUntil: time.Now().Add(300 * time.Millisecond)}
++	_, err, took = ask(silent, "home.tail0.ts.net.")
++	require.Error(t, err)
++	require.InDelta(t, 0.35, took.Seconds(), 0.3)
++}
+diff --git a/protocol/tailscale/dns_transport.go b/protocol/tailscale/dns_transport.go
+index 6ebb7e3a..6f1ff31f 100644
+--- a/protocol/tailscale/dns_transport.go
++++ b/protocol/tailscale/dns_transport.go
+@@ -12,6 +12,7 @@ import (
+ 	"strconv"
+ 	"strings"
+ 	"sync"
++	"time"
+ 
+ 	"github.com/sagernet/sing-box/adapter"
+ 	"github.com/sagernet/sing-box/common/dialer"
+@@ -61,6 +62,7 @@ type DNSTransport struct {
+ 	domains                tailnetDomains
+ 	defaultResolvers       []adapter.DNSTransport
+ 	resolverScope          *adapter.Scope
++	patientUntil           time.Time
+ }
+ 
+ func NewDNSTransport(ctx context.Context, logger log.ContextLogger, tag string, options option.TailscaleDNSServerOptions) (adapter.DNSTransport, error) {
+@@ -96,6 +98,7 @@ func (t *DNSTransport) Start(stage adapter.StartStage, scope *adapter.Scope) err
+ 	}
+ 	ep.onReconfigHook = t.onReconfig
+ 	t.endpoint = ep
++	t.patientUntil = time.Now().Add(namesWait)
+ 	scope.Add(func() error {
+ 		t.access.Lock()
+ 		resolverScope := t.resolverScope
+@@ -391,6 +394,10 @@ func (t *DNSTransport) Exchange(ctx context.Context, message *mDNS.Msg) (*mDNS.M
+ }
+ 
+ func (t *DNSTransport) ExchangeAsync(ctx context.Context, message *mDNS.Msg, callback func(response *mDNS.Msg, err error)) {
++	t.exchangePatiently(ctx, message, t.exchangeNow, callback)
++}
++
++func (t *DNSTransport) exchangeNow(ctx context.Context, message *mDNS.Msg, callback func(response *mDNS.Msg, err error)) {
+ 	if len(message.Question) != 1 {
+ 		callback(nil, os.ErrInvalid)
+ 		return
