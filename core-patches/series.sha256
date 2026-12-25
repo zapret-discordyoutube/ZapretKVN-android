@@ -54,4 +54,4 @@ e36d1b40344d0c4e6c6ef541d44a6a3aa5a87ad6c7145b9abbdf88fd211fc997  core-patches/0
 b9a9ed6aa1ac29e45b4510f8fe8ad30063325a3d3d0ea215e332bc84957a0d11  core-patches/0054-selector-keep.patch
 f5324e71b709a98e79b0488a0b456d80af03a2dae3a9dc3d765cf6d2ccf22204  core-patches/0055-tailscale-login-slow-map.patch
 d9822797d118055d9a183f06e5aede828d6b62101776af1b810efb831b86288c  core-patches/0056-tailscale-path-before-handshake.patch
-8f761527db98d1c3be39d8153cbcb576ae1768cf3aa29b111e883234560c9160  core-patches/0057-wireguard-fresh-port-until-answered.patch
+acf01ac3bb752532c4813be4df0186c35a8b036237c92296c1fae475c0aa7145  core-patches/0057-wireguard-fresh-port-until-answered.patch

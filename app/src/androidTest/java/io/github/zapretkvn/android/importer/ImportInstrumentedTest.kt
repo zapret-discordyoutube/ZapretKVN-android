@@ -217,8 +217,41 @@ class ImportInstrumentedTest {
         Libbox.checkConfig(ManagedProfileFactory.subscription(listOf(one, two)))
     }
 
+    /** Rows of public lists the real core refuses: a REALITY key and a short id that are not ones, an unknown fingerprint, a broken UUID. The good servers of the list are added, the others are named. */
+    @Test
+    fun rowsTheCoreRefusesDoNotKeepTheRestOfTheListOut() = runBlocking {
+        val id = "11111111-1111-4111-8111-111111111111"
+        val key = "Z84J2IelR9ch3k8VtlVhhs5ycBUlXA7wHBWcBrjqnAw"
+        val rows = listOf(
+            "vless://$id@one.example:443?security=tls#One",
+            "vless://$id@key.example:443?type=tcp&security=reality&pbk=not-a-key&sid=ab&sni=example.com&fp=chrome#Key",
+            "vless://$id@sid.example:443?type=tcp&security=reality&pbk=$key&sid=zz&sni=example.com&fp=chrome#Sid",
+            "vless://$id@two.example:443?security=tls#Two",
+            "vless://$id@fp.example:443?security=tls&sni=example.com&fp=nosuchbrowser#Print",
+            "vless://not-a-uuid-but-quite-long-text-for-an-id@uuid.example:443?security=tls#Uuid",
+        )
+        val servers = (ImportParser.parse(rows.joinToString("\n"), ProfileSource.Clipboard) as ImportCandidate.Managed).servers
+        assertTrue(runCatching { Libbox.checkConfig(ManagedProfileFactory.subscription(servers)) }.isFailure)
+
+        previewOf(rows.joinToString("\n")) { preview ->
+            Libbox.checkConfig(preview.preparedJson)
+            assertEquals(listOf("One", "Two"), (preview.candidate as ImportCandidate.Managed).servers.map { it.displayName })
+            assertTrue(preview.importWarnings.joinToString(), preview.importWarnings.any { "не принимает ядро: ${servers.size - 2}" in it })
+        }
+    }
+
     @Test
     fun newManagedProfilePreviewDefaultsToRussiaDirect() = runBlocking {
+        previewOf("vless://11111111-1111-4111-8111-111111111111@one.example:443?security=tls#One") { preview ->
+            val json = preview.preparedJson
+            assertEquals(RoutingPreset.RussiaDirect, RoutingConfigEditor.inspect(json).preset)
+            assertTrue(json.contains("zapret-ru-domains"))
+            assertTrue(json.contains("zapret-ru-ip"))
+            Libbox.checkConfig(json)
+        }
+    }
+
+    private suspend fun previewOf(text: String, check: (io.github.zapretkvn.android.profiles.ImportPreviewState) -> Unit) {
         val root = File(context.cacheDir, "default-routing-${System.nanoTime()}")
         val testViewModelStore = ViewModelStore()
         try {
@@ -234,7 +267,7 @@ class ImportInstrumentedTest {
                     settingsStore = application.container.uiSettingsStore,
                     validator = LibboxConfigValidator(),
                     importReader = AndroidImportReader(context),
-                    subscriptionFetcher = SubscriptionFetcher { error("Unexpected fetch") },
+                    subscriptionFetcher = SubscriptionFetcher { text },
                     subscriptionSourceStore = SubscriptionSourceStore(File(root, "subscriptions")),
                     vpnController = VpnController(context),
                     bootstrapCache = BootstrapCache(File(root, "network")),
@@ -242,9 +275,7 @@ class ImportInstrumentedTest {
                 ),
             )[ProfilesViewModel::class.java]
 
-            viewModel.importQr(
-                "vless://11111111-1111-4111-8111-111111111111@one.example:443?security=tls#One",
-            )
+            if ('\n' in text) viewModel.importUrl("https://sub.example/list") else viewModel.importQr(text)
             val deadline = SystemClock.uptimeMillis() + 10_000
             while (
                 viewModel.state.value.importPreview == null &&
@@ -254,11 +285,7 @@ class ImportInstrumentedTest {
                 SystemClock.sleep(25)
             }
 
-            val json = checkNotNull(viewModel.state.value.importPreview).preparedJson
-            assertEquals(RoutingPreset.RussiaDirect, RoutingConfigEditor.inspect(json).preset)
-            assertTrue(json.contains("zapret-ru-domains"))
-            assertTrue(json.contains("zapret-ru-ip"))
-            Libbox.checkConfig(json)
+            check(checkNotNull(viewModel.state.value.importPreview) { viewModel.state.value.message.orEmpty() })
         } finally {
             testViewModelStore.clear()
             root.deleteRecursively()

@@ -42,6 +42,25 @@ class ImportControllerTest {
     private lateinit var controller: ImportController
     private lateinit var service: ImportService
 
+    /** Stops at the first outbound with a REALITY key that is not one, in the words of the real core (Xray 26.12.22 inside our sing-box). */
+    private var coreRefusesBrokenKeys = false
+    private var checks = 0
+    private val validator = io.github.zapretkvn.android.config.ConfigValidator { raw ->
+        val outbounds = (io.github.zapretkvn.android.config.JsonConfig.parse(raw) as kotlinx.serialization.json.JsonObject)["outbounds"]
+        val index = (outbounds as? kotlinx.serialization.json.JsonArray)?.indexOfFirst { "pbk=not-a-key" in it.toString() } ?: -1
+        checks++
+        if (!coreRefusesBrokenKeys || index < 0) {
+            JsonSyntaxValidator.validate(raw)
+        } else {
+            val message = "initialize outbound[$index]: infra/conf: failed to build outbound config with tag proxy > infra/conf: failed to build " +
+                "stream settings for outbound detour > infra/conf: Failed to build REALITY config. > infra/conf: invalid \"password\": not-a-key"
+            io.github.zapretkvn.android.config.ConfigValidationResult.Invalid(message, io.github.zapretkvn.android.config.CoreRefusal.outboundIndex(message))
+        }
+    }
+
+    private fun brokenKey(name: String) =
+        "vless://11111111-1111-4111-8111-111111111111@$name.example:443?type=tcp&security=reality&pbk=not-a-key&sid=ab&sni=example.com&fp=chrome#$name"
+
     private val one = vlessLink("one.example", "One", '1')
     private val two = vlessLink("two.example", "Two", '2')
 
@@ -66,7 +85,7 @@ class ImportControllerTest {
         val operations = ProfilesOperations(state, scope)
         service = ImportService(
             store = store,
-            validator = JsonSyntaxValidator,
+            validator = validator,
             input = object : ImportInputPort {
                 override suspend fun readDocument(uri: Uri): DocumentContent = error("не используется")
                 override fun readClipboard(): String = feed
@@ -103,6 +122,35 @@ class ImportControllerTest {
         assertEquals(listOf("kvnlink://pair?id=1"), deviceCodes)
         assertNull(state.value.importPreview)
         assertNull(state.value.message)
+    }
+
+    @Test
+    fun `servers the core refuses are left out and the rest of the list is added`() = runBlocking {
+        setUp()
+        coreRefusesBrokenKeys = true
+        feed = listOf(one, brokenKey("Bad"), two, brokenKey("Worse")).joinToString("\n")
+
+        controller.importClipboard()
+        awaitCondition { state.value.importPreview != null || state.value.message != null }
+
+        val preview = checkNotNull(state.value.importPreview) { state.value.message.orEmpty() }
+        assertEquals(2, preview.serverCount)
+        assertEquals(3, checks)
+        assertTrue(preview.importWarnings.any { "не принимает ядро: 2 (например, «Bad»)" in it })
+        assertFalse(preview.preparedJson.contains("not-a-key"))
+    }
+
+    @Test
+    fun `a list of refused servers only is refused with the words of the core`() = runBlocking {
+        setUp()
+        coreRefusesBrokenKeys = true
+        feed = listOf(brokenKey("Bad"), brokenKey("Worse")).joinToString("\n")
+
+        controller.importClipboard()
+        awaitCondition { state.value.importPreview != null || state.value.message != null }
+
+        assertNull(state.value.importPreview)
+        assertTrue(state.value.message.orEmpty().contains("REALITY"))
     }
 
     private fun unreachable(vpnUntried: Boolean) = SubscriptionUnreachableException(
@@ -445,6 +493,22 @@ class ImportControllerTest {
         awaitCondition { state.value.importPreview != null }
 
         assertNull(state.value.subscriptionLinkPrompt)
+    }
+
+    @Test
+    fun `background refresh leaves out a server the core refuses`() = runBlocking {
+        setUp()
+        val profile = store.create("Подписка", ManagedProfileFactory.single(managedServers(one).single()), ProfileSource.Url).id
+        sources.put(profile, SubscriptionSource("https://sub.example/list"))
+        coreRefusesBrokenKeys = true
+        feed = listOf(one, brokenKey("Bad"), two).joinToString("\n")
+
+        val report = SubscriptionAutoRefresher(service, store, sources).refreshAll()
+
+        assertEquals(SubscriptionAutoRefreshReport(1, 0), report)
+        val json = store.read(profile).json
+        assertFalse(json.contains("not-a-key"))
+        assertTrue(json.contains("two.example"))
     }
 
     @Test

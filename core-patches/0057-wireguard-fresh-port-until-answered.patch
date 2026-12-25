@@ -322,7 +322,7 @@ index 00000000..ecef727e
 +	address := probe.LocalAddr().String()
 +	require.NoError(t, probe.Close())
 +	bind, dialer, endpoint, _ := startBind(t, address)
-+	require.NoError(t, bind.Send([][]byte{[]byte("junk"), []byte("initiation")}, endpoint))
++	_ = bind.Send([][]byte{[]byte("junk"), []byte("initiation")}, endpoint) // "refused" when every port was used up before it returned
 +	require.Eventually(t, func() bool { return dialer.dials() >= freshPortLimit }, 5*time.Second, 5*time.Millisecond, "a refused port is left at once")
 +	time.Sleep(100 * time.Millisecond)
 +	require.LessOrEqual(t, dialer.dials(), freshPortLimit+2, "a server that is really closed is not hammered")
