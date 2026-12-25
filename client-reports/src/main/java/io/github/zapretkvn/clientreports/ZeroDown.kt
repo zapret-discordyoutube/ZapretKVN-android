@@ -163,24 +163,33 @@ class ZeroDownTracker(
     }
 }
 
+/** A record about one of our lines with a kind of its own; kinds never share a batch (an unknown one refuses the whole batch). */
+interface LineFactRecord {
+    val kind: String
+    val observedAtMillis: Long
+    fun json(installId: String, appName: String, platform: String, sentVia: String, clockOffsetMillis: Long): JsonObject
+}
+
 /** One `zero_down` record of the intake contract (schema 1): a line of our service, the window and the networks. */
 data class ZeroDownRecord(
     val reportId: String,
     val line: ServerRef,
     val keyFp: String,
-    val observedAtMillis: Long,
+    override val observedAtMillis: Long,
     val windowSeconds: Int,
     val aliveDests: Int,
     val dests: List<ZeroDownFact>,
     val appVersion: String,
     val networkToken: String = "",
-) {
+) : LineFactRecord {
+    override val kind: String get() = KIND
+
     val valid: Boolean
         get() = dests.size in 1..ZeroDownTracker.MAX_FACTS && aliveDests in 1..1000 && windowSeconds in 10..600 && reportId.length == 32 &&
             dests.all { it.net.isNotEmpty() && it.port in 1..65535 && it.flows in 1..1000 && it.silentSeconds in 1..86400 &&
                 (it.seenFlows == 0 || it.seenFlows in it.flows..100_000) }
 
-    fun json(installId: String, appName: String, platform: String, sentVia: String, clockOffsetMillis: Long): JsonObject = buildJsonObject {
+    override fun json(installId: String, appName: String, platform: String, sentVia: String, clockOffsetMillis: Long): JsonObject = buildJsonObject {
         put("kind", KIND)
         put("schema", SCHEMA)
         put("install_id", installId)

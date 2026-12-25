@@ -4,9 +4,11 @@ package io.github.zapretkvn.runtimelog
  * Какие потоки считать зависшими и сбросить сразу (решение владельца 2026-11-08: «обрывать зависшие соединения
  * YouTube, чтобы плеер не ждал свой долгий таймаут»).
  *
- * Поток сбрасывается, только если выполнено всё: TCP, имя из [hostSuffixes] (по умолчанию googlevideo.com),
- * возраст не меньше [minAgeMillis], получено не больше [maxDownlinkBytes] (то есть за это время данных нет,
- * только рукопожатие), и что-то отправлено (запрос ушёл). Остальные потоки и адреса без имени не трогаются.
+ * Поток сбрасывается, только если это TCP с именем из [hostSuffixes] (по умолчанию googlevideo.com) и сервер молчит:
+ * либо на приветствие не пришло ни байта за [silentMinAgeMillis], либо после запроса не пришло ни байта за
+ * [minWaitMillis]. Времена меряет ядро ([FlowTimes]). Запасное соединение плеера (рукопожатие прошло, запроса не было)
+ * не трогается: до 0.7.18 его признаком был малый вес (до 4 КБ за 8 с), и в журнале телефона за две недели все 19
+ * сбросов пришлись на такие соединения, пока рядом основной поток качал мегабайты.
  *
  * Второй признак, «сочится» (по данным диагностики 0.5.38, поток к кеш-узлу `74.125.162.225`): поток к тем же
  * именам живёт не меньше [trickleMinAgeMillis], получил меньше [trickleMaxTotalDownlinkBytes] и в двух снимках
@@ -23,14 +25,13 @@ package io.github.zapretkvn.runtimelog
  */
 class StalledFlowPolicy(
     private val hostSuffixes: List<String> = listOf("googlevideo.com"),
-    private val minAgeMillis: Long = 8_000,
+    private val minWaitMillis: Long = 8_000,
     /**
      * Поток, который отправил запрос и не получил от сервера НИ ОДНОГО байта (даже ServerHello): сбрасывается раньше.
      * Поле (архив 0.5.48 и замер узла 2026-11-14): кластер `sn-8ph2xajvh` принимает TCP и молчит, а здоровый поток
      * получает ServerHello за 0.1-0.3 с. Три секунды с запасом на плохую сеть; плеер получает отказ на 5 с раньше.
      */
     private val silentMinAgeMillis: Long = 3_000,
-    private val maxDownlinkBytes: Long = 4_096,
     private val maxPerSnapshot: Int = 3,
     private val maxPerWindow: Int = 30,
     private val capWindowMillis: Long = 5 * 60_000,
@@ -108,9 +109,11 @@ class StalledFlowPolicy(
         flow.network.equals("tcp", ignoreCase = true) &&
             matchesHost(flow.domain) &&
             flow.createdAtEpochMillis > 0 &&
-            nowMillis - flow.createdAtEpochMillis >= (if (flow.downlink == 0L) silentMinAgeMillis else minAgeMillis) &&
-            flow.downlink <= maxDownlinkBytes &&
-            flow.uplink > 0
+            if (flow.downlink == 0L) {
+                flow.uplink > 0 && nowMillis - flow.createdAtEpochMillis >= silentMinAgeMillis
+            } else {
+                flow.times != null && flow.times.unansweredMillis >= minWaitMillis
+            }
 
     private fun matchesHost(domain: String): Boolean {
         val name = domain.trimEnd('.').lowercase()

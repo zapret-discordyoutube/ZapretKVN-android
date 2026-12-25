@@ -196,6 +196,7 @@ internal class SlowServerSwitchPolicy(
     ): List<FailoverTarget> {
         val now = monotonicMillis()
         slowUntil.entries.removeAll { it.value <= now }
+        val draw = LineDraw(targets)
         return targets
             .asSequence()
             .filter { it.id != currentId && it.valid && !it.maintenance }
@@ -203,7 +204,10 @@ internal class SlowServerSwitchPolicy(
             .filter { hints[it.id]?.failed != true }
             .withIndex()
             .sortedWith(
-                compareBy<IndexedValue<FailoverTarget>> { hints[it.value.id]?.millis ?: Int.MAX_VALUE }
+                compareBy<IndexedValue<FailoverTarget>> { draw.full(it.value) }
+                    .thenBy { hints[it.value.id]?.millis == null }
+                    .thenBy { draw.key(it.value) }
+                    .thenBy { hints[it.value.id]?.millis ?: Int.MAX_VALUE }
                     .thenBy { it.index },
             )
             .map { it.value }

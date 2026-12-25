@@ -1,0 +1,227 @@
+diff --git a/daemon/started_service.go b/daemon/started_service.go
+index 3d98bf82..c67050df 100644
+--- a/daemon/started_service.go
++++ b/daemon/started_service.go
+@@ -1054,6 +1054,27 @@ func (s *StartedService) SelectOutbound(ctx context.Context, request *SelectOutb
+ 	return &emptypb.Empty{}, nil
+ }
+ 
++// KeepConnections leaves the open connections of a selector on their server through the choices made within the given time (see
++// group.Selector.KeepFor).
++func (s *StartedService) KeepConnections(groupTag string, duration time.Duration) error {
++	s.serviceAccess.RLock()
++	boxService := s.instance
++	s.serviceAccess.RUnlock()
++	if boxService == nil {
++		return os.ErrInvalid
++	}
++	outboundGroup, isLoaded := boxService.outboundManager.Outbound(groupTag)
++	if !isLoaded {
++		return E.New("selector not found: ", groupTag)
++	}
++	selector, isSelector := outboundGroup.(*group.Selector)
++	if !isSelector {
++		return E.New("outbound is not a selector: ", groupTag)
++	}
++	selector.KeepFor(duration)
++	return nil
++}
++
+ // HoldOutbound refuses new connections through a selector for the given time, zero lets them through again (see
+ // group.Selector.HoldFor).
+ func (s *StartedService) HoldOutbound(groupTag string, duration time.Duration) error {
+diff --git a/experimental/clashapi/proxies.go b/experimental/clashapi/proxies.go
+index aff3a363..cd39e4c4 100644
+--- a/experimental/clashapi/proxies.go
++++ b/experimental/clashapi/proxies.go
+@@ -179,6 +179,10 @@ func updateProxy(w http.ResponseWriter, r *http.Request) {
+ 		return
+ 	}
+ 
++	// `?keep=1`: the open connections stay on the server they began on.
++	if r.URL.Query().Get("keep") == "1" {
++		selector.KeepFor(time.Second)
++	}
+ 	if !selector.SelectOutbound(req.Name) {
+ 		render.Status(r, http.StatusBadRequest)
+ 		render.JSON(w, r, newError("Selector update error: not found"))
+diff --git a/experimental/libbox/command_server.go b/experimental/libbox/command_server.go
+index 9b77fb40..71e6e057 100644
+--- a/experimental/libbox/command_server.go
++++ b/experimental/libbox/command_server.go
+@@ -278,6 +278,12 @@ func (s *CommandServer) NaiveServerAnswered() bool {
+ 	return s.StartedService.NaiveServerAnswered()
+ }
+ 
++// KeepConnections — столько миллисекунд смена сервера в селекторе не рвёт открытые соединения: они доживают на прежнем
++// сервере, новые идут на выбранный (см. group.Selector.KeepFor).
++func (s *CommandServer) KeepConnections(groupTag string, millis int64) error {
++	return s.StartedService.KeepConnections(groupTag, time.Duration(millis)*time.Millisecond)
++}
++
+ // HoldOutbound — столько миллисекунд не пускать новые соединения через селектор, сервер которого молчит; ноль снова
+ // пускает (см. daemon.StartedService.HoldOutbound).
+ func (s *CommandServer) HoldOutbound(groupTag string, millis int64) error {
+diff --git a/protocol/group/selector.go b/protocol/group/selector.go
+index 94c5d6e0..e8c388f0 100644
+--- a/protocol/group/selector.go
++++ b/protocol/group/selector.go
+@@ -45,6 +45,7 @@ type Selector struct {
+ 	interruptGroup               *interrupt.Group
+ 	interruptExternalConnections bool
+ 	hold                         atomic.Pointer[holdWindow]
++	keep                         atomic.Pointer[holdWindow]
+ 
+ 	provider       adapter.ProviderManager
+ 	providers      map[string]adapter.Provider
+@@ -181,7 +182,7 @@ func (s *Selector) SelectOutbound(tag string) bool {
+ 			}
+ 		}
+ 	}
+-	s.interruptGroup.Interrupt(s.interruptExternalConnections)
++	s.interruptGroup.Interrupt(s.cutsConnections())
+ 	if s.history != nil {
+ 		s.history.NotifyUpdated()
+ 	}
+diff --git a/protocol/group/selector_keep.go b/protocol/group/selector_keep.go
+new file mode 100644
+index 00000000..f40f2b30
+--- /dev/null
++++ b/protocol/group/selector_keep.go
+@@ -0,0 +1,21 @@
++package group
++
++import "time"
++
++// KeepFor lets the connections that are open live on through the choices made within the given time, whatever
++// `interrupt_exist_connections` says: they end on the server they began on, and only new ones go to the chosen server. The
++// app asks for it when it leaves a server that works (the service wants its load elsewhere); a dead server is still left with
++// all its connections closed. A window and not one choice: the way back after a failed check must not cut them either.
++func (s *Selector) KeepFor(duration time.Duration) {
++	now := time.Now().Round(0)
++	s.keep.Store(&holdWindow{now, now.Add(duration)})
++}
++
++func (s *Selector) cutsConnections() bool {
++	keep := s.keep.Load()
++	if keep == nil {
++		return s.interruptExternalConnections
++	}
++	now := time.Now()
++	return s.interruptExternalConnections && (now.Before(keep.from) || !now.Before(keep.until))
++}
+diff --git a/protocol/group/selector_keep_test.go b/protocol/group/selector_keep_test.go
+new file mode 100644
+index 00000000..9e20c828
+--- /dev/null
++++ b/protocol/group/selector_keep_test.go
+@@ -0,0 +1,109 @@
++package group
++
++import (
++	"context"
++	"net"
++	"testing"
++	"time"
++
++	"github.com/sagernet/sing-box/adapter"
++	"github.com/sagernet/sing-box/adapter/outbound"
++	"github.com/sagernet/sing-box/common/interrupt"
++	C "github.com/sagernet/sing-box/constant"
++	M "github.com/sagernet/sing/common/metadata"
++	N "github.com/sagernet/sing/common/network"
++)
++
++// tcpServer answers every connection with its own letter for every byte it gets.
++type tcpServer struct {
++	outbound.Adapter
++	address string
++}
++
++func startTCPServer(t *testing.T, letter string) *tcpServer {
++	t.Helper()
++	listener, err := net.Listen("tcp", "127.0.0.1:0")
++	if err != nil {
++		t.Fatal(err)
++	}
++	t.Cleanup(func() { listener.Close() })
++	go func() {
++		for {
++			conn, err := listener.Accept()
++			if err != nil {
++				return
++			}
++			go func() {
++				defer conn.Close()
++				buffer := make([]byte, 1)
++				for {
++					if _, err := conn.Read(buffer); err != nil {
++						return
++					}
++					if _, err := conn.Write([]byte(letter)); err != nil {
++						return
++					}
++				}
++			}()
++		}
++	}()
++	return &tcpServer{outbound.NewAdapter(C.TypeDirect, letter, []string{N.NetworkTCP}, nil), listener.Addr().String()}
++}
++
++func (s *tcpServer) DialContext(ctx context.Context, network string, destination M.Socksaddr) (net.Conn, error) {
++	return new(net.Dialer).DialContext(ctx, "tcp", s.address)
++}
++
++func (s *tcpServer) ListenPacket(ctx context.Context, destination M.Socksaddr) (net.PacketConn, error) {
++	return nil, net.ErrClosed
++}
++
++func ask(conn net.Conn) string {
++	conn.SetDeadline(time.Now().Add(2 * time.Second))
++	if _, err := conn.Write([]byte{1}); err != nil {
++		return ""
++	}
++	buffer := make([]byte, 1)
++	if _, err := conn.Read(buffer); err != nil {
++		return ""
++	}
++	return string(buffer)
++}
++
++func TestKeepForLeavesOpenConnectionsOnTheirServer(t *testing.T) {
++	a, b := startTCPServer(t, "a"), startTCPServer(t, "b")
++	selector := &Selector{
++		ctx: context.Background(), outbounds: map[string]adapter.Outbound{"a": a, "b": b},
++		interruptGroup: interrupt.NewGroup(), interruptExternalConnections: true,
++	}
++	selector.selected.Store(a)
++	open := func() net.Conn {
++		conn, err := selector.DialContext(interrupt.ContextWithIsExternalConnection(context.Background(), true), "tcp", M.Socksaddr{})
++		if err != nil {
++			t.Fatal(err)
++		}
++		t.Cleanup(func() { conn.Close() })
++		return conn
++	}
++	old := open()
++	if got := ask(old); got != "a" {
++		t.Fatalf("before the choice: %q", got)
++	}
++	selector.KeepFor(300 * time.Millisecond)
++	selector.SelectOutbound("b")
++	if got := ask(old); got != "a" {
++		t.Fatalf("the open connection got %q, want it alive on a", got)
++	}
++	if got := ask(open()); got != "b" {
++		t.Fatalf("a new connection got %q, want b", got)
++	}
++	selector.SelectOutbound("a")
++	if got := ask(old); got != "a" {
++		t.Fatalf("the way back within the window cut the connection: %q", got)
++	}
++	time.Sleep(350 * time.Millisecond)
++	selector.SelectOutbound("b")
++	if got := ask(old); got != "" {
++		t.Fatalf("after the window a choice must cut as before, got %q", got)
++	}
++}

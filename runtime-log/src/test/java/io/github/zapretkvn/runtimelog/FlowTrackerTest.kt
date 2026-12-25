@@ -16,16 +16,19 @@ class FlowTrackerTest {
         pkg: String = "app.youtube",
     ) = FlowSnap(id, network, domain, "74.125.162.226:443", pkg, "hysteria2", created, closed, up, down)
 
+    /** Two portions of a real download with a 4 s pause between them, measured by the core on 2026-12-25; the client's own clock said 21.4 s with the waits. */
+    private val measured = FlowTimes(1_570, 916, 12_067_724, 20_615, 2, listOf(500, 326))
+
     @Test
     fun `a closed flow becomes one line with lifetime and both byte totals`() {
         val tracker = FlowTracker()
         tracker.onSnapshot(2_000, listOf(snap("a", up = 2_048, down = 1_000_000)), emptyList())
-        val lines = tracker.onSnapshot(13_500, emptyList(), listOf(snap("a", closed = 13_500, up = 2_048, down = 1_048_576)))
+        val lines = tracker.onSnapshot(13_500, emptyList(), listOf(snap("a", closed = 13_500, up = 2_048, down = 12_088_027).copy(times = measured)))
 
         val closed = lines.first().text
         assertTrue(closed, closed.startsWith("закрыт tcp rr2.sn-x.googlevideo.com (app.youtube, hysteria2)"))
-        assertTrue(closed, "жил 12.5с" in closed && "вверх 2КБ" in closed && "вниз 1.0МБ" in closed)
-        assertTrue("average speed over the lifetime: $closed", "ср. вниз 82КБ/с (медленно)" in closed)
+        assertTrue(closed, "жил 12.5с" in closed && "вверх 2КБ" in closed && "вниз 11.5МБ" in closed)
+        assertTrue(closed, "скорость 572КБ/с за 20.6с данных (норма), запросов 2, ответ через 500мс" in closed)
         assertTrue("window summary follows", lines.last().text.startsWith("потоки: живых 0"))
     }
 

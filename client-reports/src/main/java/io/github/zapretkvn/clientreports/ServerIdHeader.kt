@@ -6,6 +6,7 @@ import java.util.zip.Inflater
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.intOrNull
 
 /**
  * Заголовок `zapret-server-ids` ответа подписки сервиса (решение владельца 19.11.2026): id каталога
@@ -23,13 +24,27 @@ object ServerIdHeader {
     /** Больше этого значение не читается: заголовок такой длины — не карта серверов. */
     const val MAX_VALUE_CHARS = 16 * 1024
 
-    fun parse(value: String?): Map<String, ServerRef> {
+    /**
+     * The optional `weight` of a line, 0..100 (vpnbot 2026-12-25): how much of the load the service wants there, 0 = the app does
+     * not take the line by itself while another works. Kept apart from [ServerRef]: it changes with the load, the server does not.
+     */
+    fun weights(value: String?): Map<String, Int> = root(value).orEmpty().mapNotNull { (name, entry) ->
+        val fields = entry as? JsonObject ?: return@mapNotNull null
+        val weight = (fields["weight"] as? JsonPrimitive)?.takeIf { !it.isString }?.intOrNull ?: return@mapNotNull null
+        if (name.isBlank() || weight !in 0..100 || entryRef(fields) == null) null else name to weight
+    }.toMap()
+
+    private fun root(value: String?): JsonObject? {
         val raw = value?.trim().orEmpty()
-        if (raw.isEmpty() || raw.length > MAX_VALUE_CHARS) return emptyMap()
+        if (raw.isEmpty() || raw.length > MAX_VALUE_CHARS) return null
         val decoded = runCatching {
             String(inflate(Base64.getUrlDecoder().decode(raw.trimEnd('='))), Charsets.UTF_8)
-        }.getOrNull() ?: return emptyMap()
-        val root = runCatching { Json.parseToJsonElement(decoded) as? JsonObject }.getOrNull() ?: return emptyMap()
+        }.getOrNull() ?: return null
+        return runCatching { Json.parseToJsonElement(decoded) as? JsonObject }.getOrNull()
+    }
+
+    fun parse(value: String?): Map<String, ServerRef> {
+        val root = root(value) ?: return emptyMap()
         val result = LinkedHashMap<String, ServerRef>()
         root.forEach { (name, entry) ->
             if (name.isBlank()) return@forEach

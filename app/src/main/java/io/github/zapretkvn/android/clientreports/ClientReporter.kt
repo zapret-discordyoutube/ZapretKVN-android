@@ -667,7 +667,7 @@ internal class ClientReporter(
                 if (batch.isEmpty()) {
                     flushAppErrors()
                     flushErrorGroups()
-                    flushZeroDown()
+                    flushLineFacts()
                     return
                 }
                 // A refused batch is split until the refused reports stand alone: the good ones are never lost with them.
@@ -688,7 +688,7 @@ internal class ClientReporter(
      * имён приёмника. Если не ответило ни одно имя, один раз спрашивается лента имён и попытка
      * повторяется. [SendAction.TryOtherPath] — не ответил никто.
      */
-    private val zeroDown = ArrayList<io.github.zapretkvn.clientreports.ZeroDownRecord>()
+    private val lineFacts = ArrayList<io.github.zapretkvn.clientreports.LineFactRecord>()
 
     /**
      * Destination networks the current line cannot reach while it reaches others ([io.github.zapretkvn.clientreports.ZeroDownTracker],
@@ -705,7 +705,7 @@ internal class ClientReporter(
                     appVersion = app.version, networkToken = tokens.current(networkKey(), now()),
                 )
                 if (!record.valid) return@runCatching
-                synchronized(zeroDown) { zeroDown += record; while (zeroDown.size > 32) zeroDown.removeAt(0) }
+                keepLineFact(record)
                 log("client-report: zero_down: сетей без ответа ${facts.size}, другие назначения отвечают: $aliveDests")
                 stoppedUntilNextAttempt = false
                 flush()
@@ -713,18 +713,41 @@ internal class ClientReporter(
         }
     }
 
-    private fun flushZeroDown() {
-        // a record older than the intake takes (7 days) would refuse the whole batch: dropped here, with margin
-        val due = synchronized(zeroDown) { zeroDown.removeAll { now() - it.observedAtMillis > 6L * 24 * 3600 * 1000 }; zeroDown.take(APP_ERRORS_PER_BATCH) }
-        if (due.isEmpty()) return
-        val stopped = BatchDelivery.deliver(due, { part -> sendCorrected(part, ::sendZeroDownOnce) }, { part, action ->
-            synchronized(zeroDown) { zeroDown.removeAll(part.toSet()) }
-            if (action == SendAction.Drop) log("client-report: приёмник отклонил ${part.size} zero_down, убраны")
-        })
-        if (stopped != null) stoppedUntilNextAttempt = stopped == SendAction.KeepAndStop
+    /** The speed and the answers of the YouTube cache nodes on one line during a window ([io.github.zapretkvn.clientreports.VideoNodeTracker]). */
+    fun onVideoNodes(tag: String, outboundType: String?, keyFp: String, window: io.github.zapretkvn.clientreports.VideoNodesWindow) {
+        if (!enabled || !io.github.zapretkvn.clientreports.ReportChecks.videoNodesLive) return
+        scope.launch {
+            runCatching {
+                val ref = serverIds.lookup(tag, outboundType) ?: return@runCatching
+                val record = io.github.zapretkvn.clientreports.VideoNodesRecord(
+                    reportId = ClientReportContract.newReportId(), line = ref, keyFp = keyFp, observedAtMillis = now(),
+                    windowSeconds = window.windowSeconds, nodes = window.nodes, appVersion = app.version, networkToken = tokens.current(networkKey(), now()),
+                )
+                if (!record.valid) return@runCatching
+                keepLineFact(record)
+                log("client-report: video_nodes: узлов ${window.nodes.size}, запросов ${window.nodes.sumOf { it.requests }}, без ответа ${window.nodes.sumOf { it.unanswered }}")
+                stoppedUntilNextAttempt = false
+                flush()
+            }.onFailure { log("client-report: video_nodes не записан: ${it.javaClass.simpleName}") }
+        }
     }
 
-    private fun sendZeroDownOnce(batch: List<io.github.zapretkvn.clientreports.ZeroDownRecord>): SendAction? {
+    private fun keepLineFact(record: io.github.zapretkvn.clientreports.LineFactRecord) =
+        synchronized(lineFacts) { lineFacts += record; while (lineFacts.size > 32) lineFacts.removeAt(0) }
+
+    private fun flushLineFacts() {
+        // a record older than the intake takes (7 days) would refuse the whole batch: dropped here, with margin
+        val waiting = synchronized(lineFacts) { lineFacts.removeAll { now() - it.observedAtMillis > 6L * 24 * 3600 * 1000 }; lineFacts.toList() }
+        for ((kind, records) in waiting.groupBy { it.kind }) {
+            val stopped = BatchDelivery.deliver(records.take(APP_ERRORS_PER_BATCH), { part -> sendCorrected(part, ::sendLineFactsOnce) }, { part, action ->
+                synchronized(lineFacts) { lineFacts.removeAll(part.toSet()) }
+                if (action == SendAction.Drop) log("client-report: приёмник отклонил ${part.size} $kind, убраны")
+            })
+            if (stopped != null) stoppedUntilNextAttempt = stopped == SendAction.KeepAndStop
+        }
+    }
+
+    private fun sendLineFactsOnce(batch: List<io.github.zapretkvn.clientreports.LineFactRecord>): SendAction? {
         val installId = installId()
         for ((via, open) in listOf(ClientReportContract.SENT_DIRECT to directConnection, ClientReportContract.SENT_TUNNEL to tunnelConnection)) {
             val offset = clock.applied()
@@ -741,7 +764,7 @@ internal class ClientReporter(
                     noteFailed(host)
                     continue
                 }
-                log("client-report: zero_down ${batch.size}, ${body.size} Б ($via, ${IngestHosts.domainOf(host)}) → HTTP $status")
+                log("client-report: ${batch.first().kind} ${batch.size}, ${body.size} Б ($via, ${IngestHosts.domainOf(host)}) → HTTP $status")
                 return action
             }
         }

@@ -4,6 +4,7 @@ import io.github.zapretkvn.android.config.ConfigAnalyzer
 import io.github.zapretkvn.android.config.ParsedConfig
 import io.github.zapretkvn.android.engines.failover.FailoverTarget
 import io.github.zapretkvn.android.engines.failover.LatencyHint
+import io.github.zapretkvn.android.engines.failover.LineWeights
 import io.github.zapretkvn.android.engines.hysteria.HysteriaCapabilityClassifier
 import io.github.zapretkvn.android.engines.hysteria.isFailoverEligible
 import io.github.zapretkvn.android.network.probes.ServerLatencyStore
@@ -78,7 +79,7 @@ internal object FailoverPlanner {
             } && (tag == current || tag !in RemovedLines.tags)   // a line the service deleted is never a replacement (RemovedLines)
             val maintenance = (listOf("name", "remarks", "group").mapNotNull { key -> outbound.text(key) } + tag)
                 .any { value -> value.lowercase(Locale.ROOT) in MAINTENANCE_MARKERS }
-            FailoverTarget(tag, valid = valid, maintenance = maintenance, entry = EntryKey.of(outbound.text("server")))
+            FailoverTarget(tag, valid = valid, maintenance = maintenance, entry = EntryKey.of(outbound.text("server")), weight = LineWeights.of(tag))
         }
         if (targets.firstOrNull { it.id == current }?.valid != true) return null
         return FailoverPlan(group.tag, current, checkNotNull(typeOf(current)), targets)
@@ -131,6 +132,11 @@ internal object FailoverPlanner {
         }
         return byTag.keys.mapNotNull { tag -> typeOf(tag)?.takeIf { it !in NON_PROXY_TYPES }?.let { tag to it } }.singleOrNull()
     }
+
+    /** The type of the outbound or endpoint [tag] of the profile; null when it has none. */
+    fun typeOf(config: ParsedConfig, tag: String): String? =
+        listOf("outbounds", "endpoints").flatMap { (config.root?.get(it) as? JsonArray).orEmpty() }
+            .mapNotNull { it as? JsonObject }.firstOrNull { it.text("tag") == tag }?.text("type")?.lowercase(Locale.ROOT)
 
     private fun JsonObject.text(key: String): String? = (this[key] as? JsonPrimitive)?.contentOrNull
 }

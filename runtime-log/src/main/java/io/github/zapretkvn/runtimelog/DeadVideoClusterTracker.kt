@@ -160,8 +160,11 @@ class DeadVideoClusterTracker(
 
     private fun isSilent(flow: FlowSnap): Boolean {
         val lived = if (flow.createdAtEpochMillis > 0 && flow.closedAtEpochMillis > 0) flow.closedAtEpochMillis - flow.createdAtEpochMillis else 0L
-        return flow.uplink > 0 && flow.downlink <= maxDownlinkBytes &&
-            lived >= (if (flow.downlink == 0L) silentMinLivedMillis else minLivedMillis)
+        if (flow.uplink <= 0 || flow.downlink > maxDownlinkBytes) return false
+        if (flow.downlink == 0L) return lived >= silentMinLivedMillis
+        // Рукопожатие прошло, запроса не было: запасное соединение плеера, а не молчание узла ([FlowTimes]).
+        if (flow.times != null) return flow.times.unansweredMillis >= FlowTimes.UNANSWERED_MILLIS
+        return lived >= minLivedMillis
     }
 
     private fun recover(nowMillis: Long, cluster: String): Event.Recovered? {

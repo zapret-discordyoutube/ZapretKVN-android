@@ -105,7 +105,8 @@ internal class YoutubeSwitchPolicy(private val monotonicMillis: () -> Long) {
             .filter { (youtubeAverage(it.id) ?: Long.MAX_VALUE) >= YoutubeSwitchDefaults.BAD_HISTORY_BYTES_PER_SECOND }
             .withIndex()
             .sortedWith(
-                compareByDescending<IndexedValue<FailoverTarget>> { youtubeAverage(it.value.id) ?: -1L }
+                compareBy<IndexedValue<FailoverTarget>> { it.value.weight == 0 }
+                    .thenByDescending { youtubeAverage(it.value.id) ?: -1L }
                     .thenBy { if (it.value.id in alive) 0 else 1 }
                     .thenBy { hints[it.value.id]?.millis ?: Int.MAX_VALUE }
                     .thenBy { it.index },

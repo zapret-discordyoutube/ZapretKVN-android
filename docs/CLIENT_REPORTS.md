@@ -98,6 +98,16 @@ obtained on and attached to reports of attempts made on that network, so a repor
 through the tunnel still counts for the right network. 202 removes the batch, 400/413 drop it,
 429/5xx keep it until the next report.
 
+## YouTube cache nodes: `video_nodes` (2026-12-25)
+
+Asked by the vpnbot coordinator (owner «и всё исправим»): the hub compares its own measurements with what people see. `VideoNodeTracker`
+(module `client-reports`, Windows `VideoNodes.cs`) sums the times of the TCP flows to `*.googlevideo.com` (core patch 0053,
+`docs/RUNTIME_LOG.md`) per line and cache node and gives one record per line every 30 minutes, or at the end of a session of at least a
+minute: `{"kind":"video_nodes","schema":1, … ,"window_s":1800,"nodes":[{"node":"sn-…","flows","requests","unanswered","bytes","active_ms",
+"resets","wait_ms_p50"?,"wait_ms_max"?,"handshake_ms_p50"?}]}`, at most 16 nodes, only lines of our service, no site, address or video.
+Speed = `bytes / active_ms`. `unanswered`: not a byte for 3 s after a request, a greeting without an answer counts as one. The kinds
+`zero_down` and `video_nodes` share a queue (`LineFactRecord`) and never a batch: an unknown kind refuses the whole batch.
+
 ## Ingest names and small requests (owner 2026-11-19)
 
 `reports.zapret.moe` alone is usually cut in Russia: the whole zone `zapret.moe` is filtered by name (SNI).

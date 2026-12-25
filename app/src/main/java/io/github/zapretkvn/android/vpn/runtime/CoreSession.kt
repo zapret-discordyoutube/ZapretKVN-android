@@ -358,6 +358,10 @@ internal class CoreSession(
         heldUntil = if (done.isSuccess && millis > 0) android.os.SystemClock.elapsedRealtime() + millis else 0L
     }
 
+    /** The choices of a server made within [millis] leave the open connections on the server they began on (core patch 0054). */
+    fun keepOpenConnections(groupTag: String, millis: Long): Boolean =
+        !closing.get() && runCatching { server?.keepConnections(groupTag, millis) ?: error("no core") }.isSuccess
+
     /** Селектор переключён командой приложения: учесть сразу, не дожидаясь сообщения групп. */
     fun recordCommandedSelection(groupTag: String, outboundTag: String) {
         // The core ends the hold with every choice of a server.
@@ -427,8 +431,34 @@ internal class CoreSession(
         )
         slotTraffic?.onSnapshot(sample.active, sample.closed)
         if (io.github.zapretkvn.clientreports.ReportChecks.zeroDownLive) runCatching { observeZeroDown(sample) }
+        if (io.github.zapretkvn.clientreports.ReportChecks.videoNodesLive) runCatching { observeVideoNodes(sample) }
         if (sample.stalledIds.isNotEmpty()) closeFlows(sample.stalledIds)
         return sample
+    }
+
+    /** Where the windows of [observeVideoNodes] go (the client reporter); null = nowhere. */
+    var videoNodesSink: ((tag: String, outboundType: String?, keyFp: String, window: io.github.zapretkvn.clientreports.VideoNodesWindow) -> Unit)? = null
+    private val videoNodes = io.github.zapretkvn.clientreports.VideoNodeTracker()
+
+    /** What the YouTube cache nodes answered on the line that carried them (a service slot has its own), from the snapshot already taken (I6-05). */
+    private fun observeVideoNodes(sample: RuntimeLog.FlowSample) {
+        val now = System.currentTimeMillis()
+        val flows = (sample.active + sample.closed).mapNotNull { f ->
+            val times = f.times ?: return@mapNotNull null
+            if (f.outbound.isEmpty() || f.outbound in NOT_THROUGH_TUNNEL || f.outbound.startsWith("direct")) return@mapNotNull null
+            io.github.zapretkvn.clientreports.VideoNodeFlow(
+                id = f.id, line = f.outbound, domain = f.domain, closed = f.closedAtEpochMillis > 0, uplink = f.uplink,
+                lifeMillis = (if (f.closedAtEpochMillis > 0) f.closedAtEpochMillis else now) - f.createdAtEpochMillis,
+                handshakeMillis = times.handshakeMillis, requests = times.requests, answers = times.answers, waits = times.waitsMillis,
+                bytes = times.movedBytes, activeMillis = times.activeMillis, unansweredMillis = times.unansweredMillis,
+            )
+        }
+        videoNodes.observe(flows, sample.stalledIds, now).forEach(::tellVideoNodes)
+    }
+
+    private fun tellVideoNodes(window: io.github.zapretkvn.clientreports.VideoNodesWindow) {
+        val keyFp = runCatching { io.github.zapretkvn.android.clientreports.KeyCredential.fingerprint(profileConfig, window.line) }.getOrDefault("")
+        videoNodesSink?.invoke(window.line, FailoverPlanner.typeOf(profileConfig, window.line), keyFp, window)
     }
 
     /** Where the facts of [observeZeroDown] go (the client reporter); null = nowhere. */
@@ -685,6 +715,7 @@ internal class CoreSession(
 
     /** Закрывает TUN немедленно; остальное освобождает [close]. */
     fun closeTun() {
+        runCatching { videoNodes.take(System.currentTimeMillis()).forEach(::tellVideoNodes) }
         closing.set(true)
         if (!tunCloseStarted.compareAndSet(false, true)) return
         timedStopStage("close_tun", "Закрытие Android TUN") {

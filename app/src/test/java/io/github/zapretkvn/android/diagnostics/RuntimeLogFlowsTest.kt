@@ -62,10 +62,11 @@ class RuntimeLogFlowsTest {
         assertTrue(text, "потоки: живых 1" in text && "rr2.sn-x.googlevideo.com tcp ↓3.0МБ" in text)
     }
 
-    private fun stalledSnapshot(id: String, domain: String = "rr5.sn-x.googlevideo.com", down: Long = 647): String {
+    private fun stalledSnapshot(id: String, domain: String = "rr5.sn-x.googlevideo.com", down: Long = 647, pending: Long = 9_000): String {
         val created = System.currentTimeMillis() - 20_000
         return """{"at":0,"active":[{"id":"$id","net":"tcp","domain":"$domain","dest":"74.125.11.74:443",
-            "pkg":"app.youtube","out":"hy2","created":$created,"up":900,"down":$down}],"closed":[]}"""
+            "pkg":"app.youtube","out":"hy2","created":$created,"up":900,"down":$down,
+            "times":{"hello":1590,"hs":609,"moved":0,"active":0,"req":1,"pend":$pending}}],"closed":[]}"""
     }
 
     @Test
@@ -75,14 +76,14 @@ class RuntimeLogFlowsTest {
         val ids = RuntimeLog.flows(stalledSnapshot("stalled-1")).stalledIds
         assertEquals(listOf("stalled-1"), ids)
         val text = logText()
-        assertTrue(text, "сброс зависшего потока rr5.sn-x.googlevideo.com tcp" in text)
+        assertTrue(text, "сброс зависшего потока rr5.sn-x.googlevideo.com tcp" in text && "запрос без ответа 9.0с" in text)
     }
 
     @Test
     fun `healthy flows other sites and a disabled switch return nothing`() {
         RuntimeLog.configure(true)
         RuntimeLog.sessionStarted(3)
-        assertTrue("healthy", RuntimeLog.flows(stalledSnapshot("healthy", down = 5_000_000)).stalledIds.isEmpty())
+        assertTrue("healthy", RuntimeLog.flows(stalledSnapshot("healthy", down = 5_000_000, pending = 0)).stalledIds.isEmpty())
         assertTrue("other site", RuntimeLog.flows(stalledSnapshot("other", domain = "sponsor.ajay.app")).stalledIds.isEmpty())
         RuntimeLog.configure(false)
         assertTrue("switched off", RuntimeLog.flows(stalledSnapshot("off")).stalledIds.isEmpty())
@@ -186,14 +187,15 @@ class RuntimeLogFlowsTest {
         RuntimeLog.sessionStarted(9)
         val created = System.currentTimeMillis() - 40_000
         val closed = created + 20_000
-        // 100 КБ за 20 с = 5 КБ/с: «очень медленно»; три таких потока делают узел «известным медленным»
+        // 100 КБ за 20 с данных = 5 КБ/с: «очень медленно»; три таких потока делают узел «известным медленным»
         val flows = (1..3).joinToString(",") { n ->
             """{"id":"c$n","net":"tcp","domain":"rr$n---sn-slowtest.googlevideo.com","dest":"74.125.11.74:443","pkg":"app.youtube",
-                "out":"HistoryServer","created":$created,"closed":$closed,"up":50000,"down":102400}"""
+                "out":"HistoryServer","created":$created,"closed":$closed,"up":50000,"down":102400,
+                "times":{"hello":1590,"hs":609,"moved":102400,"active":20000,"req":1,"ans":1,"waits":[500]}}"""
         }
         RuntimeLog.flows("""{"at":0,"active":[],"closed":[$flows]}""")
         val summary = RuntimeLog.historySummary().joinToString("\n")
-        assertTrue(summary, "история HistoryServer: YouTube ср." in summary && "очень медленно" in summary)
+        assertTrue(summary, "история HistoryServer: YouTube, пока идут данные," in summary && "очень медленно" in summary)
         assertTrue(summary, "медленные узлы: sn-slowtest" in summary)
         // и эта сводка попадает в журнал при старте следующей сессии
         RuntimeLog.sessionStarted(10)

@@ -190,7 +190,7 @@ class AppContainer(
             }
         },
         fallbacks = { url -> subscriptionSourceStore.fallbacks(url) },
-        onServerIds = { url, serviceReply, value -> runCatching { clientReporter.serverIds.update(url, serviceReply, value) } },
+        onServerIds = { url, serviceReply, value -> runCatching { clientReporter.serverIds.update(url, serviceReply, value); lineWeights.update(url, serviceReply, value) } },
         onRowCaps = { url, serviceReply, value -> runCatching { rowCaps.update(url, serviceReply, value) } },
         // Аккаунт WARP из подписки сервиса: заполняется только недостающий, сбой не роняет загрузку подписки, в журнал
         // идёт только итог.
@@ -347,6 +347,10 @@ class AppContainer(
         return minOf(setting, provider)
     }
 
+    /** How much of the load the service wants on each of its lines (`weight` in `zapret-server-ids`, 2026-12-25). */
+    internal val lineWeights = io.github.zapretkvn.android.clientreports.LineWeightStore(File(appContext.noBackupFilesDir, "subscriptions/line-weights.json"))
+        .also { store -> io.github.zapretkvn.android.engines.failover.LineWeights.source = store::of }
+
     /** Which of the service's servers carry IPv6 (`zapret-row-caps`), for «Адреса для приложений» = Авто. */
     internal val rowCaps = io.github.zapretkvn.android.clientreports.RowCapsStore(File(appContext.noBackupFilesDir, "subscriptions/row-caps.json"))
 
@@ -356,6 +360,7 @@ class AppContainer(
         io.github.zapretkvn.clientreports.ReportChecks.v4Live = true
         io.github.zapretkvn.clientreports.ReportChecks.phaseLive = true   // schema 6 intake live 23.12 19:20 MSK (5bbe12e4eeaa)
         io.github.zapretkvn.clientreports.ReportChecks.zeroDownLive = true   // zero_down intake live 18.12 00:46 MSK (656c0d43)
+        io.github.zapretkvn.clientreports.ReportChecks.videoNodesLive = true   // fields agreed 25.12; a batch of its own, so a refusal costs nothing else
     }
 
     internal val clientReporter = io.github.zapretkvn.android.clientreports.ClientReporter(

@@ -169,9 +169,29 @@ traffic sample (about every 5 s, only while the screen is on or diagnostics are 
 
 This shows which YouTube flows download and how fast, which hang, and how long each one lives.
 
-The closed-flow line also carries the average download speed over the whole life of the flow
-(`ср. вниз 82КБ/с`, "avg down 82 KB/s"). It exists so that YouTube cache hosts, and servers, can be compared with
-numbers.
+The closed-flow line also carries what the core measured about the flow (`FlowTimes`, core patch `0053-flow-times.patch`,
+2026-12-25): `скорость 572КБ/с за 20.6с данных (норма), запросов 2, ответ через 500мс`, and `последний без ответа 9.0с` when
+the last request got nothing. It exists so that YouTube cache hosts, and servers, can be compared with numbers.
+
+## Times of a flow (core patch 0053)
+
+The totals alone gave the speed over the whole life of a flow, and a player with a full buffer keeps its connection silent
+for minutes: in a journal of the owner's phone 13.4 MB in 6m43s was graded «34 КБ/с, очень медленно» while 1.4 MB came in one
+4.5 s window, and 69-100 % of the flows of EVERY exit were «slow» in 2,500 diagnostics. The app cannot measure it: it looks
+every 1.5-5 s, a first byte comes in 0.1-0.6 s. So the byte counters of a TCP flow in the core call `FlowTimes` (no timer, no
+poll, no subscription; I6-03 and I6-05 hold), and `proxyFlows` carries the result:
+
+- `moved` bytes came during `active` ms: a gap of up to 2 s between two portions is time of the transfer, a longer one is a
+  pause. The first portion after a pause or a request is in neither (how long it was on the way is unknown).
+- `req`: portions of at least 256 bytes sent after the first answer. The TLS greeting (`hello`, answered after `hs` ms), its
+  end, the HTTP/2 preface and window updates are not requests.
+- `waits`: from the last byte of a request to the answer's content (1,500 bytes), the newest 16; `ans` counts them all.
+- `pend` / `got`: how long the last request has waited for content and how many bytes came meanwhile. `got` = 0 is a request
+  without an answer; a few hundred bytes are a short answer (a real node: 204 = 714 bytes, 403 = 303 bytes).
+
+Measured on a real cache node: a spare connection of the player is a finished handshake (5,002 bytes down with a certificate,
+948 when resumed) and `req` = 0; Google sends its session tickets with the handshake, so `got` stays 0 when a request hangs.
+UDP flows and flows forwarded as packets have no times and are not graded.
 
 ## Tunnel QUIC statistics
 
@@ -199,21 +219,22 @@ new one instead of waiting for its own long timeout. Patch `core-patches/0013-pr
 `CommandServer.closeFlows(ids)`, which closes the listed proxy flows (direct and service flows are never touched).
 It is a direct call, like `proxyFlows`: there is no subscription to connections (`I6-05` is respected).
 
-`StalledFlowPolicy` decides which flows are stalled. A flow is reset only if **all** of these hold: it is TCP, its
-name is `googlevideo.com` or a subdomain, it is at least 8 seconds old, it has received at most 4 KB, and it has
-sent something (the request left). Flows without a name, UDP flows and every other site are left alone. At most
+`StalledFlowPolicy` decides which flows are stalled. A flow is reset only if it is TCP, its name is `googlevideo.com` or a
+subdomain, and the server is silent: not a byte for the greeting after 3 s, or not a byte for 8 s after a request (the times of
+the core, see above). Until 0.7.18 the sign was «at most 4 KB received in 8 s», which is also what a spare connection looks
+like: all 19 resets in two weeks of the phone's journal cut such connections while the main flow beside them downloaded
+megabytes. `DeadVideoClusterTracker` follows the same rule now (three spare connections used to call a working cluster dead and
+move the server). Flows without a name, UDP flows and every other site are left alone. At most
 3 flows are reset per snapshot (oldest first) and at most 30 per sliding window of 5 minutes (it was 30 per session until 0.5.44, which ran out after 40 minutes in the 0.5.43 field archive), which is a fuse in case the rule matches
 healthy flows by mistake. Each reset writes a line to the `F` layer:
 
 ```text
-сброс зависшего потока <name> tcp: жил 8.4с, вверх 1КБ, вниз 647Б; плеер откроет новое соединение
+сброс зависшего потока <name> tcp: жил 9.4с, вверх 3КБ, вниз 5КБ, запрос без ответа 8.1с; плеер откроет новое соединение
 ```
 
-("reset of a stalled flow … lived 8.4 s, up 1 KB, down 647 B; the player will open a new connection").
+("reset of a stalled flow … lived 9.4 s, up 3 KB, down 5 KB, the request has no answer for 8.1 s; the player will open a new connection").
 The behaviour has a switch, "Сбрасывать зависшие соединения YouTube" (Settings → Advanced, on by default), read at
-the start of a session, so a change applies from the next connection. Limits worth knowing: a pre-opened idle
-connection that received only a short TLS answer can match the rule and is reset too, which only costs the player
-one reconnect; and because snapshots come every ~5 s, the reset happens between 8 and 13 s after the flow was created.
+the start of a session, so a change applies from the next connection. Snapshots come every 1.5-5 s, so the reset is that much later than the limit.
 
 ## Speed reference: what is high and what is not
 
@@ -229,9 +250,8 @@ while the buffer fills.
 | `медленно` (slow) | 50-200 KB/s | enough for 360p-480p; start and seeking are slow |
 | `очень медленно` (very slow) | below 50 KB/s | not enough even for 360p; the buffer does not fill |
 
-A flow is graded only after it moved at least 64 KB and lived at least 1 s, because the handshake and the ramp-up say
-nothing about the path. Closed-flow lines show the average over the whole life of the flow with its class; the top
-flows of a window show the speed of that window.
+A flow is graded only after it moved at least 64 KB. Closed-flow lines show the speed while data really moved, with its class;
+the top flows of a window show the bytes of that window over the window, pauses included.
 
 The tunnel line gets a channel grade from the QUIC statistics (`TunnelGrade`): `хороший` (good) when loss is below 1 %
 and the smoothed round-trip time below 120 ms, `средний` (medium) for 1-3 % loss or 120-250 ms, `плохой` (bad) from
@@ -255,8 +275,10 @@ carried one YouTube cache node at 120-160 KB/s and two others at 4-7 KB/s in the
 ## Speed history ("the more you use the app, the smarter it gets")
 
 Owner decision of 2026-11-08: keep the history, store it compactly, show it in the logs. `SpeedHistory` keeps one
-record per pair (server, target) instead of one per flow: flows, graded flows, bytes and time, a running average speed
-(EWMA, weight 0.3 for the newest flow), the number of slow and fast flows, the number of resets and the last day seen.
+record per pair (server, target) instead of one per flow: flows, graded flows, bytes and the time while they moved, a running
+average speed (EWMA, weight 0.3 for the newest flow), the number of slow and fast flows, resets, requests, requests without an
+answer, waits, and the last day seen. The file of 0.5.39-0.7.17 (`#zkvn-speed 1`) measured the speed over the life of a flow: only
+its flow counters are taken over, the grades start again, because the choice of a server for video reads them.
 The target of a YouTube video flow is the cache node (`yt:sn-1giz7n7l`, the `sn-…` part of the host name
 `rr2---sn-1giz7n7l.googlevideo.com`), for other names the last two labels of the domain, for flows without a name the
 /24 network of the address.
@@ -266,8 +288,8 @@ The target of a YouTube video flow is the cache node (`yt:sn-1giz7n7l`, the `sn-
 - **Compact file:** `noBackupFilesDir/speed-history.txt`, one tab-separated line per record, written atomically and at
   most once a minute. A damaged file is ignored and rebuilt. The file is also put into the diagnostics archive.
 - **Shown in the log:** at the start of every session the `F` layer gets `история скоростей: …` and, per server,
-  `история <server>: YouTube ср. …/с (class), оценённых потоков N, медленных M, быстрых K, сбросов R; медленные узлы: …;
-  быстрые узлы: …`.
+  `история <server>: YouTube, пока идут данные, …/с (class), оценённых потоков N, медленных M, быстрых K, сбросов R,
+  запросов Q, без ответа U, ответ через W; медленные узлы: …; быстрые узлы: …`.
 - **It changes behaviour:** a cache node that was slow before for this server (at least 3 graded flows, running average
   below 50 KB/s, at least 70 % slow flows) is "known slow", and a trickling flow to it is cut after one window from
   6 s of age instead of two windows from 10 s.

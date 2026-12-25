@@ -1,5 +1,7 @@
 package io.github.zapretkvn.android.slots
 
+import io.github.zapretkvn.android.engines.failover.LineWeights
+
 /** The slot layout of one session: the specs for the config builder and what each slot starts on. */
 internal data class SlotPlan(
     val specs: List<SlotRouteSpec>,
@@ -46,7 +48,7 @@ internal object SlotPlanner {
         // A server that just failed is not where a slot starts, a pin on it included (it stays a pool member and stays
         // pinned; the slot goes there again once the failure is old). The main server is never excluded.
         val avoid = unusable - setOfNotNull(selectedTag)
-        val assignments = SlotServerAssigner.assign(slots, servers.map { SlotServer(it, usable = it !in avoid, alive = it in alive, provenFor = proven.filterValues { ids -> it in ids }.keys) }, keep, machines)
+        val assignments = SlotServerAssigner.assign(slots, servers.map { SlotServer(it, usable = it !in avoid, alive = it in alive, provenFor = proven.filterValues { ids -> it in ids }.keys, full = LineWeights.of(it) == 0) }, keep, machines)
         val specs = slots.filter { it.id != SlotIds.DEFAULT }.mapNotNull { slot ->
             val server = assignments.first { it.slotId == slot.id }.serverId ?: return@mapNotNull null
             val members = slot.pool?.let { pool -> servers.filter { it in pool } } ?: servers

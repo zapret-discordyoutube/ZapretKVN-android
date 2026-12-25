@@ -7,6 +7,8 @@ internal data class SlotServer(
     val alive: Boolean = false,
     /** Slots this server has proven itself for (the YouTube slot: it delivered video fast before). */
     val provenFor: Set<String> = emptySet(),
+    /** The service keeps new people off this line ([io.github.zapretkvn.android.engines.failover.LineWeights]): only when nothing else is left. */
+    val full: Boolean = false,
 )
 
 internal enum class SlotChoice {
@@ -55,6 +57,7 @@ internal object SlotServerAssigner {
         val usable = servers.filter { it.usable }.map { it.id }.toSet()
         val aliveIds = servers.filter { it.alive }.map { it.id }.toSet()
         val provenFor = servers.filter { it.provenFor.isNotEmpty() }.associate { it.id to it.provenFor }
+        val full = servers.filter { it.full }.map { it.id }.toSet()
         val order = servers.map { it.id }
         val taken = mutableMapOf<String, Int>()
         val result = mutableListOf<SlotAssignment>()
@@ -82,6 +85,7 @@ internal object SlotServerAssigner {
             // to that slot when an equal server exists (the YouTube slot does not lose its proven server to the AI slot).
             val pick = pool.withIndex().minWithOrNull(
                 compareBy(
+                    { if (it.value in full) 1 else 0 },
                     { used(it.value, taken) },
                     { if (slot.id in provenFor[it.value].orEmpty()) 0 else 1 },
                     { if (it.value in aliveIds) 0 else 1 },

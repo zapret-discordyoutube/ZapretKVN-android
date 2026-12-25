@@ -2,6 +2,41 @@ package io.github.zapretkvn.runtimelog
 
 import java.util.Locale
 
+/**
+ * Времена одного TCP-потока, измеренные ядром в момент прихода байт (патч 0053). Итоги потока без них делятся на всю
+ * его жизнь, а плеер с полным буфером держит соединение молча минутами: 13,4 МБ за 6м43с выходило «34 КБ/с».
+ */
+data class FlowTimes(
+    /** Байт отправлено до первого ответа (приветствие TLS) и сколько ждали этот ответ; -1 — ответа не было. */
+    val helloBytes: Long,
+    val handshakeMillis: Long,
+    /** Байты, пришедшие за [activeMillis], пока данные шли подряд: паузы и ожидание ответа сюда не входят. */
+    val movedBytes: Long,
+    val activeMillis: Long,
+    /** Запросов после рукопожатия и ожидания первых байт последних ответов с содержимым. */
+    val requests: Int,
+    val waitsMillis: List<Long> = emptyList(),
+    /** Ответов с содержимым за всю жизнь потока: в [waitsMillis] только последние 16. */
+    val answers: Int = waitsMillis.size,
+    /** Сколько последний запрос ждёт содержимого (0 — не ждёт) и сколько байт пришло после него. */
+    val pendingMillis: Long = 0,
+    val gotBytes: Long = 0,
+) {
+    /** Запрос ушёл, и после него не пришло ни байта. */
+    val unansweredMillis: Long get() = if (gotBytes == 0L) pendingMillis else 0L
+
+    /** Скорость, пока данные шли, байт/с; null — данных слишком мало для оценки. Быстрее 100 мс время не меряется. */
+    val bytesPerSecond: Long?
+        get() = if (movedBytes < SpeedClass.MIN_BYTES_TO_GRADE) null else movedBytes * 1_000 / activeMillis.coerceAtLeast(MIN_ACTIVE_MILLIS)
+
+    companion object {
+        const val MIN_ACTIVE_MILLIS = 100L
+
+        /** Клиент сам бросает запрос за доли секунды (перемотка): без ответа считается только то, что ждали дольше. */
+        const val UNANSWERED_MILLIS = 3_000L
+    }
+}
+
 /** Один поток через прокси из снимка ядра (`ProxyFlows`): итоги за всё время жизни потока. */
 data class FlowSnap(
     val id: String,
@@ -14,6 +49,8 @@ data class FlowSnap(
     val closedAtEpochMillis: Long,
     val uplink: Long,
     val downlink: Long,
+    /** null — UDP и потоки, которые ядро не измеряет. */
+    val times: FlowTimes? = null,
 )
 
 /** Строка журнала, которую надо записать (уровень, текст). */
@@ -81,13 +118,7 @@ class FlowTracker(
             } else {
                 -1L
             }
-            // Средняя скорость вниз за всю жизнь потока: по ней сравниваются кеш-узлы YouTube и серверы.
-            val average = if (livedMillis >= 1_000 && down > 0) {
-                ", ср. вниз ${formatBytes(down * 1_000 / livedMillis)}/с" +
-                    (SpeedClass.ofFlow(down, livedMillis)?.let { " (${it.label})" } ?: "")
-            } else {
-                ""
-            }
+            val average = snap.times?.let(::describeTimes).orEmpty()
             lines += FlowLine(
                 4,
                 "закрыт ${snap.network.ifBlank { "?" }} $name (${snap.packageName.ifBlank { "?" }}, ${snap.outbound.ifBlank { "?" }}): " +
@@ -138,6 +169,16 @@ class FlowTracker(
             it.windowDown = 0
         }
         return result
+    }
+
+    /** Скорость, пока данные шли, запросы и ожидание ответа: по ним сравниваются кеш-узлы YouTube и серверы. */
+    private fun describeTimes(times: FlowTimes): String = buildString {
+        times.bytesPerSecond?.let { speed ->
+            append(", скорость ${formatBytes(speed)}/с за ${formatDuration(times.activeMillis)} данных (${SpeedClass.of(speed).label})")
+        }
+        if (times.requests > 0) append(", запросов ${times.requests}")
+        if (times.waitsMillis.isNotEmpty()) append(", ответ через ${formatDuration(times.waitsMillis.sorted()[times.waitsMillis.size / 2])}")
+        if (times.unansweredMillis > 0) append(", последний без ответа ${formatDuration(times.unansweredMillis)}")
     }
 
     private fun ageOf(state: State, nowMillis: Long): String =

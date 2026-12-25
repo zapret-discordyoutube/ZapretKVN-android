@@ -141,5 +141,7 @@ class SlowVideoDetector(
             nowMillis - flow.createdAtEpochMillis >= minAgeMillis &&
             flow.downlink in minTotalBytes until maxTotalBytes &&
             flow.uplink >= minUplinkBytes &&
-            rate < slowBytesPerSecond
+            rate < slowBytesPerSecond &&
+            // Ни запроса в пути, ни байт за окно: плеер сыт и просто держит соединение.
+            !(flow.times != null && rate == 0.0 && flow.times.pendingMillis == 0L)
 }

@@ -2,6 +2,7 @@ package io.github.zapretkvn.android.vpn.runtime
 
 import io.github.zapretkvn.android.engines.failover.FailoverTarget
 import io.github.zapretkvn.android.engines.failover.LatencyHint
+import io.github.zapretkvn.android.engines.failover.LineDraw
 import io.github.zapretkvn.android.engines.hysteria.HysteriaFailureCode
 
 /**
@@ -289,7 +290,8 @@ internal class PathSupervisor(
         val DEAD_UNRECOVERED_REASONS = setOf(REASON_NO_CANDIDATE, REASON_SWITCH_RATE_LIMIT)
 
         /**
-         * Порядок замены: сначала лучший сохранённый пинг, затем порядок профиля.
+         * Порядок замены: полные входы сервиса последними ([LineDraw]), затем доли сервиса, если он их назвал, лучший
+         * сохранённый пинг и порядок профиля.
          * Чистая функция — ею же пользуется запуск, у которого своего надзора нет.
          */
         fun rank(
@@ -299,6 +301,7 @@ internal class PathSupervisor(
             avoided: Set<String> = emptySet(),
         ): List<FailoverTarget> {
             val currentEntry = plan.targets.firstOrNull { it.id == plan.currentId }?.entry
+            val draw = LineDraw(plan.targets)
             return plan.targets
             .asSequence()
             .filter { it.id != plan.currentId && it.valid && !it.maintenance }
@@ -309,6 +312,9 @@ internal class PathSupervisor(
                 compareBy<IndexedValue<FailoverTarget>> { it.value.id in avoided }
                     // Another entry first: lines of the failed entry fail with it (still allowed when nothing else is left).
                     .thenBy { currentEntry != null && it.value.entry == currentEntry }
+                    .thenBy { draw.full(it.value) }
+                    .thenBy { hints[it.value.id]?.millis == null }
+                    .thenBy { draw.key(it.value) }
                     .thenBy { hints[it.value.id]?.millis ?: Int.MAX_VALUE }
                     .thenBy { it.index },
             )

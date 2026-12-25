@@ -47,4 +47,6 @@ internal data class FailoverTarget(
      * entry (owner 2026-11-29: no retry storm against the same entry).
      */
     val entry: String? = null,
+    /** The share of the load the service wants here ([LineWeights]); 0 = only when nothing else works, null = not said. */
+    val weight: Int? = null,
 )

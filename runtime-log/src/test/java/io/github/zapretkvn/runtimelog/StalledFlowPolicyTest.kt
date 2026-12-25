@@ -12,42 +12,57 @@ class StalledFlowPolicyTest {
         created: Long = 1_000,
         up: Long = 900,
         down: Long = 647,
-    ) = FlowSnap(id, network, domain, "74.125.11.74:443", "app.youtube", "hy2", created, 0, up, down)
+        times: FlowTimes? = unanswered(9_000),
+    ) = FlowSnap(id, network, domain, "74.125.11.74:443", "app.youtube", "hy2", created, 0, up, down, times)
+
+    /** The handshake is over and the last request has waited for [millis] without a byte. */
+    private fun unanswered(millis: Long) = FlowTimes(1_590, 609, 0, 0, 1, pendingMillis = millis)
 
     private val now = 20_000L
 
     @Test
-    fun `a googlevideo tcp flow that is old, sent a request and received almost nothing is picked`() {
+    fun `a googlevideo tcp flow whose request got no byte for 8 seconds is picked`() {
         val picked = StalledFlowPolicy().pick(now, listOf(flow("a")))
         assertEquals(listOf("a"), picked.map { it.id })
     }
 
+    /** Recorded by the new core on rr1---sn-5hne6nsy.googlevideo.com, 2026-12-25; the sizes 948 and 203 are the 19 false resets of the phone's journal. */
     @Test
-    fun `young flows healthy flows and flows without a request are left alone`() {
-        val policy = StalledFlowPolicy()
-        val picked = policy.pick(
+    fun `a spare connection a short answer and a download are left alone`() {
+        val spare = FlowTimes(helloBytes = 1_590, handshakeMillis = 1_238, movedBytes = 1_444, activeMillis = 0, requests = 0)
+        val picked = StalledFlowPolicy().pick(
             now,
             listOf(
-                flow("young", created = now - 7_999),
-                flow("downloading", down = 5_000_000),
-                flow("nothing-sent", up = 0),
-                flow("exactly-at-the-limit", down = 4_096, created = 1_000),
+                flow("spare", up = 1_670, down = 5_002, times = spare),
+                flow("spare-resumed", up = 3_072, down = 948, times = spare),
+                flow("spare-203", up = 2_048, down = 203, times = spare),
+                flow("204", up = 2_077, down = 5_716, times = spare.copy(requests = 1, pendingMillis = 15_000, gotBytes = 714)),
+                flow("403", up = 2_774, down = 6_019, times = spare.copy(requests = 2, pendingMillis = 15_000, gotBytes = 303)),
+                flow("waits-7.9s", times = unanswered(7_999)),
+                flow("not-measured", times = null),
+                flow("nothing-sent", up = 0, down = 0, times = null),
             ),
         )
-        assertEquals(listOf("exactly-at-the-limit"), picked.map { it.id })
+        assertTrue(picked.map { it.id }.toString(), picked.isEmpty())
+    }
+
+    @Test
+    fun `a working connection is reset too when its next request gets nothing`() {
+        val picked = StalledFlowPolicy().pick(now, listOf(flow("big", up = 70_000, down = 13_400_000, times = unanswered(8_000))))
+        assertEquals(listOf("big"), picked.map { it.id })
     }
 
     /** Замер узла 2026-11-14: кластер принимает TCP и молчит; здоровый поток получает ServerHello за 0.1-0.3 с. */
     @Test
-    fun `a flow that got zero server bytes is reset after 3 seconds, one with a few bytes still after 8`() {
+    fun `a flow that got zero server bytes is reset after 3 seconds, one that was answered only by its waiting request`() {
         val policy = StalledFlowPolicy()
         val picked = policy.pick(
             now,
             listOf(
                 flow("silent-3s", created = now - 3_000, down = 0),
                 flow("silent-2-9s", created = now - 2_999, down = 0),
-                flow("some-bytes-5s", created = now - 5_000, down = 647),
-                flow("some-bytes-8s", created = now - 8_000, down = 647),
+                flow("some-bytes-5s", created = now - 5_000, down = 647, times = unanswered(4_000)),
+                flow("some-bytes-8s", created = now - 9_000, down = 647, times = unanswered(8_000)),
                 flow("silent-but-nothing-sent", created = now - 9_000, up = 0, down = 0),
             ),
         )

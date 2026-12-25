@@ -9,8 +9,10 @@ import java.util.Locale
  * История скоростей: чем дольше пользуешься приложением, тем лучше оно знает, какие серверы и какие кеш-узлы
  * YouTube быстрые, а какие нет (владелец 2026-11-08: «историю не удаляем, а храним компактно и показываем в логах»).
  *
- * Хранятся не потоки, а итоги по паре (сервер, цель): сколько потоков, сколько байт и времени, бегущая средняя
- * скорость (EWMA), сколько потоков медленные и быстрые, сколько раз сбрасывали. Цель для видео YouTube это
+ * Хранятся не потоки, а итоги по паре (сервер, цель): сколько потоков, сколько байт и за какое время ПОКА ДАННЫЕ ШЛИ
+ * ([FlowTimes]), бегущая средняя скорость (EWMA), сколько потоков медленные и быстрые, сколько раз сбрасывали, сколько
+ * запросов осталось без ответа и сколько ждали ответ. Файл прежней версии мерил скорость за всю жизнь потока вместе с
+ * паузами плеера: из него берутся только счётчики потоков, оценки начинаются заново. Цель для видео YouTube это
  * узел кеша (`yt:sn-1giz7n7l`: часть `sn-…` имени `rr2---sn-1giz7n7l.googlevideo.com`), для остальных доменов
  * корневая пара меток, для адресов без имени сеть /24.
  *
@@ -33,6 +35,10 @@ class SpeedHistory(
         var fast = 0L
         var resets = 0L
         var lastSeenDay = 0L
+        var requests = 0L
+        var unanswered = 0L
+        var waits = 0L
+        var waitMillis = 0L
 
         val averageBytesPerSecond: Long get() = if (millis > 0) bytes * 1_000 / millis else 0L
     }
@@ -46,16 +52,22 @@ class SpeedHistory(
     }
 
     @Synchronized
-    fun recordFlow(server: String, domain: String, destination: String, downlinkBytes: Long, livedMillis: Long) {
+    fun recordFlow(server: String, domain: String, destination: String, times: FlowTimes?) {
         val entry = entryFor(server, targetOf(domain, destination))
         entry.flows++
         entry.lastSeenDay = day()
-        val speedClass = SpeedClass.ofFlow(downlinkBytes, livedMillis)
-        if (speedClass != null) {
-            val speed = downlinkBytes * 1_000 / livedMillis
+        if (times != null) {
+            entry.requests += times.requests
+            entry.waits += times.waitsMillis.size
+            entry.waitMillis += times.waitsMillis.sum()
+            if (times.unansweredMillis >= FlowTimes.UNANSWERED_MILLIS) entry.unanswered++
+        }
+        val speed = times?.bytesPerSecond
+        if (times != null && speed != null) {
+            val speedClass = SpeedClass.of(speed)
             entry.graded++
-            entry.bytes += downlinkBytes
-            entry.millis += livedMillis
+            entry.bytes += times.movedBytes
+            entry.millis += times.activeMillis.coerceAtLeast(FlowTimes.MIN_ACTIVE_MILLIS)
             entry.ewma = if (entry.graded == 1L) speed else (entry.ewma * 7 + speed * 3) / 10
             if (speedClass == SpeedClass.Slow || speedClass == SpeedClass.VerySlow) entry.slow++
             if (speedClass == SpeedClass.Fast) entry.fast++
@@ -97,8 +109,10 @@ class SpeedHistory(
                 val bytes = video.sumOf { it.bytes }
                 val millis = video.sumOf { it.millis }
                 val speed = if (millis > 0) bytes * 1_000 / millis else 0L
-                "YouTube ср. ${FlowTracker.formatBytes(speed)}/с (${SpeedClass.of(speed).label}), оценённых потоков $videoGraded, " +
-                    "медленных ${video.sumOf { it.slow }}, быстрых ${video.sumOf { it.fast }}, сбросов ${video.sumOf { it.resets }}"
+                "YouTube, пока идут данные, ${FlowTracker.formatBytes(speed)}/с (${SpeedClass.of(speed).label}), оценённых потоков $videoGraded, " +
+                    "медленных ${video.sumOf { it.slow }}, быстрых ${video.sumOf { it.fast }}, сбросов ${video.sumOf { it.resets }}, " +
+                    "запросов ${video.sumOf { it.requests }}, без ответа ${video.sumOf { it.unanswered }}" +
+                    (video.sumOf { it.waits }.takeIf { it > 0 }?.let { ", ответ через ${FlowTracker.formatDuration(video.sumOf { e -> e.waitMillis } / it)}" } ?: "")
             } else {
                 "YouTube: данных нет"
             }
@@ -171,7 +185,9 @@ class SpeedHistory(
             text.append(escape(entry.server)).append('\t').append(escape(entry.target)).append('\t')
                 .append(entry.flows).append('\t').append(entry.graded).append('\t').append(entry.bytes).append('\t')
                 .append(entry.millis).append('\t').append(entry.ewma).append('\t').append(entry.slow).append('\t')
-                .append(entry.fast).append('\t').append(entry.resets).append('\t').append(entry.lastSeenDay).append('\n')
+                .append(entry.fast).append('\t').append(entry.resets).append('\t').append(entry.lastSeenDay).append('\t')
+                .append(entry.requests).append('\t').append(entry.unanswered).append('\t').append(entry.waits).append('\t')
+                .append(entry.waitMillis).append('\n')
         }
         return text.toString()
     }
@@ -210,6 +226,10 @@ class SpeedHistory(
             other.slow += victim.slow
             other.fast += victim.fast
             other.resets += victim.resets
+            other.requests += victim.requests
+            other.unanswered += victim.unanswered
+            other.waits += victim.waits
+            other.waitMillis += victim.waitMillis
             other.lastSeenDay = maxOf(other.lastSeenDay, victim.lastSeenDay)
         }
     }
@@ -221,14 +241,18 @@ class SpeedHistory(
         } catch (_: java.io.IOException) {
             return
         }
-        if (lines.firstOrNull() != HEADER) return
+        val old = lines.firstOrNull() == HEADER_BY_LIFE
+        if (!old && lines.firstOrNull() != HEADER) return
         for (line in lines.drop(1)) {
             val parts = line.split('\t')
-            if (parts.size != 11) continue
+            if (parts.size != if (old) 11 else 15) continue
             val numbers = parts.drop(2).map { it.toLongOrNull() ?: return@map null }
             if (numbers.any { it == null }) continue
             val entry = Entry(unescape(parts[0]), unescape(parts[1]))
             entry.flows = numbers[0]!!
+            entry.lastSeenDay = numbers[8]!!
+            entries[key(entry.server, entry.target)] = entry
+            if (old) continue
             entry.graded = numbers[1]!!
             entry.bytes = numbers[2]!!
             entry.millis = numbers[3]!!
@@ -236,8 +260,10 @@ class SpeedHistory(
             entry.slow = numbers[5]!!
             entry.fast = numbers[6]!!
             entry.resets = numbers[7]!!
-            entry.lastSeenDay = numbers[8]!!
-            entries[key(entry.server, entry.target)] = entry
+            entry.requests = numbers[9]!!
+            entry.unanswered = numbers[10]!!
+            entry.waits = numbers[11]!!
+            entry.waitMillis = numbers[12]!!
         }
     }
 
@@ -246,7 +272,8 @@ class SpeedHistory(
     private fun key(server: String, target: String) = "$server\u0000$target"
 
     companion object {
-        const val HEADER = "#zkvn-speed 1"
+        const val HEADER = "#zkvn-speed 2"
+        private const val HEADER_BY_LIFE = "#zkvn-speed 1"
         const val OTHER = "*другие"
         const val MIN_GRADED_TO_JUDGE = 3L
 

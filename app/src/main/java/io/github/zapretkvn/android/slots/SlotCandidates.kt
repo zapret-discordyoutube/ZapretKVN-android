@@ -1,6 +1,7 @@
 package io.github.zapretkvn.android.slots
 
 import io.github.zapretkvn.android.engines.failover.FailoverTarget
+import io.github.zapretkvn.android.engines.failover.LineWeights
 
 /**
  * Candidates for moving one slot off its server (the YouTube episode uses it). The pool of the slot, in two soft steps:
@@ -19,7 +20,7 @@ internal object SlotCandidates {
         machines: Map<String, Set<String>> = emptyMap(),
     ): List<FailoverTarget> {
         val known = planTargets.orEmpty().associateBy { it.id }
-        val base = members.distinct().map { known[it] ?: FailoverTarget(it, valid = true, maintenance = false) }
+        val base = members.distinct().map { known[it] ?: FailoverTarget(it, valid = true, maintenance = false, weight = LineWeights.of(it)) }
         fun others(list: List<FailoverTarget>) = list.any { it.id != currentId && it.valid && !it.maintenance }
         val free = base.filter { it.id == currentId || (it.id !in dead && it.id !in usedByOthers) }
         val busyKeys = (usedByOthers + currentId).flatMap { machines[it].orEmpty() }.toSet()

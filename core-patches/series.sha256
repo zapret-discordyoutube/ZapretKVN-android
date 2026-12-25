@@ -50,3 +50,5 @@ c45f4eef76c3921aebb147a53146aea71de58a82c3936603829539d67034bb11  core-patches/0
 cb0e25b758fa15072cbf0b16e9fbd8c40832d518c2e5103f8f076c9d100e68e5  core-patches/0050-xray-core-v26-12-22.patch
 271ab09b538e18ee331bf47d55fe394fb0d1887fc9d0eed62c223e78b917b682  core-patches/0051-dns-fallback-async.patch
 e4f455f77c77cb547c508b0aa780011683bbdd3051a492508294d547b8101d1b  core-patches/0052-tailscale-endpoint-for-an-app.patch
+e36d1b40344d0c4e6c6ef541d44a6a3aa5a87ad6c7145b9abbdf88fd211fc997  core-patches/0053-flow-times.patch
+b9a9ed6aa1ac29e45b4510f8fe8ad30063325a3d3d0ea215e332bc84957a0d11  core-patches/0054-selector-keep.patch

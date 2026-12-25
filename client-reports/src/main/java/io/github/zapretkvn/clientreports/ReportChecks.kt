@@ -62,6 +62,10 @@ object ReportChecks {
     @Volatile
     var zeroDownLive = false
 
+    /** `video_nodes` records (speed and answers of the YouTube cache nodes, owner 2026-12-25); same flag as Windows `VideoNodesLive`. */
+    @Volatile
+    var videoNodesLive = false
+
     /**
      * Client-reports schema 6: the optional `phase` ([LineFacts.phase]), agreed with the intake 2026-12-23; it took it live the same day
      * 19:20 MSK (5bbe12e4eeaa) and the app container turns this on with v4Live. Schemas 3 to 5 go on refusing the field, and one refused

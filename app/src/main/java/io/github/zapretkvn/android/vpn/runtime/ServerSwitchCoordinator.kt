@@ -141,6 +141,10 @@ internal class ServerSwitchCoordinator(
     private val failback = FailbackPlan()
     private var failbackProfile: String? = null
     private var failbackJob: Job? = null
+
+    /** A line the service calls full ([io.github.zapretkvn.android.engines.failover.LineWeights]) is left once a better one answers; see [leaveFullTick]. */
+    private var leaveFullJob: Job? = null
+    private var leaveFullNextAt = 0L
     @Volatile private var returnToPickEnabled = true
 
     /** The rules of a server outage (module :outage, the same as on Windows): when it begins, when it is over, that it is told once. */
@@ -1034,6 +1038,67 @@ internal class ServerSwitchCoordinator(
         }
     }
 
+    /**
+     * The app itself brought the person to a line whose entry is full (weight 0) and a line with room exists: new connections go
+     * there after it answered a check; the open ones live on ([CoreSession.keepOpenConnections]). The line the person connected
+     * themselves (the pick) is never left for this. On the same screen-on sampling step as the way back, under the limits of the
+     * smart check (a hand pick, a fresh switch, three an hour).
+     */
+    private fun leaveFullTick(session: CoreSession) {
+        val now = clock()
+        if (now < leaveFullNextAt || leaveFullJob?.isActive == true) return
+        leaveFullNextAt = now + LEAVE_FULL_LOOK_MILLIS
+        if (!isCurrent(session) || !screenInteractive || operationActive() || supervisor.busy || failbackJob?.isActive == true) return
+        if (smartPolicy.gate(enabled = smartSwitchEnabled, busy = false) != SlowSwitchGate.Ready) return
+        bindFailback(session)
+        val plan = currentPlan(session) ?: return
+        val from = plan.targets.firstOrNull { it.id == plan.currentId } ?: return
+        if (from.weight != 0 || failback.pickId.isEmpty() || failback.pickId == from.id) return
+        val better = supervisor.candidates(plan, latencyHints(session.profileId)).firstOrNull { it.weight != 0 } ?: return
+        leaveFullNextAt = now + LEAVE_FULL_RETRY_MILLIS
+        leaveFullJob = scope.launch {
+            val verdict = try {
+                session.checkServerFirst(plan.groupTag, better.id)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Throwable) {
+                RelayVerdict.Unknown
+            }
+            postToActor { onLeaveFullChecked(session, plan.groupTag, from.id, better.id, verdict) }
+        }
+    }
+
+    private fun onLeaveFullChecked(session: CoreSession, groupTag: String, fromId: String, toId: String, verdict: RelayVerdict) {
+        if (!isCurrent(session) || operationActive() || supervisor.busy || currentPlan(session)?.currentId != fromId) return
+        if (verdict != RelayVerdict.Alive) {
+            timeline("Сервис просит разгрузить ${server(fromId)}; ${server(toId)} не ответил на проверку (${verdict.name}), остаёмся.")
+            return
+        }
+        if (!session.keepOpenConnections(groupTag, KEEP_OPEN_MILLIS)) return   // without it the move would cut what works
+        runOperation(Operation.Smart) { previous ->
+            previous?.cancelAndJoin()
+            val outcome = switcher.switchOrRollback(session, groupTag, toId, SwitchVerifier { candidate, json -> verifyCandidate(candidate, json) })
+            postToActor {
+                if (!isCurrent(session)) return@postToActor
+                if (outcome != SwitchOutcome.Committed) {
+                    timeline("Сервис просит разгрузить ${server(fromId)}; переход на ${server(toId)} не прошёл проверку, остаёмся.")
+                    return@postToActor
+                }
+                timeline("Сервис просит разгрузить ${server(fromId)}: новые соединения идут через ${server(toId)}, открытые не обрываются.")
+                failback.movedBy(toId, epochClock())
+                saveFailback(session)
+                supervisor.recordExternalSwitch()
+                smartPolicy.onSwitch()
+                session.resetThroughputWindow()
+                stallDetector.reset()
+                controller.clearConnectionIdentity(session.generation)
+                onExitChanged(session)
+                ensureIpv4Policy(session, toId)
+                host.showForeground(ForegroundState.Connected, detail = "Сервер ${server(toId)}: прежний был перегружен")
+            }
+        }
+    }
+
     /** Настройка «переключать сервер при медленном YouTube» (по умолчанию выключена). */
     fun onYoutubeSwitchSetting(enabled: Boolean) {
         youtubeSwitchEnabled = enabled
@@ -1051,6 +1116,7 @@ internal class ServerSwitchCoordinator(
                 if (interactive) {
                     outageTick(session)
                     failbackTick(session)
+                    leaveFullTick(session)
                 }
             }
         }
@@ -1073,7 +1139,7 @@ internal class ServerSwitchCoordinator(
                 val verdict = withContext(Dispatchers.IO) { runCatching { session.sampleFlows().verdict }.getOrNull() }
                 if (verdict != null) postToActor { onVideoVerdict(session, verdict) }
                 // The way back to the person's own server looks at its plan on the same step: no timer of its own, only while the screen is on.
-                postToActor { outageTick(session); failbackTick(session) }
+                postToActor { outageTick(session); failbackTick(session); leaveFullTick(session) }
                 homeReturnTick?.let { tick -> withContext(Dispatchers.IO) { runCatching { tick(session) } } }
             }
         }
@@ -1226,6 +1292,13 @@ internal class ServerSwitchCoordinator(
          * two checks with the check itself, short enough that a phone with its screen off soon tries a server that is back.
          */
         const val HOLD_MILLIS = 90_000L
+
+        /** How often the full line is looked at (no request), and how long after a try the next one may be made. */
+        const val LEAVE_FULL_LOOK_MILLIS = 60_000L
+        const val LEAVE_FULL_RETRY_MILLIS = 10L * 60 * 1000
+
+        /** Longer than the check of the new server after the switch, so that the way back does not cut the open connections either. */
+        const val KEEP_OPEN_MILLIS = 60_000L
 
         /** A failed line's subscription is fetched again at most this often per profile (the same 10 minutes as Windows). */
         const val REFRESH_ON_FAILURE_MILLIS = 10L * 60 * 1000

@@ -5,6 +5,7 @@ import io.github.zapretkvn.runtimelog.CoreLogLayers
 import io.github.zapretkvn.runtimelog.LogRecord
 import io.github.zapretkvn.runtimelog.DnsAddressBook
 import io.github.zapretkvn.runtimelog.FlowSnap
+import io.github.zapretkvn.runtimelog.FlowTimes
 import io.github.zapretkvn.runtimelog.FlowTracker
 import io.github.zapretkvn.runtimelog.DeadVideoClusterTracker
 import io.github.zapretkvn.runtimelog.StalledFlowPolicy
@@ -201,10 +202,7 @@ object RuntimeLog {
         val active = root["active"].snaps().map(addressBook::enrich)
         val closed = root["closed"].snaps().map(addressBook::enrich)
         val now = System.currentTimeMillis()
-        closed.forEach { flow ->
-            val lived = if (flow.createdAtEpochMillis > 0 && flow.closedAtEpochMillis > 0) flow.closedAtEpochMillis - flow.createdAtEpochMillis else 0L
-            history?.recordFlow(flow.outbound, flow.domain, flow.destination, flow.downlink, lived)
-        }
+        closed.forEach { flow -> history?.recordFlow(flow.outbound, flow.domain, flow.destination, flow.times) }
         val (lines, stalled, sampled) = synchronized(stallLock) {
             closed.maxOfOrNull { it.closedAtEpochMillis }?.let { if (it > closedCursor) closedCursor = it }
             // Выборка при видео идёт каждые 1,5 с, а строку окна достаточно писать раз в ~5 с.
@@ -230,7 +228,9 @@ object RuntimeLog {
                 LogLayer.Traffic,
                 3,
                 "сброс зависшего потока ${flow.domain} tcp: жил ${FlowTracker.formatDuration(now - flow.createdAtEpochMillis)}, " +
-                    "вверх ${FlowTracker.formatBytes(flow.uplink)}, вниз ${FlowTracker.formatBytes(flow.downlink)}; плеер откроет новое соединение",
+                    "вверх ${FlowTracker.formatBytes(flow.uplink)}, вниз ${FlowTracker.formatBytes(flow.downlink)}, " +
+                    (flow.times?.unansweredMillis?.takeIf { it > 0 }?.let { "запрос без ответа ${FlowTracker.formatDuration(it)}" } ?: "нет ответа на приветствие") +
+                    "; плеер откроет новое соединение",
             )
         }
         stalled.forEach { history?.recordReset(it.outbound, it.domain, it.destination) }
@@ -323,7 +323,8 @@ object RuntimeLog {
         (this as? JsonArray).orEmpty().mapNotNull { element ->
             val flow = element as? JsonObject ?: return@mapNotNull null
             fun text(key: String) = (flow[key] as? JsonPrimitive)?.contentOrNull.orEmpty()
-            fun number(key: String) = (flow[key] as? JsonPrimitive)?.longOrNull ?: 0L
+            fun JsonObject.long(key: String) = (this[key] as? JsonPrimitive)?.longOrNull ?: 0L
+            fun number(key: String) = flow.long(key)
             val id = text("id").ifEmpty { return@mapNotNull null }
             FlowSnap(
                 id = id,
@@ -336,6 +337,19 @@ object RuntimeLog {
                 closedAtEpochMillis = number("closed"),
                 uplink = number("up"),
                 downlink = number("down"),
+                times = (flow["times"] as? JsonObject)?.let { times ->
+                    FlowTimes(
+                        helloBytes = times.long("hello"),
+                        handshakeMillis = times.long("hs"),
+                        movedBytes = times.long("moved"),
+                        activeMillis = times.long("active"),
+                        requests = times.long("req").toInt(),
+                        waitsMillis = (times["waits"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.longOrNull },
+                        answers = times.long("ans").toInt(),
+                        pendingMillis = times.long("pend"),
+                        gotBytes = times.long("got"),
+                    )
+                },
             )
         }
 
