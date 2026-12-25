@@ -20,6 +20,8 @@ data class TailnetOptions(
     val homeDns: String? = null,
     /** Apps that are in the TUN for the home devices only: everything else of theirs goes straight, as outside the VPN. */
     val homeApps: Set<String> = emptySet(),
+    /** The UDP port of the node, the same one at every start; 0: any. */
+    val listenPort: Int = 0,
     /** Another control server; only a debug build sets it (the tests run their own one). */
     val controlUrl: String? = null,
 )
@@ -41,6 +43,8 @@ data class TailnetOptions(
  *   network, its other connections go straight, before the refusals of QUIC and IPv6 and before every rule that picks a server.
  * - The node itself talks to Tailscale through the selected server ([proxyTag]), like every request of this app. The packets between two
  *   devices go straight when they can.
+ * - The node keeps its UDP port ([TailnetOptions.listenPort]). Another device believes the address it saw last for 6.5 s and answers only there: with
+ *   a new port at every start the first connection after a change of the server or the network took 5 s, until WireGuard asked again (2026-12-25).
  * - While the apps are told IPv4 only, the node asks for IPv4 addresses only too: most servers carry no IPv6, and a server that says «connected»
  *   and then cuts held the node at one IPv6 address of Tailscale for good (a phone behind its PC, 2026-12-25).
  */
@@ -77,6 +81,7 @@ object TailscaleOverlay {
         put("hostname", options.hostname)
         // The app has no screen for files sent by other devices: they would only fill the storage.
         put("taildrop_disabled", true)
+        if (options.listenPort != 0) put("listen_port", options.listenPort)
         // A control server of the tests stands beside the phone: the VPN server cannot reach it.
         if (options.controlUrl != null) put("control_url", options.controlUrl) else proxyTag?.let { put("detour", it) }
         resolver?.let { put("domain_resolver", it) }

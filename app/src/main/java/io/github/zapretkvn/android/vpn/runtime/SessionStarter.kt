@@ -1300,6 +1300,7 @@ internal fun tailnetOptions(settings: io.github.zapretkvn.android.ui.UiSettings,
         hostname = names.hostname(android.os.Build.MODEL.orEmpty()),
         homeDomain = domain.takeIf { dns != null },
         homeDns = dns.takeIf { domain != null },
+        listenPort = TAILSCALE_PORT,
         // The tests run their own control server; a release build never reads the file.
         controlUrl = if (!io.github.zapretkvn.android.BuildConfig.DEBUG) null
         else java.io.File(filesDir, "tailscale-control-url").takeIf { it.isFile }?.readText()?.trim(),
@@ -1307,6 +1308,9 @@ internal fun tailnetOptions(settings: io.github.zapretkvn.android.ui.UiSettings,
 }
 
 internal const val TAILSCALE_DIRECTORY = "tailscale"
+
+/** One for the life of the process: the VPN starts again within seconds after a change of the server. A taken port falls back to any. */
+private val TAILSCALE_PORT: Int by lazy { kotlin.random.Random.nextInt(41_000, 60_000) }
 
 /** The LAN share of this start: on, with a login, and the device has a home-network address (none on mobile data only). */
 internal fun lanShareOptions(settings: io.github.zapretkvn.android.ui.UiSettings): io.github.zapretkvn.android.config.LanShareOptions? {

@@ -87,6 +87,8 @@ class TailscaleOverlayTest {
         val endpoint = (root["endpoints"] as JsonArray).map { it as JsonObject }.single { it.word("tag") == TailscaleOverlay.TAG }
         assertEquals(BootstrapConfig.selectedProxyTag(ParsedConfig.of(root, root.toString())), endpoint.word("detour"))
         assertEquals("true", endpoint.word("taildrop_disabled"))
+        assertFalse("listen_port" in endpoint)
+        assertEquals("45678", (build(node.copy(listenPort = 45678))["endpoints"] as JsonArray).map { it as JsonObject }.single { it.word("tag") == TailscaleOverlay.TAG }.word("listen_port"))
         assertFalse("accept_routes" in endpoint)
         assertFalse("auth_key" in endpoint)
     }

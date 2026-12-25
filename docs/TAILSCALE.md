@@ -40,6 +40,12 @@ Off by default. The switch is on the page «Настройки → Tailscale», 
   entrance said «connected» and then cut every IPv6 connection, it stayed at that one address for good: «Подключается…» without an end (the owner's phone, 2026-12-25). Windows 1.0.21 refuses in the SOCKS5 answer itself.
 - Traffic to the tailnet does not count as traffic of the VPN server: a home computer that is off says nothing about the server.
 
+## Login on a phone that is not one's own
+
+«Войти с другого устройства» (after 0.7.21) shows the login link as a QR code. The person scans it with the phone where they are signed in to Tailscale
+and confirms there, so no account is typed on this one (asked for on 2026-12-25 for somebody else's phone). The link names only this node. The access ends
+when the device is removed from the list on the site of Tailscale.
+
 ## Which apps see the home
 
 An app outside the VPN never reaches the tailnet: its names are unknown there, and Android tells the VPN app nothing about the attempt. The
@@ -74,6 +80,16 @@ Core patch 0055 (after 0.7.21): the login a person has just confirmed is not thr
 `NeedsLogin` without a link, the same as after an ended login, and 0052 asked for a new link after 3 s: on a slow line the fresh login was lost and
 the person had to log in twice. A link that was given and is gone is now waited for a minute.
 `TestZapretSlowNetworkMapKeepsTheLogin` holds the uplink for 8 s after the confirmation against a real Headscale (`KVN_HEADSCALE` = the program).
+
+Core patch 0056 (after 0.7.21) and the steady port: the first connection to a device after a start no longer takes 5-24 s. Two packets got lost there.
+
+- The first handshake of WireGuard goes out before Tailscale knows a way to the device, and the repeat comes after 5 s. `peer_path.go` asks for the way
+  first (a disco ping, at most 2 s, remembered until the network changes). The packets of the TUN are forwarded past `DialContext`, so
+  `PreMatchFlow` lets the first TCP or UDP flow to a device take the usual way. A device that is off costs up to 2 s more before the usual failure.
+- The other device believes our last address for 6.5 s and answers only there; the node had a new UDP port at every start. `listen_port` is now one
+  for the life of the process (`TailnetOptions.listenPort`).
+
+Measured in the emulator with the real app, each part taken out in turn: neither 5.1 s and 24 s; the port alone 0.09 s, 24 s and 8 s; the patch alone 5.2 s; both 0.05-0.15 s.
 
 ## Files and secrets
 

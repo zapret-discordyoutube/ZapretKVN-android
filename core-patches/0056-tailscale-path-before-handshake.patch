@@ -1,0 +1,256 @@
+diff --git a/protocol/tailscale/endpoint.go b/protocol/tailscale/endpoint.go
+index 42c23f5c..843d482b 100644
+--- a/protocol/tailscale/endpoint.go
++++ b/protocol/tailscale/endpoint.go
+@@ -123,6 +123,7 @@ type Endpoint struct {
+ 	sshServerOptions  *option.TailscaleSSHServerOptions
+ 	taildrop          *taildropManager
+ 	taildropDisabled  bool
++	peerPaths         peerPaths
+ 
+ 	systemInterface     bool
+ 	systemInterfaceName string
+@@ -842,6 +843,7 @@ func (t *Endpoint) InterfaceUpdated(ctx context.Context) {
+ 	if loaded && netMon != nil {
+ 		netMon.InjectEvent()
+ 	}
++	t.peerPaths.reset()
+ }
+ 
+ func (t *Endpoint) DialContext(ctx context.Context, network string, destination M.Socksaddr) (net.Conn, error) {
+@@ -864,6 +866,7 @@ func (t *Endpoint) DialContext(ctx context.Context, network string, destination
+ 	if t.systemDialer != nil {
+ 		return t.systemDialer.DialContext(ctx, network, destination)
+ 	}
++	t.awaitPeerPath(ctx, destination.Addr)
+ 	addr4, addr6 := t.server.TailscaleIPs()
+ 	remoteAddr := tcpip.FullAddress{
+ 		NIC:  1,
+@@ -916,6 +919,7 @@ func (t *Endpoint) listenPacketWithAddress(ctx context.Context, destination M.So
+ 	if t.systemDialer != nil {
+ 		return t.systemDialer.ListenPacket(ctx, destination)
+ 	}
++	t.awaitPeerPath(ctx, destination.Addr)
+ 	addr4, addr6 := t.server.TailscaleIPs()
+ 	bind := tcpip.FullAddress{
+ 		NIC: 1,
+diff --git a/protocol/tailscale/peer_path.go b/protocol/tailscale/peer_path.go
+new file mode 100644
+index 00000000..06e2b4d1
+--- /dev/null
++++ b/protocol/tailscale/peer_path.go
+@@ -0,0 +1,116 @@
++package tailscale
++
++import (
++	"context"
++	"net/netip"
++	"sync"
++	"time"
++
++	"github.com/sagernet/tailscale/ipn/ipnstate"
++	"github.com/sagernet/tailscale/net/tsaddr"
++	"github.com/sagernet/tailscale/tailcfg"
++)
++
++const (
++	peerPathWait  = 2 * time.Second
++	peerPathRetry = 300 * time.Millisecond
++)
++
++// peerPaths knows the devices a path was found to since the last change of the network.
++//
++// WireGuard sends its first handshake with the first packet, and only then
++// Tailscale begins to look for a way to the device: that handshake is lost, and
++// WireGuard repeats it after 5 seconds. Every first connection after a start took
++// 5 seconds for that reason. So the way is asked for first (one small packet and
++// its answer), and the connection begins when it is there.
++type peerPaths struct {
++	access sync.Mutex
++	found  map[netip.Addr]struct{}
++	asked  map[netip.Addr]chan struct{}
++}
++
++func (p *peerPaths) reset() {
++	p.access.Lock()
++	defer p.access.Unlock()
++	p.found = nil
++}
++
++// known is false for a device no path was found to yet; an address that is not of the tailnet needs none.
++func (p *peerPaths) known(address netip.Addr) bool {
++	if !tsaddr.IsTailscaleIP(address) {
++		return true
++	}
++	p.access.Lock()
++	defer p.access.Unlock()
++	_, found := p.found[address]
++	return found
++}
++
++// await returns when a path is known, when there cannot be one, or after peerPathWait: the connection then goes its usual way.
++func (p *peerPaths) await(ctx context.Context, address netip.Addr, ping func(ctx context.Context) (*ipnstate.PingResult, error)) {
++	if !tsaddr.IsTailscaleIP(address) {
++		return
++	}
++	p.access.Lock()
++	if _, found := p.found[address]; found {
++		p.access.Unlock()
++		return
++	}
++	asked, inFlight := p.asked[address]
++	if !inFlight {
++		asked = make(chan struct{})
++		if p.asked == nil {
++			p.asked = make(map[netip.Addr]chan struct{})
++		}
++		p.asked[address] = asked
++		// Not bound to the first connection: others wait for the same answer.
++		go p.ask(address, asked, ping)
++	}
++	p.access.Unlock()
++	select {
++	case <-asked:
++	case <-ctx.Done():
++	}
++}
++
++func (p *peerPaths) ask(address netip.Addr, asked chan struct{}, ping func(ctx context.Context) (*ipnstate.PingResult, error)) {
++	ctx, cancel := context.WithTimeout(context.Background(), peerPathWait)
++	defer cancel()
++	// A ping may get lost as the handshake does, and an answer over a relay may take longer than the pause: they overlap, the first answer counts.
++	answers := make(chan *ipnstate.PingResult, int(peerPathWait/peerPathRetry)+1)
++	again := time.NewTicker(peerPathRetry)
++	defer again.Stop()
++	found := false
++	for waiting := true; waiting; {
++		go func() {
++			if result, err := ping(ctx); err == nil {
++				answers <- result
++			}
++		}()
++		select {
++		case result := <-answers:
++			found = result.Err == "" // otherwise nobody has this address or the device is expired: waiting would not help
++			waiting = false
++		case <-ctx.Done():
++			waiting = false
++		case <-again.C:
++		}
++	}
++	p.access.Lock()
++	defer p.access.Unlock()
++	if found {
++		if p.found == nil {
++			p.found = make(map[netip.Addr]struct{})
++		}
++		p.found[address] = struct{}{}
++	}
++	delete(p.asked, address)
++	close(asked)
++}
++
++func (t *Endpoint) awaitPeerPath(ctx context.Context, address netip.Addr) {
++	localBackend := t.server.ExportLocalBackend()
++	t.peerPaths.await(ctx, address, func(attempt context.Context) (*ipnstate.PingResult, error) {
++		return localBackend.Ping(attempt, address, tailcfg.PingDisco, 0)
++	})
++}
+diff --git a/protocol/tailscale/peer_path_test.go b/protocol/tailscale/peer_path_test.go
+new file mode 100644
+index 00000000..745ee578
+--- /dev/null
++++ b/protocol/tailscale/peer_path_test.go
+@@ -0,0 +1,75 @@
++package tailscale
++
++import (
++	"context"
++	"net/netip"
++	"sync"
++	"sync/atomic"
++	"testing"
++	"time"
++
++	"github.com/sagernet/tailscale/ipn/ipnstate"
++
++	"github.com/stretchr/testify/require"
++)
++
++func TestZapretPeerPath(t *testing.T) {
++	device := netip.MustParseAddr("100.64.0.1")
++	var pings atomic.Int32
++	answering := func(delay time.Duration, lost int32) func(context.Context) (*ipnstate.PingResult, error) {
++		pings.Store(0)
++		return func(ctx context.Context) (*ipnstate.PingResult, error) {
++			if pings.Add(1) <= lost {
++				<-ctx.Done()
++				return nil, ctx.Err()
++			}
++			select {
++			case <-time.After(delay):
++				return &ipnstate.PingResult{}, nil
++			case <-ctx.Done():
++				return nil, ctx.Err()
++			}
++		}
++	}
++	took := func(p *peerPaths, address netip.Addr, ping func(context.Context) (*ipnstate.PingResult, error)) time.Duration {
++		started := time.Now()
++		p.await(context.Background(), address, ping)
++		return time.Since(started)
++	}
++
++	// An answer slower than the pause between two pings counts, and is remembered until the network changes.
++	paths := &peerPaths{}
++	slow := answering(700*time.Millisecond, 0)
++	require.InDelta(t, 0.7, took(paths, device, slow).Seconds(), 0.25)
++	require.Less(t, took(paths, device, slow), 50*time.Millisecond)
++	require.True(t, paths.known(device))
++	paths.reset()
++	require.False(t, paths.known(device))
++	require.True(t, paths.known(netip.MustParseAddr("192.168.1.5")))
++	require.InDelta(t, 0.7, took(paths, device, slow).Seconds(), 0.25)
++
++	// The first ping is lost: the next one finds the way.
++	require.InDelta(t, 0.35, took(&peerPaths{}, device, answering(50*time.Millisecond, 1)).Seconds(), 0.25)
++
++	// A device that is off holds a connection for the wait and no longer; nothing is remembered.
++	silent := &peerPaths{}
++	require.InDelta(t, peerPathWait.Seconds(), took(silent, device, answering(0, 1000)).Seconds(), 0.3)
++	require.Empty(t, silent.found)
++
++	// Nobody has the address, or it is not of the tailnet: no wait.
++	unknown := func(context.Context) (*ipnstate.PingResult, error) {
++		return &ipnstate.PingResult{Err: "no matching peer"}, nil
++	}
++	require.Less(t, took(&peerPaths{}, device, unknown), 100*time.Millisecond)
++	require.Less(t, took(&peerPaths{}, netip.MustParseAddr("192.168.1.5"), answering(0, 1000)), 50*time.Millisecond)
++
++	// Many connections at once ask once.
++	together, one := &peerPaths{}, answering(200*time.Millisecond, 0)
++	var group sync.WaitGroup
++	for range 20 {
++		group.Add(1)
++		go func() { defer group.Done(); together.await(context.Background(), device, one) }()
++	}
++	group.Wait()
++	require.EqualValues(t, 1, pings.Load())
++}
+diff --git a/protocol/tailscale/port.go b/protocol/tailscale/port.go
+index 06ccbc8f..f90625b3 100644
+--- a/protocol/tailscale/port.go
++++ b/protocol/tailscale/port.go
+@@ -18,7 +18,12 @@ import (
+ 	"github.com/sagernet/tailscale/wgengine/filter"
+ )
+ 
++// The packets of a flow go to the node as they are, past DialContext. The first TCP or UDP flow to a device takes the usual way instead:
++// there the path is found before the first packet (peerPaths).
+ func (t *Endpoint) PreMatchFlow(network string, destination netip.Addr) adapter.PreMatchAction {
++	if t.systemDialer == nil && (network == N.NetworkTCP || network == N.NetworkUDP) && t.started.Load() && !t.peerPaths.known(destination) {
++		return adapter.PreMatchContinue
++	}
+ 	return adapter.PreMatchFlow
+ }
+ 
