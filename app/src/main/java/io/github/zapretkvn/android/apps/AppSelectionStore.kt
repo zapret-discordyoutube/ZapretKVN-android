@@ -135,7 +135,7 @@ class AppSelectionStore(context: Context) {
     private fun Preferences.scopeMode(): AppScopeMode =
         this[SCOPE_MODE]?.let { stored -> AppScopeMode.entries.firstOrNull { it.name == stored } } ?: AppScopeMode.Include
 
-    /** Before 0.7.23 only the Google app of Gemini was added, once, under a flag of its own: a person who cleared it then is not asked again. */
+    /** Before 0.7.25 only the Google app of Gemini was added, once, under a flag of its own: a person who cleared it then is not asked again. */
     private fun Preferences.companionsOffered(): Set<String> =
         this[COMPANIONS_OFFERED] ?: if (this[GEMINI_COMPANION_MIGRATED] == true) setOf(GOOGLE_APP_PACKAGE) else emptySet()
 

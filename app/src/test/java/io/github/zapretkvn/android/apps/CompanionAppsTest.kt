@@ -65,7 +65,7 @@ class CompanionAppsTest {
     fun `Gemini brings the Google app, which keeps its own place when Gemini is cleared`() {
         assertEquals(setOf(gemini, google), follow(AppScopeMode.Include, setOf(gemini)).ticked)
         assertEquals(setOf(gemini), follow(AppScopeMode.Include, setOf(gemini), blocked = setOf(google)).ticked)
-        assertEquals("cleared once before 0.7.23", setOf(gemini), follow(AppScopeMode.Include, setOf(gemini), offered = setOf(google)).ticked)
+        assertEquals("cleared once before 0.7.25", setOf(gemini), follow(AppScopeMode.Include, setOf(gemini), offered = setOf(google)).ticked)
         assertEquals(setOf(google), CompanionApps.afterChoice(gemini, false, phone, AppScopeMode.Include, setOf(gemini, google), emptySet(), emptySet()).ticked)
     }
 
