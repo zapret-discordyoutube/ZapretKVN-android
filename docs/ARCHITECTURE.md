@@ -1046,6 +1046,8 @@ has its own gate (0042, 0046).
 
 - 300 new connections at once and then 30 a second, 100 that have not heard from the server yet, 600 open. The rest wait, nothing is refused.
   Real peaks (journals of the owner: the phone, and six hours of the PC): 108 in a second, 236 in 5 s, 701 in 30 s, 151 open.
+- All 600 places taken and a new connection waits: the connection that has been quiet longest is closed (at least 15 s without a byte), one for every
+  waiting one, since 0.7.25 (patch 0060). A page of the person does not wait for a program that keeps connections it does not use.
 - Five failures in a row without a word from the server: one connection asks, the pause grows 1, 2, 4 .. 15 s, spread by half; those that
   waited hear its outcome. A failure counts only when the server spoke to nobody since that connection started.
 - Another network, or a new start: one connection asks within a second, at a random moment, so that everybody who comes back does not dial at once.

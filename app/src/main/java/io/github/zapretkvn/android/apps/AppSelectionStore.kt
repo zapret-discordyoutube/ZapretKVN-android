@@ -304,13 +304,20 @@ internal fun adoptSuggestions(
 ): SuggestionAdoption {
     val known = offered ?: allowed
     val fresh = installedSuggested - known - allowed
-    val adopted = if (mode == AppScopeMode.Include) fresh - blocked else emptySet()
+    // One company, one decision: a person who took Instagram out of the VPN does not get Threads put in.
+    val refused = SUGGESTION_FAMILIES.filter { family -> family.any { it in installedSuggested && it in known } && family.none { it in allowed } }.flatten().toSet()
+    val adopted = if (mode == AppScopeMode.Include) fresh - blocked - refused else emptySet()
     return SuggestionAdoption(
         allowed = allowed + adopted,
         offered = known + installedSuggested,
         adopted = adopted,
     )
 }
+
+/** Apps of one company that people see as one thing. */
+private val SUGGESTION_FAMILIES: List<Set<String>> = listOf(
+    setOf("com.instagram.android", "com.instagram.lite", "com.instagram.barcelona", "com.facebook.katana", "com.facebook.lite", "com.facebook.orca"),
+)
 
 internal const val GEMINI_PACKAGE = "com.google.android.apps.bard"
 internal const val GOOGLE_APP_PACKAGE = "com.google.android.googlequicksearchbox"

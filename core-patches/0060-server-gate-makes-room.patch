@@ -1,0 +1,346 @@
+diff --git a/common/servergate/conn.go b/common/servergate/conn.go
+index 121d9f44..cfb0e86f 100644
+--- a/common/servergate/conn.go
++++ b/common/servergate/conn.go
+@@ -7,8 +7,8 @@ import (
+ 	"time"
+ )
+ 
+-// watchedConn waits for the first word of the server. After it the copy may use the socket itself again (Upstream and the two
+-// Replaceable methods), so nothing is slowed down.
++// watchedConn waits for the first word of the server and then remembers when bytes moved. The copy always reads through it: a socket used
++// behind its back would look quiet (see makeRoom).
+ type watchedConn struct {
+ 	net.Conn
+ 	pass  *Pass
+@@ -16,12 +16,18 @@ type watchedConn struct {
+ 	spoke sync.Once
+ 	timer atomic.Pointer[time.Timer]
+ 	close sync.Once
++	ended atomic.Bool
+ }
+ 
+-func newConn(conn net.Conn, pass *Pass) net.Conn { return &watchedConn{Conn: conn, pass: pass} }
++func newConn(conn net.Conn, pass *Pass) *watchedConn { return &watchedConn{Conn: conn, pass: pass} }
++
++func (c *watchedConn) moved() { c.pass.last.Store(c.pass.gate.now().UnixNano()) }
+ 
+ func (c *watchedConn) Read(p []byte) (int, error) {
+ 	n, err := c.Conn.Read(p)
++	if n > 0 {
++		c.moved()
++	}
+ 	if c.heard.Load() {
+ 		return n, err
+ 	}
+@@ -31,9 +37,9 @@ func (c *watchedConn) Read(p []byte) (int, error) {
+ 			c.pass.Heard()
+ 		}
+ 	} else if err != nil {
+-		if timeout, is := err.(net.Error); !is || !timeout.Timeout() {
++		if timeout, is := err.(net.Error); (!is || !timeout.Timeout()) && !c.ended.Load() { // an end made here says nothing about the server
+ 			c.stop()
+-			c.pass.Failed() // nothing is told after a Close by the client: the pass is closed by then
++			c.pass.Failed()
+ 		}
+ 	}
+ 	return n, err
+@@ -46,6 +52,7 @@ func (c *watchedConn) Write(p []byte) (int, error) {
+ 			c.timer.Store(c.pass.gate.after(answerWait, c.pass.Failed))
+ 		}
+ 	})
++	c.moved()
+ 	return c.Conn.Write(p)
+ }
+ 
+@@ -56,13 +63,17 @@ func (c *watchedConn) stop() {
+ }
+ 
+ func (c *watchedConn) Close() error {
++	var err error
+ 	c.close.Do(func() {
++		c.ended.Store(true)
+ 		c.stop()
+-		c.pass.Close()
++		err = c.Conn.Close()
++		c.pass.Close() // the place is free only now
+ 	})
+-	return c.Conn.Close()
++	return err
+ }
+ 
++// Upstream serves the lookups of a socket's own properties; the data never goes around this connection.
+ func (c *watchedConn) Upstream() any           { return c.Conn }
+-func (c *watchedConn) ReaderReplaceable() bool { return c.heard.Load() }
+-func (c *watchedConn) WriterReplaceable() bool { return c.heard.Load() }
++func (c *watchedConn) ReaderReplaceable() bool { return false }
++func (c *watchedConn) WriterReplaceable() bool { return false }
+diff --git a/common/servergate/gate.go b/common/servergate/gate.go
+index a8a4ebbe..284e6d8e 100644
+--- a/common/servergate/gate.go
++++ b/common/servergate/gate.go
+@@ -11,13 +11,16 @@
+ package servergate
+ 
+ import (
++	"cmp"
+ 	"context"
+ 	"errors"
+ 	"fmt"
+ 	"math/rand/v2"
+ 	"net"
++	"slices"
+ 	"strings"
+ 	"sync"
++	"sync/atomic"
+ 	"time"
+ )
+ 
+@@ -41,6 +44,8 @@ const (
+ 	answerWait = 8 * time.Second
+ 	// afterReturn spreads the first question of everybody whose network came back at the same moment.
+ 	afterReturn = time.Second
++	// idleEnough: quiet for so long, a connection may be closed when all places are taken and a new one waits.
++	idleEnough = 15 * time.Second
+ )
+ 
+ // ErrSilent answers the connections that waited for a question to a silent server and heard that it is still silent.
+@@ -100,6 +105,7 @@ type server struct {
+ 	asking   bool
+ 	askAt    time.Time
+ 	queue    []*waiter
++	passes   map[*Pass]struct{} // the open ones
+ 	timer    *time.Timer
+ 	counters Counters
+ }
+@@ -117,6 +123,7 @@ type Counters struct {
+ 	Waited      int           // did not go at once
+ 	LongestWait time.Duration // of those that went in the end
+ 	Refused     int           // heard that the server is still silent
++	Closed      int           // quiet ones closed to make room
+ 	Reasons     map[string]int
+ }
+ 
+@@ -205,9 +212,13 @@ func (g *Gate) pump(s *server, now time.Time) {
+ 			g.let(s, now, true)
+ 			return
+ 		}
+-		if s.setup >= g.limits.Setup || s.open >= g.limits.Open {
++		if s.setup >= g.limits.Setup {
+ 			return // a connection that is heard, fails or closes pumps again
+ 		}
++		if s.open >= g.limits.Open {
++			g.makeRoom(s, now)
++			return
++		}
+ 		s.tokens = min(float64(g.limits.Burst), s.tokens+max(0, now.Sub(s.refilled).Seconds())*g.limits.PerSecond)
+ 		s.refilled = now
+ 		if s.tokens < 1 {
+@@ -219,6 +230,39 @@ func (g *Gate) pump(s *server, now time.Time) {
+ 	}
+ }
+ 
++// makeRoom: a new page of the person must not wait for a program that keeps hundreds of connections it does not use. The connections that
++// have been quiet longest are closed, one for every waiting one; a program that needs such a connection opens it again. Connections with
++// data, and those quiet for less than idleEnough, stay.
++func (g *Gate) makeRoom(s *server, now time.Time) {
++	leaving := 0
++	var quiet []*Pass
++	next := time.Duration(-1)
++	for p := range s.passes {
++		if p.leaving {
++			leaving++
++			continue
++		}
++		if p.end == nil || !p.learnt {
++			continue
++		}
++		if left := idleEnough - now.Sub(time.Unix(0, p.last.Load())); left <= 0 {
++			quiet = append(quiet, p)
++		} else if next < 0 || left < next {
++			next = left
++		}
++	}
++	slices.SortFunc(quiet, func(a, b *Pass) int { return cmp.Compare(a.last.Load(), b.last.Load()) })
++	for _, p := range quiet[:min(len(quiet), max(0, len(s.queue)-leaving))] {
++		p.leaving = true
++		s.counters.Closed++
++		go p.end() // it comes back through Close, which pumps
++		leaving++
++	}
++	if leaving == 0 && next > 0 {
++		g.wake(s, next+time.Millisecond)
++	}
++}
++
+ func (g *Gate) let(s *server, now time.Time, asker bool) {
+ 	w := s.queue[0]
+ 	s.queue = s.queue[1:]
+@@ -337,8 +381,8 @@ func (g *Gate) tellLater() {
+ 		g.pending = false
+ 		g.mu.Unlock()
+ 		for address, c := range g.TakeCounters() {
+-			g.Report(fmt.Sprintf("server gate %s: %d connections went in the last minute, %d waited (at most %v; %s), %d heard that the server is silent",
+-				address, c.Dials, c.Waited, c.LongestWait.Round(10*time.Millisecond), c.reasons(), c.Refused))
++			g.Report(fmt.Sprintf("server gate %s: %d connections went in the last minute, %d waited (at most %v; %s), %d heard that the server is silent, %d quiet ones were closed to make room",
++				address, c.Dials, c.Waited, c.LongestWait.Round(10*time.Millisecond), c.reasons(), c.Refused, c.Closed))
+ 		}
+ 	})
+ }
+@@ -360,8 +404,11 @@ type Pass struct {
+ 	address string
+ 	asker   bool
+ 	started time.Time
+-	learnt  bool // under gate.mu
+-	closed  bool // under gate.mu
++	learnt  bool         // under gate.mu
++	closed  bool         // under gate.mu
++	leaving bool         // under gate.mu: closed to make room
++	last    atomic.Int64 // when bytes moved, Unix ns
++	end     func()       // closes the connection; under gate.mu
+ }
+ 
+ func (p *Pass) tell(v verdict) {
+@@ -390,6 +437,7 @@ func (p *Pass) Close() {
+ 		return
+ 	}
+ 	p.closed = true
++	delete(p.server.passes, p)
+ 	if !p.learnt {
+ 		p.learnt = true
+ 		p.gate.learn(p.server, unknown, p.asker, p.started)
+@@ -411,5 +459,21 @@ func (g *Gate) Dial(ctx context.Context, address string, dial func(ctx context.C
+ 		pass.Close()
+ 		return nil, err
+ 	}
+-	return newConn(conn, pass), nil
++	return g.keep(newConn(conn, pass)), nil
++}
++
++// keep makes an open connection known to makeRoom.
++func (g *Gate) keep(c *watchedConn) net.Conn {
++	g.mu.Lock()
++	defer g.mu.Unlock()
++	p := c.pass
++	p.last.Store(g.now().UnixNano())
++	p.end = func() { _ = c.Close() }
++	if !p.closed {
++		if p.server.passes == nil {
++			p.server.passes = make(map[*Pass]struct{})
++		}
++		p.server.passes[p] = struct{}{}
++	}
++	return c
+ }
+diff --git a/common/servergate/gate_test.go b/common/servergate/gate_test.go
+index 898648bb..ddfa0d1f 100644
+--- a/common/servergate/gate_test.go
++++ b/common/servergate/gate_test.go
+@@ -209,17 +209,17 @@ func TestFiveThousandAtOnce(t *testing.T) {
+ 	})
+ }
+ 
+-// 2019 connections held open to one entry (2026-12-25 23:25): 600 stand, the next one goes when one of them ends.
++// 2019 connections held open to one entry (2026-12-25 23:25): never more than 600 stand; the quiet ones make room for the next.
+ func TestOpenConnectionsHaveALimit(t *testing.T) {
+ 	synctest.Test(t, func(t *testing.T) {
+ 		g, s := New(Limits{}), &fakeServer{delay: 100 * time.Millisecond}
+ 		var all sync.WaitGroup
+ 		for range 2019 {
+-			all.Go(func() { _ = request(t.Context(), g, s, 120*time.Second) })
++			all.Go(func() { _ = request(t.Context(), g, s, 120*time.Second) }) // quiet after the answer
+ 		}
+ 		time.Sleep(60 * time.Second)
+-		if open := s.open.Load(); open != 600 {
+-			t.Errorf("%d open", open)
++		if most := s.maxOpen.Load(); most > 600 {
++			t.Errorf("%d open", most)
+ 		}
+ 		if c := g.TakeCounters()[entry]; c.Reasons["open"]+c.Reasons["rate"]+c.Reasons["setup"] == 0 {
+ 			t.Errorf("no reason was counted: %+v", c)
+@@ -229,6 +229,85 @@ func TestOpenConnectionsHaveALimit(t *testing.T) {
+ 	})
+ }
+ 
++// A program holds all 600 places and is quiet; another 50 of its connections carry data. The page of the browser does not wait for it:
++// the quiet ones that were silent longest go, those with data stay (asked by the vpnbot coordinator, 2026-12-26).
++func TestAPageDoesNotWaitForQuietConnections(t *testing.T) {
++	synctest.Test(t, func(t *testing.T) {
++		g, s := New(Limits{}), &fakeServer{delay: 100 * time.Millisecond}
++		hold := func() *watchedConn {
++			conn, err := g.Dial(t.Context(), entry, s.dial)
++			if err != nil {
++				t.Error(err)
++				return nil
++			}
++			_, _ = conn.Write([]byte{1})
++			_, _ = conn.Read(make([]byte, 8))
++			return conn.(*watchedConn)
++		}
++		var mu sync.Mutex
++		var background []*watchedConn
++		var all sync.WaitGroup
++		for range 600 {
++			all.Go(func() {
++				conn := hold()
++				mu.Lock()
++				background = append(background, conn)
++				mu.Unlock()
++			})
++		}
++		all.Wait()
++		busy := background[:50]
++		stop := make(chan struct{})
++		for _, conn := range busy {
++			all.Go(func() {
++				for {
++					select {
++					case <-stop:
++						return
++					case <-time.After(3 * time.Second):
++						_, _ = conn.Write([]byte{1})
++					}
++				}
++			})
++		}
++		time.Sleep(time.Minute)
++		began := time.Now()
++		var page sync.WaitGroup
++		for range 40 {
++			page.Go(func() {
++				if err := request(t.Context(), g, s, time.Second); err != nil {
++					t.Error(err)
++				}
++			})
++		}
++		page.Wait()
++		if took := time.Since(began); took > 1500*time.Millisecond {
++			t.Errorf("the page took %v", took)
++		}
++		g.mu.Lock()
++		for _, conn := range busy {
++			if conn.pass.closed {
++				t.Error("a connection with data was closed")
++				break
++			}
++		}
++		closed := g.servers[entry].counters.Closed
++		g.mu.Unlock()
++		if closed != 40 {
++			t.Errorf("%d quiet connections were closed for 40 new ones", closed)
++		}
++		if most := s.maxOpen.Load(); most > 600 {
++			t.Errorf("%d open", most)
++		}
++		close(stop)
++		all.Wait()
++		for _, conn := range background {
++			conn.Close()
++		}
++		quiet(t, g)
++	})
++}
++
+ // A server that accepts and says nothing is asked by one connection at a time; those that wait hear its outcome.
+ func TestASilentServerIsAskedByOneConnection(t *testing.T) {
+ 	synctest.Test(t, func(t *testing.T) {

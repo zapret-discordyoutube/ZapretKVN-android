@@ -259,6 +259,8 @@ object PopularAppSuggestions {
         "com.google.android.apps.bard" to "Gemini",
         // The Gemini assistant runs inside the Google app, so Gemini needs it in the VPN too.
         "com.google.android.googlequicksearchbox" to "Google (для Gemini)",
+        "com.google.android.apps.labs.language.tailwind" to "Gemini Notebook",
+        "ai.mistral.chat" to "Mistral (Vibe)",
         "ai.perplexity.app.android" to "Perplexity",
         "com.microsoft.copilot" to "Microsoft Copilot",
         "com.deepseek.chat" to "DeepSeek",
@@ -268,6 +270,17 @@ object PopularAppSuggestions {
         "notion.id" to "Notion",
         "com.instagram.android" to "Instagram",
         "com.instagram.lite" to "Instagram Lite",
+        // Owner 2026-12-26: Threads was in the catalogue of services and not here, so it stayed outside the VPN. CatalogAgreementTest holds the two together.
+        "com.instagram.barcelona" to "Threads",
+        "com.facebook.katana" to "Facebook",
+        "com.facebook.lite" to "Facebook Lite",
+        "com.facebook.orca" to "Messenger",
+        // Closed in Russia: LinkedIn 2016, Viber 13.12.2024, Snapchat, Roblox December 2025 (Habr 973952, RBC 05.12.2025), Bluesky spring 2026 (vpnalert.com monitor).
+        "com.viber.voip" to "Viber",
+        "com.snapchat.android" to "Snapchat",
+        "com.roblox.client" to "Roblox",
+        "com.linkedin.android" to "LinkedIn",
+        "xyz.blueskyweb.app" to "Bluesky",
         "com.twitter.android" to "X (Twitter)",
         "com.google.android.youtube" to "YouTube",
         "com.google.android.apps.youtube.music" to "YouTube Music",
