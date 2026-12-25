@@ -381,7 +381,7 @@ class RuntimeConfigBuilderTest {
         val dnsRules = (((temporaryRoot["dns"] as JsonObject)["rules"] as JsonArray))
             .map { it as JsonObject }
 
-        assertFalse(normalRules.any { "package_name" in it })
+        assertFalse(normalRules.any { "package_name" in it && !TorrentRefusal.isOwn(it) })
         assertEquals(
             "io.github.zapretkvn.android",
             ((updaterRule["package_name"] as JsonArray).single() as JsonPrimitive).content,
@@ -880,7 +880,7 @@ class RuntimeConfigBuilderTest {
                 (rules[4]["domain"] as JsonArray).map { (it as JsonPrimitive).content },
             )
             assertEquals("zapret-private-dns", rules[4].string("outbound"))
-            assertEquals(1, rules.count { it.string("action") == "sniff" && it["package_name"] == null })
+            assertEquals(1, rules.count { it.string("action") == "sniff" && it["package_name"] == null && !TorrentRefusal.isOwn(it) })
             assertEquals(2, rules.count { it.string("outbound") == "zapret-private-dns" })
             val direct = (root["outbounds"] as JsonArray).map { it as JsonObject }
                 .filter { it.string("tag") == "zapret-private-dns" }

@@ -1035,6 +1035,18 @@ Gate: APK не выпускается при failed fixture, instrumented test, 
 - **Покрытие:** шаг настоящего клиента есть только у naive. Для остальных протоколов проверка даёт DNS и TCP и честно пишет `not_run`.
 - Проверено на настоящих данных (эмулятор, stock `libnaive.so`): 3 рабочих хоста `tunnel_up` 4/4, timama и timentry `ERR_TIMED_OUT` и молчащий платформенный TLS, вердикт `silent_after_tcp` 0/4.
 
+## Torrents never go through the servers (core patch 0061)
+
+Owner 2026-12-25 23:34: torrents stay past the VPN, one that got into it anyway is refused at once by its handshake, without a message, with one line in the journal. `TorrentRefusal` is the last step of the runtime config, it reads which rules send traffic to a server, whoever made them.
+
+1. The programs made for torrents (16 names, each found in Google Play or F-Droid) go directly, before the first road a torrent could take to a server. This is what works.
+2. Before every rule that sends traffic to a server, and before the end of the list when the rest goes there, stands its copy with «and it is a BitTorrent handshake over TCP» that refuses. A torrent the rules send directly is not touched. A rule about names only, or about ports below 1024, gets no copy.
+3. To see the handshake the core reads the first bytes (`sniff`, only `bittorrent`, at most 50 ms) of TCP to ports from 1024 up that are about to go to a server. This is not a global sniff: sites and mail are not read. Measured on the real core: a program that speaks first loses nothing (0.4 and 0.9 ms), a server that speaks first on a high port answers 53 ms later.
+4. UDP is not judged: the core's test of uTP is one version digit and a length, a game or a call can look like it.
+
+Honest limit, measured 2026-12-26 with two real aria2 clients through the core: an open handshake was refused 20 times of 20, and the client itself downloaded its file, because torrent clients encrypt the handshake by default and then nobody can recognise it. The handshake is the net under the list of programs, not the wall.
+The journal line is the core's: `torrent refused: N connections`, the first at once, then the sum at most once a minute.
+
 ## The server gate (core patches 0059 and 0060, since 0.7.25)
 
 Owner 2026-12-25: the app must not flood a server. Two cases of one evening: a PC without a network dialled its server 1610 times in 13 s, and

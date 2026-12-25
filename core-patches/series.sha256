@@ -58,3 +58,4 @@ acf01ac3bb752532c4813be4df0186c35a8b036237c92296c1fae475c0aa7145  core-patches/0
 2853df91dea3a614f965df4eb6ce5bd0eaf8225de9563faa3902007c28780647  core-patches/0058-tailscale-names-after-a-start.patch
 6807a1b50f903a2d070af9af8c75e6ed9b12782efd8d41dd4c6f602d7b27ab04  core-patches/0059-server-gate.patch
 6281061c15b3daab49e106f7e0995a2c57b31a2d72566bf53cf74e5e4522c896  core-patches/0060-server-gate-makes-room.patch
+c7cf60863838dfeb991c053568472e48f7f2512232954f0206b2ff608c98a4aa  core-patches/0061-torrent-refused-once-a-minute.patch

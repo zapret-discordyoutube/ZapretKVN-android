@@ -516,6 +516,7 @@ object RuntimeConfigBuilder {
         if (dnsOverlay is RuntimeConfigResult.Invalid) return dnsOverlay
         val ready = (dnsOverlay as RuntimeConfigResult.Ready).let { if (options.lanShare?.openPort == null) it else guardOpenShare(it) }
             .let { ready -> options.tailnet?.let { withTailnet(ready, it, selectedProxyTag) } ?: ready }
+            .let(::withoutTorrents)
         phase("DNS и маршруты")
         if (options.entryHop != null) {
             // WARP is an entry only: it may be nothing but a server's detour. Never start a config that made it an exit.
@@ -854,6 +855,13 @@ object RuntimeConfigBuilder {
     /** Last of all: the refusal of what comes from the tailnet has to stand before every other rule. */
     private fun withTailnet(ready: RuntimeConfigResult.Ready, tailnet: TailnetOptions, proxyTag: String?): RuntimeConfigResult.Ready {
         val root = TailscaleOverlay.apply(ready.config.root ?: return ready, tailnet, proxyTag)
+        val json = JsonConfig.format(root)
+        return ready.copy(json = json).withConfig(ParsedConfig.of(root, json))
+    }
+
+    /** The very last step: it reads which rules send traffic to a server, whoever made them. */
+    private fun withoutTorrents(ready: RuntimeConfigResult.Ready): RuntimeConfigResult.Ready {
+        val root = TorrentRefusal.apply(ready.config.root ?: return ready)
         val json = JsonConfig.format(root)
         return ready.copy(json = json).withConfig(ParsedConfig.of(root, json))
     }

@@ -50,6 +50,8 @@ internal object ServiceRouteHint {
         val action = rule.string("action") ?: "route"
         // Служебные действия не выбирают исходящий: sniff, DNS и т. п. домен не направляют.
         if (action != "route" && action != "reject") return Match.No
+        // The refusal of torrents looks at the handshake, not at where the site goes.
+        if (io.github.zapretkvn.android.config.TorrentRefusal.isOwn(rule)) return Match.No
         if ((rule["invert"] as? JsonPrimitive)?.contentOrNull == "true") return Match.Unsure
         val keys = rule.keys - SERVICE_KEYS
         if (keys.isEmpty()) return Match.Yes // правило без условий ловит всё
