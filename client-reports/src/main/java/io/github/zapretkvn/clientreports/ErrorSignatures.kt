@@ -57,11 +57,11 @@ object ErrorSignatures {
     var live: Boolean = System.getProperty("zapret.kvn.app_error_v2") != "0"
 
     /**
-     * category and severity are app_error schema 3; the intake takes it from 2026-12-28 18:00 MSK (c_m0ioo1n8ee), before its «готово» the
-     * records go as schema 2 without them. The JVM property `zapret.kvn.app_error_v3=1` turns it on.
+     * category and severity are app_error schema 3; the intake takes it since 2026-12-26 01:53 MSK (c_m0ioo1n8ee). A record without them
+     * (kept by an older version) goes as schema 2, which refuses the two fields. The JVM property `zapret.kvn.app_error_v3=0` turns it off.
      */
     @Volatile
-    var carriesProblem: Boolean = System.getProperty("zapret.kvn.app_error_v3") == "1"
+    var carriesProblem: Boolean = System.getProperty("zapret.kvn.app_error_v3") != "0"
 
     private val url = Regex("""(?i)[a-z][a-z0-9+.-]*://\S+""")
     private val ipv6 = Regex("""(?i)(?<![0-9a-f:.])(?=[0-9a-f:]*(?:::|[a-f]|(?:[0-9a-f]*:){3}))(?:[0-9a-f]{0,4}:){2,7}[0-9a-f]{0,4}(?![0-9a-f:.])""")

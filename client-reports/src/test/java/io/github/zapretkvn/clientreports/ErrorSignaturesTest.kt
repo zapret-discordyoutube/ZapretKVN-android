@@ -27,7 +27,8 @@ class ErrorSignaturesTest {
         val collector = ErrorCollector { 0L }
         real.forEach { line ->
             val said = ErrorSignatures.problemOf(line.source, line.text) ?: return@forEach
-            collector.note("log", line.source, if (line.level <= 2) "ERROR" else "WARN", "", emptyList(), said, line.text, line.at)
+            val level = if (line.level <= 2) "ERROR" else "WARN"
+            collector.note("log", line.source, level, "", emptyList(), said, line.text, line.at, ProblemCatalog.classify(level, line.source, said))
         }
         return collector.take()
     }
@@ -82,11 +83,11 @@ class ErrorSignaturesTest {
         assertEquals("0.7.1", back.version)
         val json = ErrorSignatures.json("3f9ac21b7e04d5a6b7c8d9e0f1a2b3c4", "zapret-kvn", "android", back, "direct", "", 0)
         assertEquals(
-            setOf("kind", "schema", "install_id", "report_id", "app", "sig", "count", "occurred_at", "sent_via", "error_kind", "source", "level", "type", "where", "text", "first", "sample"),
+            setOf("kind", "schema", "install_id", "report_id", "app", "sig", "count", "occurred_at", "sent_via", "error_kind", "source", "level", "type", "where", "text", "first", "sample", "category", "severity"),
             json.keys,
         )
         assertEquals("app_error", json.getValue("kind").jsonPrimitive.content)
-        assertEquals("2", json.getValue("schema").jsonPrimitive.content)
+        assertEquals("3", json.getValue("schema").jsonPrimitive.content)
         store.sent(listOf(back))
         assertEquals(0, store.size())
         // older than the intake takes: dropped, not refused together with the good ones
