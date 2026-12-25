@@ -58,6 +58,8 @@ class HttpSubscriptionFetcher(
     private val log: (String) -> Unit = {},
     // Ответ подписки получен: url источника и есть ли в ответе заголовок [SERVICE_HEADER].
     private val onServiceMarker: (url: String, present: Boolean) -> Unit = { _, _ -> },
+    /** The link answered as our own service before ([onServiceMarker]). */
+    private val isService: (url: String) -> Boolean = { false },
     // `profile-update-interval` of the reply (hours, null = not sent): the background pass refetches that link at least this often (Windows does the same).
     private val onUpdateInterval: (url: String, hours: Int?) -> Unit = { _, _ -> },
     // What the reply says about the subscription itself (traffic, expiry, notice, support page, a move to a new link, a backup link).
@@ -201,7 +203,7 @@ class HttpSubscriptionFetcher(
             // на редиректе к чужому хосту он снимается, как браузеры снимают Authorization.
             val sameOrigin = URI(current).host.orEmpty().equals(origin, ignoreCase = true)
             val effective = if (sameOrigin) source else source.copy(sendHwid = false, hwid = "")
-            val headers = SubscriptionIdentity.requestHeaders(effective, device, appVersion)
+            val headers = SubscriptionIdentity.requestHeaders(effective, device, appVersion, ownService = sameOrigin && isService(source.url))
             val reply = exchange(current, path, headers)
             if (reply.status in REDIRECT_CODES) {
                 if (redirectIndex == MAX_REDIRECTS) {
@@ -222,6 +224,8 @@ class HttpSubscriptionFetcher(
             }
             if (reply.status !in 200..299) {
                 track.status = reply.status
+                // The service said it plainly: no talk of a refused client. The stored servers stay (owner 2026-12-26: a plain word, not an error).
+                if (reply.outcome.equals(OUTCOME_ACCESS_LOST, ignoreCase = true)) throw ImportException(ACCESS_LOST_MESSAGE)
                 throw ImportException(
                     FetchJudge.answeredMessage(
                         reply.status,
@@ -263,6 +267,8 @@ class HttpSubscriptionFetcher(
         val updateIntervalHours: Int? = null,
         /** Values of [SubscriptionProviderInfo.HEADERS] present in the reply, lower-case names. */
         val providerHeaders: Map<String, String> = emptyMap(),
+        /** The value of [OUTCOME_HEADER]: what the service of the subscription decided. */
+        val outcome: String? = null,
     )
 
     /**
@@ -283,7 +289,7 @@ class HttpSubscriptionFetcher(
             headers.forEach { (name, value) -> connection.setRequestProperty(name, value) }
             val status = connection.responseCode
             val names = connection.headerFields.orEmpty().keys.filterNotNull().toSet()
-            if (status !in 200..299) return Reply(status, names, connection.getHeaderField("Location"), null)
+            if (status !in 200..299) return Reply(status, names, connection.getHeaderField("Location"), null, outcome = connection.getHeaderField(OUTCOME_HEADER))
             if (connection.contentLengthLong > MAX_IMPORT_BYTES) return Reply(status, names, null, null)
             connection.inputStream.use { input ->
                 val output = ByteArrayOutputStream()
@@ -355,6 +361,9 @@ class HttpSubscriptionFetcher(
 
         /** How often the provider asks to be refetched, hours (the header the Windows app and other clients honour). */
         const val UPDATE_INTERVAL_HEADER = "profile-update-interval"
+        const val OUTCOME_HEADER = "X-VPnBot-Outcome"
+        const val OUTCOME_ACCESS_LOST = "access_lost"
+        const val ACCESS_LOST_MESSAGE = "Подписка закончилась. Продлите её в боте. Список серверов сохранён."
 
         /** The header's hours, or null when it is missing or not a positive whole number (a week at most: a bigger value is a provider's typo, not a reason to stop refreshing). */
         fun updateInterval(value: String?): Int? = value?.trim()?.toIntOrNull()?.takeIf { it > 0 }?.coerceAtMost(168)
@@ -502,6 +511,11 @@ class SubscriptionSourceStore(
             val intervals = readIntervals(); if (intervals.isEmpty()) return@withLock emptyMap()
             read().mapNotNull { (id, binding) -> urlHash(binding.source.url)?.let(intervals::get)?.let { id to it } }.toMap()
         }
+    }
+
+    /** The link answered with [HttpSubscriptionFetcher.SERVICE_HEADER] the last time it was fetched. */
+    fun isServiceUrl(url: String): Boolean = runBlocking {
+        mutex.withLock { urlHash(url)?.let { it in readMarks() } ?: false }
     }
 
     fun markService(url: String, present: Boolean) = runBlocking {

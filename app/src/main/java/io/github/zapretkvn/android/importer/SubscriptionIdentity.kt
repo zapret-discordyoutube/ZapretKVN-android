@@ -108,6 +108,7 @@ object SubscriptionIdentity {
         source: SubscriptionSource,
         device: DeviceIdentity,
         appVersion: String,
+        ownService: Boolean = false,
     ): Map<String, String> {
         val profile = source.clientProfile
         val headers = linkedMapOf(
@@ -138,6 +139,9 @@ object SubscriptionIdentity {
             SubscriptionClientProfile.Custom ->
                 headers["Accept"] = "application/json, text/plain, */*"
         }
+        // A link that answered as our own service: it must know this app under any name, or it would answer an ended subscription with lines of
+        // text in place of the servers (agreed with the key service 2026-12-26). A panel of somebody else never sees the header with such a name.
+        if (ownService && appVersion.isNotBlank()) headers[APP_VERSION_HEADER] = "android/${appVersion.trim()}"
         if (source.sendHwid) {
             val hwid = validateHwid(source.hwid)
             // Регистр имён повторяет оригинальный клиент: HTTP/1.1 его не различает,

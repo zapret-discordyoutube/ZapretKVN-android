@@ -41,6 +41,9 @@ class SubscriptionIdentityTest {
                 APP_VERSION,
             )
             assertFalse("$profile must not send the Zapret header", presented.keys.any { it.equals("X-Zapret-App", true) })
+            val toOurs = SubscriptionIdentity.requestHeaders(SubscriptionSource("https://sub.example/profile", clientProfile = profile), device, APP_VERSION, ownService = true)
+            assertEquals("our own service knows the app under any name", "android/$APP_VERSION", toOurs["X-Zapret-App"])
+            assertEquals(presented, toOurs - "X-Zapret-App")
         }
         val unknownVersion = SubscriptionIdentity.requestHeaders(SubscriptionSource("https://sub.example/profile"), device, "")
         assertFalse(unknownVersion.containsKey("X-Zapret-App"))
