@@ -1034,3 +1034,19 @@ Gate: APK не выпускается при failed fixture, instrumented test, 
 - **Известное отличие от работающего клиента:** в соединении TCP-ногу naive ведёт через loopback-форвардер ядра (`--host-resolver-rules`), проверка запускает naive напрямую. TLS, а значит и отпечаток, в обоих случаях у naive; различие пишется в заметки журнала.
 - **Покрытие:** шаг настоящего клиента есть только у naive. Для остальных протоколов проверка даёт DNS и TCP и честно пишет `not_run`.
 - Проверено на настоящих данных (эмулятор, stock `libnaive.so`): 3 рабочих хоста `tunnel_up` 4/4, timama и timentry `ERR_TIMED_OUT` и молчащий платформенный TLS, вердикт `silent_after_tcp` 0/4.
+
+## The server gate (core patch 0059, since 0.7.24)
+
+Owner 2026-12-25: the app must not flood a server. Two cases of one evening: a PC without a network dialled its server 1610 times in 13 s, and
+one person held 2019 connections to one entry. With a protocol that is not multiplexed every connection of a program is a TLS handshake.
+
+Every native core reaches its server through an outbound of sing-box, so there is one gate for all, `common/servergate` in the core. The app
+marks the outbounds that reach a server over TCP (`ServerGate`, field `server_gate`); Hysteria, TUIC and WireGuard keep one UDP session, Naive
+has its own gate (0042, 0046).
+
+- 300 new connections at once and then 30 a second, 100 that have not heard from the server yet, 600 open. The rest wait, nothing is refused.
+  Real peaks (journals of the owner: the phone, and six hours of the PC): 108 in a second, 236 in 5 s, 701 in 30 s, 151 open.
+- Five failures in a row without a word from the server: one connection asks, the pause grows 1, 2, 4 .. 15 s, spread by half; those that
+  waited hear its outcome. A failure counts only when the server spoke to nobody since that connection started.
+- Another network, or a new start: one connection asks within a second, at a random moment, so that everybody who comes back does not dial at once.
+- The runtime log gets one line a minute at most, and only when somebody waited: `server gate <address>: …`.

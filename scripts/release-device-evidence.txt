@@ -1,5 +1,5 @@
 # ADB/device checks actually run for one release (create-release-bundle.sh).
 # The first non-comment line must be "tag: vMAJOR.MINOR.PATCH"; for any other tag the default attestation is used.
-tag: v0.7.23
-Release attestation: host-verified; phone emulator (API 36, x86_64) ADB-verified on a debug build of these sources; physical device not tested for this tag.
-Эмулятор телефона, API 36, настоящие серверы и своя сеть Tailscale (25.12.2026): имя домашнего сервера, запрошенное сразу после включения VPN, открылось с первого запроса за 0,13 с, соединение по адресу 0,02-0,11 с. Ожидание имён проверено тестом ядра.
+tag: v0.7.24
+Release attestation: host-verified; phone emulator (API 36, x86_64) ADB-verified on a release-type build of these sources; physical device not tested for this tag.
+Эмулятор телефона, API 36, настоящий сервер VLESS (26.12.2026): подключение, страницы за 3-5 с, 16 секунд без сети, после возврата страница открылась через 6 с, падений нет. Настоящие MicroG RE 7.6.3 и Morphe MicroG 8.0: служба входа добавляется вместе с приложением, снятая галочка не возвращается. Само приложение Morphe на эмуляторе не проверялось. Пределы подключений проверены на настоящем sing-box: 5000 клиентов сразу.
