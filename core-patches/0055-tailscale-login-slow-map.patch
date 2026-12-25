@@ -1,0 +1,298 @@
+diff --git a/protocol/tailscale/endpoint.go b/protocol/tailscale/endpoint.go
+index e006a947..42c23f5c 100644
+--- a/protocol/tailscale/endpoint.go
++++ b/protocol/tailscale/endpoint.go
+@@ -595,20 +595,25 @@ func (t *Endpoint) watchState(ctx context.Context) {
+ 	var reportedAuthURL string
+ 	exitNodePending := t.exitNode != ""
+ 	running := false
+-	var renewingLogin atomic.Bool
++	var renewingLogin, linkGiven atomic.Bool
+ 	// The login ended while the instance runs: only tsnet's start asks for a new link, so without this the status would say
+ 	// NeedsLogin with no link until a restart. The wait leaves the usual start and logout to ask for theirs first.
++	// A link that was given and is gone means that the person has just confirmed it: the state stays NeedsLogin until the first network map
++	// comes, and asking in that time throws the fresh login away. On a slow line the map takes longer than the short wait.
+ 	renewLogin := func() {
+ 		defer renewingLogin.Store(false)
+-		select {
+-		case <-ctx.Done():
+-			return
+-		case <-time.After(3 * time.Second):
+-		}
+-		status := localBackend.StatusWithoutPeers()
+-		if status.BackendState != ipn.NeedsLogin.String() || status.AuthURL != "" {
+-			return
++		for started := time.Now(); time.Since(started) < renewLoginAfter(linkGiven.Load()); {
++			select {
++			case <-ctx.Done():
++				return
++			case <-time.After(time.Second):
++			}
++			status := localBackend.StatusWithoutPeers()
++			if status.BackendState != ipn.NeedsLogin.String() || status.AuthURL != "" {
++				return
++			}
+ 		}
++		linkGiven.Store(false)
+ 		err := localBackend.StartLoginInteractive(ctx)
+ 		if err != nil && ctx.Err() == nil {
+ 			t.logger.Error(E.Cause(err, "ask for a new login link"))
+@@ -643,6 +648,9 @@ func (t *Endpoint) watchState(ctx context.Context) {
+ 					exitNodePending = true
+ 				}
+ 				authURL := status.AuthURL
++				if authURL != "" {
++					linkGiven.Store(true)
++				}
+ 				if authURL == "" && !t.keyAuth && status.BackendState == ipn.NeedsLogin.String() && renewingLogin.CompareAndSwap(false, true) {
+ 					go renewLogin()
+ 				}
+@@ -666,6 +674,7 @@ func (t *Endpoint) watchState(ctx context.Context) {
+ 				}
+ 			case ipn.Running.String():
+ 				reportedAuthURL = ""
++				linkGiven.Store(false)
+ 				if exitNodePending {
+ 					tryApplyExitNode()
+ 				}
+@@ -688,6 +697,14 @@ func (t *Endpoint) watchState(ctx context.Context) {
+ 	}
+ }
+ 
++// renewLoginAfter is how long NeedsLogin without a link stands before a new link is asked for.
++func renewLoginAfter(linkGiven bool) time.Duration {
++	if linkGiven {
++		return time.Minute
++	}
++	return 3 * time.Second
++}
++
+ func (t *Endpoint) editPrefs(sshEnabled bool) error {
+ 	perfs := &ipn.MaskedPrefs{
+ 		Prefs: ipn.Prefs{
+diff --git a/protocol/tailscale/endpoint_login_test.go b/protocol/tailscale/endpoint_login_test.go
+new file mode 100644
+index 00000000..eb24159e
+--- /dev/null
++++ b/protocol/tailscale/endpoint_login_test.go
+@@ -0,0 +1,220 @@
++//go:build with_gvisor && with_tailscale
++
++package tailscale_test
++
++import (
++	"context"
++	"encoding/json"
++	"fmt"
++	"net"
++	"net/http"
++	"os"
++	"os/exec"
++	"path/filepath"
++	"strings"
++	"sync"
++	"testing"
++	"time"
++
++	box "github.com/sagernet/sing-box"
++	"github.com/sagernet/sing-box/adapter"
++	"github.com/sagernet/sing-box/include"
++	"github.com/sagernet/sing-box/option"
++	singJSON "github.com/sagernet/sing/common/json"
++	"github.com/sagernet/sing/service"
++
++	"github.com/stretchr/testify/require"
++)
++
++// slowUplink is a line whose requests can be held while the answers still come: what a slow server does to the first network map.
++type slowUplink struct {
++	access sync.Mutex
++	open   chan struct{}
++}
++
++func (u *slowUplink) hold() func() {
++	gate := make(chan struct{})
++	u.access.Lock()
++	u.open = gate
++	u.access.Unlock()
++	return func() { close(gate) }
++}
++
++func (u *slowUplink) serve(listener net.Listener, server string) {
++	for {
++		client, err := listener.Accept()
++		if err != nil {
++			return
++		}
++		upstream, err := net.Dial("tcp", server)
++		if err != nil {
++			client.Close()
++			continue
++		}
++		go func() {
++			defer client.Close()
++			defer upstream.Close()
++			buffer := make([]byte, 32*1024)
++			for {
++				n, readErr := upstream.Read(buffer)
++				if n > 0 {
++					client.Write(buffer[:n])
++				}
++				if readErr != nil {
++					return
++				}
++			}
++		}()
++		go func() {
++			buffer := make([]byte, 32*1024)
++			for {
++				n, readErr := client.Read(buffer)
++				u.access.Lock()
++				gate := u.open
++				u.access.Unlock()
++				if gate != nil {
++					<-gate
++				}
++				if n > 0 {
++					upstream.Write(buffer[:n])
++				}
++				if readErr != nil {
++					upstream.Close()
++					return
++				}
++			}
++		}()
++	}
++}
++
++func freePort(t *testing.T) int {
++	listener, err := net.Listen("tcp", "127.0.0.1:0")
++	require.NoError(t, err)
++	defer listener.Close()
++	return listener.Addr().(*net.TCPAddr).Port
++}
++
++// A person confirms the login and the first network map comes later than the 3 seconds after which a new link is asked for: the login has to
++// stay, with one link for the whole of it, and has to be there after a restart. Needs a real control server: KVN_HEADSCALE is the path of the program.
++func TestZapretSlowNetworkMapKeepsTheLogin(t *testing.T) {
++	headscale := os.Getenv("KVN_HEADSCALE")
++	if headscale == "" {
++		t.Skip("KVN_HEADSCALE is not set")
++	}
++	state, err := os.MkdirTemp("/tmp", "kvnhs")
++	require.NoError(t, err)
++	defer os.RemoveAll(state)
++	port := freePort(t)
++	uplink := &slowUplink{}
++	listener, err := net.Listen("tcp", "127.0.0.1:0")
++	require.NoError(t, err)
++	defer listener.Close()
++	go uplink.serve(listener, fmt.Sprint("127.0.0.1:", port))
++	controlURL := "http://" + listener.Addr().String()
++	config := filepath.Join(state, "headscale.yaml")
++	require.NoError(t, os.WriteFile(config, []byte(fmt.Sprintf(`
++server_url: %s
++listen_addr: 127.0.0.1:%d
++metrics_listen_addr: 127.0.0.1:%d
++grpc_listen_addr: 127.0.0.1:%d
++noise: {private_key_path: %[5]s/noise.key}
++prefixes: {v4: 100.64.0.0/10, v6: "fd7a:115c:a1e0::/48", allocation: sequential}
++derp:
++  server: {enabled: false}
++  urls: ["https://controlplane.tailscale.com/derpmap/default"]
++  auto_update_enabled: false
++disable_check_updates: true
++database: {type: sqlite, sqlite: {path: %[5]s/db.sqlite}}
++dns: {magic_dns: true, base_domain: home.test, override_local_dns: false}
++unix_socket: %[5]s/headscale.sock
++unix_socket_permission: "0770"
++`, controlURL, port, freePort(t), freePort(t), state)), 0o600))
++	server := exec.Command(headscale, "serve", "-c", config)
++	require.NoError(t, server.Start())
++	defer func() { server.Process.Kill(); server.Wait() }()
++	require.Eventually(t, func() bool {
++		response, getErr := http.Get(fmt.Sprintf("http://127.0.0.1:%d/health", port))
++		if getErr != nil {
++			return false
++		}
++		response.Body.Close()
++		return response.StatusCode == http.StatusOK
++	}, 30*time.Second, 200*time.Millisecond)
++	output, err := exec.Command(headscale, "-c", config, "users", "create", "owner").CombinedOutput()
++	require.NoError(t, err, string(output))
++
++	directory, err := json.Marshal(filepath.Join(state, "node"))
++	require.NoError(t, err)
++	type session struct {
++		instance *box.Box
++		cancel   context.CancelFunc
++		links    chan string
++		running  chan struct{}
++	}
++	start := func() *session {
++		ctx, cancel := context.WithCancel(include.Context(context.Background()))
++		options, optionsErr := singJSON.UnmarshalExtendedContext[option.Options](ctx, []byte(fmt.Sprintf(`{
++			"log": {"level": "error"},
++			"dns": {"servers": [{"type": "local", "tag": "local"}]},
++			"endpoints": [{"type": "tailscale", "tag": "tailnet", "state_directory": %s, "hostname": "zapret-test", "control_url": %q, "taildrop_disabled": true}],
++			"outbounds": [{"type": "direct", "tag": "direct"}],
++			"route": {"final": "direct", "default_domain_resolver": "local"}
++		}`, directory, controlURL)))
++		require.NoError(t, optionsErr)
++		instance, newErr := box.New(box.Options{Context: ctx, Options: options})
++		require.NoError(t, newErr)
++		require.NoError(t, instance.Start())
++		endpoint, loaded := service.FromContext[adapter.EndpointManager](ctx).Get("tailnet")
++		require.True(t, loaded)
++		s := &session{instance, cancel, make(chan string, 16), make(chan struct{})}
++		go func() {
++			var last string
++			var once sync.Once
++			_ = endpoint.(adapter.TailscaleEndpoint).SubscribeTailscaleStatus(ctx, func(status *adapter.TailscaleEndpointStatus) {
++				if status.AuthURL != "" && status.AuthURL != last {
++					last = status.AuthURL
++					s.links <- last
++				}
++				if status.BackendState == "Running" {
++					once.Do(func() { close(s.running) })
++				}
++			})
++		}()
++		return s
++	}
++
++	first := start()
++	var link string
++	select {
++	case link = <-first.links:
++	case <-time.After(20 * time.Second):
++		t.Fatal("no login link")
++	}
++	time.Sleep(time.Second)
++	release := uplink.hold()
++	output, err = exec.Command(headscale, "-c", config, "auth", "register", "--auth-id", link[strings.LastIndex(link, "/")+1:], "--user", "owner").CombinedOutput()
++	require.NoError(t, err, string(output))
++	time.Sleep(8 * time.Second)
++	release()
++	select {
++	case <-first.running:
++	case second := <-first.links:
++		t.Fatal("the confirmed login was thrown away, a second link was given: ", second != link)
++	case <-time.After(40 * time.Second):
++		t.Fatal("not running after the login")
++	}
++	time.Sleep(5 * time.Second)
++	require.Empty(t, first.links, "a second link after the login")
++	first.cancel()
++	require.NoError(t, first.instance.Close())
++
++	again := start()
++	defer func() { again.cancel(); again.instance.Close() }()
++	select {
++	case <-again.running:
++	case <-again.links:
++		t.Fatal("the login is not there after a restart")
++	case <-time.After(30 * time.Second):
++		t.Fatal("not running after a restart")
++	}
++}

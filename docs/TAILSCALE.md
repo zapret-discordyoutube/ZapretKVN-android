@@ -70,6 +70,11 @@ page has the button. The new link comes without a restart of the VPN.
   `go:linkname`. `TestZapretRelaysFollowTheDetour` fails when an update of the fork moves it.
 - `tailscale` is not a proxy type for the traffic counters.
 
+Core patch 0055 (after 0.7.21): the login a person has just confirmed is not thrown away. Between the confirmation and the first network map the state is
+`NeedsLogin` without a link, the same as after an ended login, and 0052 asked for a new link after 3 s: on a slow line the fresh login was lost and
+the person had to log in twice. A link that was given and is gone is now waited for a minute.
+`TestZapretSlowNetworkMapKeepsTheLogin` holds the uplink for 8 s after the confirmation against a real Headscale (`KVN_HEADSCALE` = the program).
+
 ## Files and secrets
 
 - The login is in `files/tailscale`, out of the backup. «Выйти» logs out at the control server and deletes it.

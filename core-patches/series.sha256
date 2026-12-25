@@ -52,3 +52,4 @@ cb0e25b758fa15072cbf0b16e9fbd8c40832d518c2e5103f8f076c9d100e68e5  core-patches/0
 e4f455f77c77cb547c508b0aa780011683bbdd3051a492508294d547b8101d1b  core-patches/0052-tailscale-endpoint-for-an-app.patch
 e36d1b40344d0c4e6c6ef541d44a6a3aa5a87ad6c7145b9abbdf88fd211fc997  core-patches/0053-flow-times.patch
 b9a9ed6aa1ac29e45b4510f8fe8ad30063325a3d3d0ea215e332bc84957a0d11  core-patches/0054-selector-keep.patch
+f5324e71b709a98e79b0488a0b456d80af03a2dae3a9dc3d765cf6d2ccf22204  core-patches/0055-tailscale-login-slow-map.patch
