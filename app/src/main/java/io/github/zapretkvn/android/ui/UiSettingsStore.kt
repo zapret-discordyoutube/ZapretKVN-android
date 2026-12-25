@@ -189,6 +189,18 @@ class UiSettingsStore(
         }
     }
 
+    /** The servers of a profile got new names (old tag → new tag): the stars and the servers fixed for services follow them in one write. */
+    suspend fun renameServers(profileId: String, names: Map<String, String>) {
+        dataStore.edit { preferences ->
+            val stars = preferences[FAVORITE_SERVERS].orEmpty()
+            val newStars = FavoriteServers.renamed(stars, profileId, names)
+            if (newStars != stars) preferences[FAVORITE_SERVERS] = newStars
+            val pins = SlotPins.decode(preferences[SLOT_PINS])
+            val newPins = SlotPins.renamed(pins, profileId, names, active = preferences[ACTIVE_PROFILE_ID] == profileId)
+            if (newPins != pins) preferences[SLOT_PINS] = SlotPins.encode(newPins)
+        }
+    }
+
     suspend fun retainFavoriteProfiles(profileIds: Set<String>) {
         dataStore.edit { preferences ->
             val current = preferences[FAVORITE_SERVERS] ?: return@edit

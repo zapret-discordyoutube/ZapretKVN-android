@@ -23,6 +23,7 @@ internal class SubscriptionAutoRefresher(
     private val store: ProfileStore,
     private val subscriptionSourceStore: SubscriptionSourceStore,
     private val now: () -> Long = System::currentTimeMillis,
+    private val onServersRenamed: suspend (profileId: String, names: Map<String, String>) -> Unit = { _, _ -> },
 ) {
     private val running = Mutex()
 
@@ -67,8 +68,7 @@ internal class SubscriptionAutoRefresher(
                 // Предпросмотр собран из профиля, прочитанного до скачивания подписки:
                 // выбранный за это время сервер (вручную или автоматикой) не затирается
                 // прежним — выбор берётся из профиля на момент записи.
-                val current = store.read(profileId).json
-                store.update(profileId, ManagedProfileEditor.preserveSelectorDefaults(current, preview.preparedJson).json)
+                store.applyRefreshed(profileId, preview.preparedJson, onServersRenamed)
                 updated++
             } catch (error: ImportException) {
                 skipped++
@@ -107,8 +107,7 @@ internal class SubscriptionAutoRefresher(
             val updatedAt = store.profiles.value.firstOrNull { it.id == profileId }?.updatedAtEpochMillis ?: 0L
             if (now() - updatedAt in 0 until minAgeMillis) return false
             val preview = service.refreshPreview(profileId, store.profiles.value)
-            val current = store.read(profileId).json
-            store.update(profileId, ManagedProfileEditor.preserveSelectorDefaults(current, preview.preparedJson).json)
+            store.applyRefreshed(profileId, preview.preparedJson, onServersRenamed)
             return true
         } catch (error: ImportException) {
             return false

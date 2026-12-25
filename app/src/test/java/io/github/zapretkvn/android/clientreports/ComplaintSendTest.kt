@@ -42,6 +42,19 @@ class ComplaintSendTest {
     private var now = 1_798_200_000_000L
     private val marks = """{"v":1,"lines":[{"server_id":"gafam","product":"vless","marks":["loses"]}]}"""
 
+    /** The straight road is closed, the VPN's own is not. */
+    private var closed = false
+    private var vpn = false
+    private val ways = mutableListOf<String>()
+
+    private fun straight(url: URL): HttpURLConnection = object : HttpURLConnection(url) {
+        override fun connect() = Unit
+        override fun disconnect() = Unit
+        override fun usingProxy() = false
+        override fun getOutputStream() = throw IOException("closed")
+        override fun getResponseCode(): Int = throw IOException("closed")
+    }.takeIf { closed } ?: Intake(url)
+
     private inner class Intake(url: URL) : HttpURLConnection(url) {
         private val body = ByteArrayOutputStream()
         private var etag: String? = null
@@ -67,7 +80,7 @@ class ComplaintSendTest {
 
     private fun reporter() = ClientReporter(
         root = folder.root, appVersion = "0.7.19", scope = CoroutineScope(Dispatchers.Unconfined), serverIds = ids,
-        directConnection = ::Intake, tunnelConnection = { null }, networkKey = { null }, log = {}, now = { now }, enabled = true, keyOf = { tag -> if (tag == TAG) "0123456789ab" else "" },
+        directConnection = { ways += "direct"; straight(it) }, tunnelConnection = { ways += "tunnel"; Intake(it) }, tunnelUp = { vpn }, networkKey = { null }, log = {}, now = { now }, enabled = true, keyOf = { tag -> if (tag == TAG) "0123456789ab" else "" },
     )
 
     @Before
@@ -127,6 +140,40 @@ class ComplaintSendTest {
         reporter.askLineMarks()
         assertEquals("a service without the address is not asked every minute", 3, asked.size)
         assertNotNull(reporter.lineState(TAG, "vless"))
+    }
+
+    @Test
+    fun `what is closed straight goes through the VPN and the way is remembered`() {
+        closed = true
+        vpn = true
+        val reporter = reporter()
+        val id = reporter.say(ComplaintProblem.Slow)
+        assertEquals(ComplaintState.Accepted, reporter.complaintState.value[id])
+        assertEquals("the record says its own way", "tunnel", sent.single().getValue("sent_via").jsonPrimitive.content)
+        ways.clear()
+        reporter.askLineMarks()
+        assertNotNull(reporter.lineState(TAG, "vless"))
+        assertTrue("the marks came with the race of the complaint", ways.isEmpty())
+        now += 16 * 60_000L
+        reporter.askLineMarks()
+        assertEquals("the closed road is not walked first again", "tunnel", ways.first())
+    }
+
+    @Test
+    fun `a waiting complaint goes when a network comes, and the marks of the last run are still there`() {
+        reporter().askLineMarks()
+        online = false
+        val reporter = reporter()
+        assertNull(reporter.lineState(TAG, "vless"))
+        reporter.restoreMarks()
+        assertEquals(listOf(LineMark.Loses), reporter.lineState(TAG, "vless")?.marks)
+        val id = checkNotNull(reporter.say(ComplaintProblem.NotWorking))
+        assertEquals(ComplaintState.Waiting, reporter.complaintState.value[id])
+        online = true
+        now += 60_000L
+        reporter.onNetwork()
+        assertEquals(ComplaintState.Accepted, reporter.complaintState.value[id])
+        assertFalse(File(folder.root, "complaints.jsonl").exists())
     }
 
     private companion object {

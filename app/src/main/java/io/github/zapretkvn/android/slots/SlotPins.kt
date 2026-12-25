@@ -28,4 +28,14 @@ internal object SlotPins {
     /** [pins] with the pin of [slotId] set to [tag], or removed when [tag] is null. */
     fun with(pins: Map<String, String>, slotId: String, tag: String?): Map<String, String> =
         if (slotId == SlotIds.DEFAULT) pins else if (tag == null) pins - slotId else pins + (slotId to tag)
+
+    /** The pins after the servers of [profileId] got new names (old tag → new tag); an older unqualified pin means the [active] profile. */
+    fun renamed(pins: Map<String, String>, profileId: String, names: Map<String, String>, active: Boolean): Map<String, String> = pins.mapValues { (_, stored) ->
+        val ref = ServerRef.parse(stored)
+        when {
+            ref == null -> if (active) names[stored] ?: stored else stored
+            ref.profileId == profileId -> names[ref.tag]?.let { ServerRef(profileId, it).encode() } ?: stored
+            else -> stored
+        }
+    }
 }

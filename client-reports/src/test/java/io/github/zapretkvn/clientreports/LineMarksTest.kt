@@ -1,27 +1,33 @@
 package io.github.zapretkvn.clientreports
 
+import java.io.File
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 
 class LineMarksTest {
+    @get:Rule
+    val folder = TemporaryFolder()
+
     private val now = 1_798_200_000_000L
 
-    /** The example of the contract, an unknown mark, two marks in the wrong order and two lines that break the contract. */
+    /** The example of the contract, an unknown mark without a word, two marks in the order of the service and two lines that break the contract. */
     private val body = """{"v":1,"lines":[{"server_id":"vevol","product":"vless","marks":[]},
         {"server_id":"gafam","product":"naive","via":"3f9a0c21be","marks":["loses"]},
-        {"server_id":"hipge","product":"vless","marks":["loses","sleepy","down"]},
+        {"server_id":"hipge","product":"vless","marks":["down","sleepy","loses"]},
         {"server_id":"Bad Id","product":"vless","marks":["down"]},{"product":"vless","marks":["down"]}]}"""
 
     private val good = ServerRef("vevol", "vless")
     private val relay = ServerRef("gafam", "naive", "3f9a0c21be")
 
     @Test
-    fun `a line is found by its id product and entry and the worst mark is first`() {
+    fun `a line is found by its id product and entry and the marks keep the order of the service`() {
         val book = LineMarksBook()
         assertNull(book.stateOf(good, now))
         assertTrue(book.onReply(200, body, "W/a1", now))
@@ -34,15 +40,16 @@ class LineMarksTest {
     }
 
     @Test
-    fun `an unchanged answer moves the time of the check and silence takes the marks off after half an hour`() {
+    fun `an unchanged answer moves the time of the check and silence takes the marks off after a day`() {
         val book = LineMarksBook()
         val minute = 60_000L
         book.onReply(200, body, "x", now)
         assertTrue(book.onReply(304, null, null, now + 20 * minute))
         assertEquals(now + 20 * minute, book.stateOf(relay, now + 25 * minute)!!.checkedAtMillis)
         assertFalse(book.onReply(null, null, null, now + 40 * minute))
-        assertNotNull(book.stateOf(relay, now + 50 * minute))
-        assertNull(book.stateOf(relay, now + 51 * minute))
+        assertFalse("today's marks need no word about their time", book.stateOf(relay, now + 50 * minute)!!.old(now + 50 * minute))
+        assertTrue(book.stateOf(relay, now + 51 * minute)!!.old(now + 51 * minute))
+        assertNull(book.stateOf(relay, now + 20 * minute + 24 * 60 * minute + 1))
         assertEquals("the copy may come back with a 304", "x", book.etag)
         assertTrue(book.onReply(304, null, null, now + 60 * minute))
         assertNotNull(book.stateOf(relay, now + 60 * minute))
@@ -59,6 +66,53 @@ class LineMarksTest {
         assertFalse(book.onReply(200, "<html>", "y", now + 3))
         assertFalse(book.onReply(200, """{"v":2,"lines":[]}""", "y", now + 4))
         assertNull(book.etag)
+    }
+
+    @Test
+    fun `the words of the service come first and ours are the spare ones`() {
+        val said = """{"v":1,"words":{"down":{"ru":"Не работает","en":"Not working"},"loses":{"ru":"Теряет данные","en":"x"},"busy":{"ru":"Перегружен","en":"Busy"},"slow":{"ru":" ","en":"Slow"}},
+            "lines":[{"server_id":"gafam","product":"vless","marks":["loses","busy","slow","down","new"]}]}"""
+        val marks = checkNotNull(LineMarksBook.parse(said)).values.single()
+        assertEquals(listOf("Теряет данные", "Перегружен", "Замедлен", "Не работает"), marks.map { it.word })
+        assertEquals(LineMark.Down, marks.last())
+        assertEquals("an unknown trouble in «Мы уже знаем: …»", "перегружен", marks[1].known)
+        assertEquals("not a word but a page", LineMark.Slow, LineMark.of("slow", "x".repeat(41)))
+    }
+
+    @Test
+    fun `the marks outlive the program and a 503 does not come back from the disk`() {
+        val file = File(folder.root, "line-marks.json")
+        LineMarksBook(file).onReply(200, body, "W/a1", now)
+        val next = LineMarksBook(file)
+        assertTrue(next.restore())
+        assertEquals(LineState(listOf(LineMark.Loses), now), next.stateOf(relay, now + 60_000))
+        assertEquals("the service is asked only for a change", "W/a1", next.etag)
+        next.onReply(304, null, null, now + 5)
+        assertEquals(now + 5, LineMarksBook(file).also { it.restore() }.stateOf(relay, now + 60_000)!!.checkedAtMillis)
+        next.onReply(503, null, null, now + 6)
+        assertFalse(LineMarksBook(file).restore())
+        file.writeText("{broken")
+        assertFalse(LineMarksBook(file).restore())
+    }
+
+    /** The public copy as it was published on 2026-12-25 (`line-marks-copy.real.json`). */
+    @Test
+    fun `the real public copy is read and never beats the service itself`() {
+        val text = checkNotNull(javaClass.getResource("/line-marks-copy.real.json")).readText()
+        val (at, inner) = checkNotNull(LineMarksBook.readCopy(text))
+        val lines = checkNotNull(LineMarksBook.parse(inner))
+        assertTrue("${lines.size} lines", lines.size > 400)
+        val (line, marks) = lines.entries.first { it.value.isNotEmpty() }
+        val book = LineMarksBook()
+        assertTrue(book.onCopy(text, at + 60_000))
+        assertEquals(LineState(marks, at), book.stateOf(line, at + 60_000))
+        assertNull("the copy has no ETag of the service", book.etag)
+        assertFalse("the same copy again changes nothing", book.onCopy(text, at + 120_000))
+        book.onReply(200, body, "x", at + 1)
+        assertFalse("older than the answer of the service", book.onCopy(text, at + 2))
+        assertFalse("yesterday's copy", LineMarksBook().onCopy(text, at + 24 * 3_600_000L + 1))
+        assertNull("the entry page may answer with its HTML", LineMarksBook.readCopy("<!doctype html><html>"))
+        assertNull(LineMarksBook.readCopy("""{"v":2,"at":"2026-12-25T16:15:22Z","gz":""}"""))
     }
 
     private fun complaint(problem: ComplaintProblem, resource: ComplaintResource? = null, words: String = "") = ComplaintRecord(

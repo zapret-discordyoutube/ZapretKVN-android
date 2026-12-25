@@ -369,10 +369,12 @@ class DeviceLinkController(
             put("servers", summary?.groups?.sumOf { it.options.size } ?: 0)
             if (now is VpnConnectionState.Connected) put("since", now.connectedAtEpochMillis / 1000)
             if (chosen != null && tag != null) put("server", buildJsonObject {
-                put("id", chosen); put("name", tag); put("country", countryOf(option?.endpoint)); put("proto", option?.type.orEmpty())
+                put("id", chosen); put("name", tag); put("country", countryOf(option?.endpoint)); put("proto", option?.kindWords().orEmpty())
             })
         }
     }
+
+    private fun io.github.zapretkvn.android.profiles.ProfileServerOption.kindWords() = kind.ifEmpty { io.github.zapretkvn.core.uimodel.protocolLabel(type) }
 
     private suspend fun serversJson(): JsonObject {
         val all = profiles.initialize()
@@ -386,7 +388,7 @@ class DeviceLinkController(
                 for (profile in all) for (option in summary(profile.id)?.primaryGroup?.options.orEmpty()) {
                     if (left-- <= 0) break
                     add(buildJsonObject {
-                        put("id", "${profile.id}|${option.tag}"); put("name", option.tag); put("country", countryOf(option.endpoint)); put("proto", option.type); put("sub", profile.id)
+                        put("id", "${profile.id}|${option.tag}"); put("name", option.tag); put("country", countryOf(option.endpoint)); put("proto", option.kindWords()); put("sub", profile.id)
                         put("ping", if (profile.id == connected) pings[option.tag] ?: 0 else 0)
                     })
                 }

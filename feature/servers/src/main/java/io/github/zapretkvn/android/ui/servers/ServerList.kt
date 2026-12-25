@@ -213,6 +213,9 @@ fun ProfileHeaderCard(
                 val facts = listOfNotNull(header.protocols, header.counts).joinToString(" · ")
                 if (facts.isNotEmpty()) Text(facts, style = MaterialTheme.typography.bodyMedium)
                 Text(header.updated, style = MaterialTheme.typography.bodySmall, color = muted)
+                header.marksFrom?.let {
+                    Text("Отметки серверов: данные от $it", style = MaterialTheme.typography.bodySmall, color = muted, modifier = Modifier.testTag("servers-marks-from"))
+                }
             }
             header.provider?.supportUrl?.let { url ->
                 if (onOpenUrl != null) {

@@ -23,6 +23,8 @@ data class OutboundDescription(
     val type: String,
     val serverHost: String?,
     val endpoint: String?,
+    /** «VLESS gRPC TLS»: what the line is, in the words of the list. */
+    val kind: String = "",
 )
 
 object ConfigAnalyzer {
@@ -155,7 +157,16 @@ object ConfigAnalyzer {
                 val printableHost = if (':' in host && !host.startsWith('[')) "[$host]" else host
                 if (port.isNullOrBlank()) printableHost else "$printableHost:$port"
             }
-            tag to OutboundDescription(tag, type, server, endpoint)
+            val tls = outbound["tls"] as? JsonObject
+            val kind = if (server == null) "" else io.github.zapretkvn.core.uimodel.serverKindLabel(
+                type = type,
+                transport = (outbound["transport"] as? JsonObject)?.string("type"),
+                tls = (tls?.get("enabled") as? JsonPrimitive)?.contentOrNull == "true",
+                reality = ((tls?.get("reality") as? JsonObject)?.get("enabled") as? JsonPrimitive)?.contentOrNull == "true",
+                flow = outbound.string("flow"),
+                obfs = (outbound["obfs"] as? JsonObject)?.string("type"),
+            )
+            tag to OutboundDescription(tag, type, server, endpoint, kind)
         }.toMap()
     }
 

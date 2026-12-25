@@ -39,6 +39,7 @@ import io.github.zapretkvn.clientreports.ComplaintState
 import io.github.zapretkvn.clientreports.LineMark
 import io.github.zapretkvn.core.designsystem.Tone
 import io.github.zapretkvn.core.uimodel.formatAge
+import io.github.zapretkvn.core.uimodel.formatMoment
 import kotlinx.coroutines.launch
 import io.github.zapretkvn.android.ui.AppDependencies
 import io.github.zapretkvn.android.ui.AppNavigation
@@ -265,8 +266,9 @@ private fun serviceNotes(types: Map<String, String>, lines: io.github.zapretkvn.
     types.filter { (tag, type) -> lines.isOurs(tag, type) }.mapValues { (tag, type) ->
         lines.lineState(tag, type)?.let { state ->
             ServiceNoteUi(
-                state.marks.map { ServiceMarkUi(it.word, it.known, if (it == LineMark.Down) Tone.Bad else Tone.Warning) },
-                checked = formatAge(now - state.checkedAtMillis),
+                state.marks.map { ServiceMarkUi(it.word, it.known, if (it.code == LineMark.Down.code) Tone.Bad else Tone.Warning) },
+                checked = if (state.old(now)) formatMoment(state.checkedAtMillis, now).let { if (it.length == 5) "в $it" else it } else formatAge(now - state.checkedAtMillis),
+                from = if (state.old(now)) formatMoment(state.checkedAtMillis, now) else null,
             )
         }
     }

@@ -140,8 +140,8 @@ object SubscriptionAutoUpdate {
 }
 
 /**
- * Избранные серверы: «профиль + тег сервера». Тег — имя из подписки, поэтому звёздочка
- * переживает обновление подписки, пока сервер называется так же.
+ * Избранные серверы: «профиль + тег сервера». Тег — имя из подписки; когда подписка
+ * переименовала тот же сервер, звёздочка переходит на новое имя ([renamed]).
  */
 object FavoriteServers {
     /** Сколько звёздочек храним всего: настройка не должна расти без предела. */
@@ -160,6 +160,11 @@ object FavoriteServers {
     fun toggle(tokens: Set<String>, profileId: String, tag: String, favorite: Boolean): Set<String> {
         val token = token(profileId, tag)
         return if (favorite) (tokens - token + token).toList().takeLast(LIMIT).toSet() else tokens - token
+    }
+
+    fun renamed(tokens: Set<String>, profileId: String, names: Map<String, String>): Set<String> {
+        val moved = names.entries.associate { (old, new) -> token(profileId, old) to token(profileId, new) }
+        return tokens.mapTo(LinkedHashSet()) { moved[it] ?: it }
     }
 
     /** Звёздочки удалённых профилей не нужны. */

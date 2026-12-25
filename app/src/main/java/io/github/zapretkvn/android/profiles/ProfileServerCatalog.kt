@@ -27,6 +27,7 @@ object ProfileServerCatalog {
                 tag = member,
                 type = description?.type.orEmpty(),
                 endpoint = description?.endpoint,
+                kind = description?.kind.orEmpty(),
             )
         }
         if (options.isEmpty()) return null

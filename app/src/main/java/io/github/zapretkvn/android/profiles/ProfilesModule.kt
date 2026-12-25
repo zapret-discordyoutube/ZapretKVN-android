@@ -103,6 +103,7 @@ internal class ProfilesModule(
                 settings = settingsPort,
                 pending = pendingSubscriptionStore?.let(::PendingSubscriptions),
                 deviceCode = deviceCode,
+                onServersRenamed = settingsStore::renameServers,
             )
             if (pendingSubscriptionStore != null) {
                 // Запомненные при отказе без VPN подписки повторяются, как только VPN подключился

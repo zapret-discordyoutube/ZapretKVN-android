@@ -25,6 +25,8 @@ internal class ImportController(
     private val pending: PendingSubscriptions? = null,
     /** Код страницы «Устройства» (приглашение компьютера, его Wi-Fi) прочитан сканером серверов: true — забрала та страница. */
     private val deviceCode: (String) -> Boolean = { false },
+    /** A refresh gave servers new names: the stars and the servers fixed for services follow them. */
+    private val onServersRenamed: suspend (profileId: String, names: Map<String, String>) -> Unit = { _, _ -> },
 ) {
     private val retryLock = Mutex()
 
@@ -205,8 +207,7 @@ internal class ImportController(
         }
         val profileId = checkNotNull(pending.refreshProfileId)
         // Пока открыт предпросмотр, сервер могли сменить: выбор — из профиля на момент записи.
-        val current = store.read(profileId).json
-        store.update(profileId, ManagedProfileEditor.preserveSelectorDefaults(current, pending.preparedJson).json)
+        store.applyRefreshed(profileId, pending.preparedJson, onServersRenamed)
         state.update { it.copy(importPreview = null) }
         val outcome = refreshOutcome(
             restartConnected = restartConnected,

@@ -25,6 +25,10 @@ import io.github.zapretkvn.clientreports.ClientReportContract
 import io.github.zapretkvn.clientreports.ClientReportJson
 import io.github.zapretkvn.clientreports.IngestHostCache
 import io.github.zapretkvn.clientreports.IngestHosts
+import io.github.zapretkvn.clientreports.IntakePath
+import io.github.zapretkvn.clientreports.IntakeWay
+import io.github.zapretkvn.clientreports.IntakeWays
+import io.github.zapretkvn.clientreports.WayRace
 import io.github.zapretkvn.clientreports.NetworkToken
 import io.github.zapretkvn.clientreports.NetworkTokenCache
 import io.github.zapretkvn.clientreports.ReportCheck
@@ -92,6 +96,8 @@ internal class ClientReporter(
     private val probe: BlockProbe? = null,
     /** Сеть поднятого туннеля для замера потока. */
     private val vpnNetwork: () -> Network? = { null },
+    /** The VPN is up, so a request may go through it. */
+    private val tunnelUp: () -> Boolean = { vpnNetwork() != null },
     /** Туннель поднят, данных нет: тот же сервис через туннель и напрямую; null — без неё (тесты). */
     private val noDataProbe: NoDataProbe? = null,
     /** Подробности, общие для попыток (schema 2): тип сети, настройки, версии ОС и ядер. */
@@ -149,6 +155,11 @@ internal class ClientReporter(
         if (!enabled) log("client-report: выключены (debug-сборка или ${ClientReportSwitch.PROPERTY}=off), ничего не пишется и не отправляется")
     }
 
+    /** The marks of the last run, up to a day old: without a network after a restart the list still says what was known (called once, off the window thread). */
+    fun restoreMarks() {
+        if (enabled && marks.restore()) marksRevision.value++
+    }
+
     private val app = AppIdentity(APP_NAME, safeVersion(appVersion), PLATFORM)
     private val queue = ReportQueue(File(root, "queue.jsonl"))
 
@@ -164,8 +175,10 @@ internal class ClientReporter(
     private val ingest = IngestHostCache(File(root, "ingest-hosts"))
     private val random = SecureRandom().asKotlinRandom()
 
-    /** Имя → когда оно не ответило; такое имя идёт последним [IngestHosts.FAILED_FOR_MILLIS]. */
-    private val failedHosts = HashMap<String, Long>()
+    private val ways = IntakeWays(File(root, "intake-way"))
+
+    /** Путь и имя → когда не ответили; такое имя идёт на этом пути последним [IngestHosts.FAILED_FOR_MILLIS]. Закрытое напрямую имя через туннель работает. */
+    private val failedHosts = HashMap<IntakeWay, Long>()
 
     /** The ingest's clock from its replies: `attempted_at` goes in its time (vpnbot 2026-11-20). */
     private val clock = ReportClock()
@@ -699,11 +712,6 @@ internal class ClientReporter(
         }
     }
 
-    /**
-     * Пакет напрямую, а без ответа — через туннель; на каждом пути до [IngestHosts.TRIES_PER_PATH]
-     * имён приёмника. Если не ответило ни одно имя, один раз спрашивается лента имён и попытка
-     * повторяется. [SendAction.TryOtherPath] — не ответил никто.
-     */
     private val lineFacts = ArrayList<io.github.zapretkvn.clientreports.LineFactRecord>()
 
     /**
@@ -750,7 +758,7 @@ internal class ClientReporter(
 
     // ---- what the service says about its lines, and the person's own complaints (owner 2026-12-25) ----
 
-    private val marks = LineMarksBook()
+    private val marks = LineMarksBook(File(root, "service-marks.json"))
     private val marksRevision = MutableStateFlow(0)
     private val asking = Mutex()
     @Volatile private var marksDueAt = 0L
@@ -772,46 +780,35 @@ internal class ClientReporter(
         scope.launch {
             if (!asking.tryLock()) return@launch
             try {
-                val reply = runCatching { getLines(marks.etag) }.getOrNull()
-                val changed = marks.onReply(reply?.first, reply?.second, reply?.third, now())
-                marksDueAt = now() + if (reply != null) LineMarksBook.ASK_AGAIN_MILLIS + random.nextLong(LineMarksBook.ASK_SPREAD_MILLIS) else MARKS_RETRY_MILLIS
-                log("client-report: метки серверов: ${reply?.first?.let { "HTTP $it" } ?: "нет ответа"}")
-                if (changed) marksRevision.value++
+                if (runCatching { race() }.getOrNull() != null) {
+                    onNetwork()
+                } else {
+                    // Neither our names nor the VPN: the public copy beside the feed of names, the same marks without a word about the person.
+                    val copied = runCatching { getCopy() }.getOrDefault(false)
+                    marksDueAt = now() + if (copied) LineMarksBook.ASK_AGAIN_MILLIS + random.nextLong(LineMarksBook.ASK_SPREAD_MILLIS) else MARKS_RETRY_MILLIS
+                    log("client-report: метки серверов: ${if (copied) "из копии" else "нет ответа"}")
+                    if (copied) marksRevision.value++
+                    if (ingest.feedDue(now(), nothingAnswered = true)) runCatching { refreshFeed() }
+                }
             } finally {
                 asking.unlock()
             }
         }
     }
 
-    /** Status, body, ETag; null = nobody answered on any path. */
-    private fun getLines(etag: String?): Triple<Int, String?, String?>? {
-        for (open in listOf(directConnection, tunnelConnection)) {
-            for (host in hostOrder().take(IngestHosts.TRIES_PER_PATH)) {
-                val answer = runCatching { getLinesFrom(open, host, etag) }.getOrNull()
-                if (answer != null) return answer
-                noteFailed(host)
-            }
-        }
-        return null
-    }
+    private fun getCopy(): Boolean = overRoads(LineMarksBook.COPIES) { _, text -> true.takeIf { marks.onCopy(text, now()) } } ?: false
 
-    private fun getLinesFrom(open: (URL) -> HttpURLConnection?, host: String, etag: String?): Triple<Int, String?, String?>? {
-        val connection = open(URL("https://$host${LineMarksBook.PATH}")) ?: return null
-        try {
-            connection.connectTimeout = TIMEOUT_MILLIS
-            connection.readTimeout = TIMEOUT_MILLIS
-            connection.useCaches = false
-            connection.setRequestProperty("Connection", "close")
-            if (etag != null) connection.setRequestProperty("If-None-Match", etag)
-            val status = connection.responseCode
-            val body = if (status == 200) {
-                connection.inputStream.use { it.readNBytesCompat(LineMarksBook.MAX_BYTES + 1) }.takeIf { it.size <= LineMarksBook.MAX_BYTES }?.toString(Charsets.UTF_8)
-            } else {
-                null
-            }
-            return Triple(status, body, connection.getHeaderField("ETag"))
-        } finally {
-            connection.disconnect()
+    private var wokenAt = 0L
+
+    /**
+     * A network came up, the VPN connected, or the intake answered: what waits on disk goes now, not with the next start (owner 2026-12-25).
+     * Called by events, looks at two short files, and does nothing when nothing waits.
+     */
+    fun onNetwork() {
+        if (!enabled || stoppedUntilNextAttempt || now() - wokenAt in 0 until WAKE_EVERY_MILLIS) return
+        wokenAt = now()
+        scope.launch {
+            runCatching { if (complaints.pending(now()).isNotEmpty() || queue.pending(now()).isNotEmpty()) flushLocked() }
         }
     }
 
@@ -892,29 +889,8 @@ internal class ClientReporter(
         }
     }
 
-    private fun sendLineFactsOnce(batch: List<io.github.zapretkvn.clientreports.LineFactRecord>): SendAction? {
-        val installId = installId()
-        for ((via, open) in listOf(ClientReportContract.SENT_DIRECT to directConnection, ClientReportContract.SENT_TUNNEL to tunnelConnection)) {
-            val offset = clock.applied()
-            val body = buildJsonObject {
-                put("reports", buildJsonArray { batch.forEach { add(it.json(installId, APP_NAME, PLATFORM, via, offset)) } })
-            }.toString().toByteArray(Charsets.UTF_8)
-            for (host in hostOrder().take(IngestHosts.TRIES_PER_PATH)) {
-                val (status, _) = post(open, host, body) ?: run {
-                    noteFailed(host)
-                    null
-                } ?: continue
-                val action = ReportSendPolicy.afterResponse(status)
-                if (action == SendAction.TryOtherPath) {
-                    noteFailed(host)
-                    continue
-                }
-                log("client-report: ${batch.first().kind} ${batch.size}, ${body.size} Б ($via, ${IngestHosts.domainOf(host)}) → HTTP $status")
-                return action
-            }
-        }
-        return null
-    }
+    private fun sendLineFactsOnce(batch: List<io.github.zapretkvn.clientreports.LineFactRecord>): SendAction? =
+        sendAppRecords(batch.first().kind, batch.size) { installId, via, offset -> batch.map { it.json(installId, APP_NAME, PLATFORM, via, offset) } }
 
     /** App errors after the reports, through the same names, clock and split; a stop leaves them for the next send. */
     private fun flushAppErrors() {
@@ -956,32 +932,22 @@ internal class ClientReporter(
         batch.map { AppErrors.json(installId, APP_NAME, PLATFORM, it, via, offset) }
     }
 
-    /** One batch of records about the app: directly, then through the tunnel, over the names of the intake. */
+    /** One batch of records about the app over the ways and the names of the intake. */
     private fun sendAppRecords(what: String, count: Int, gzip: Boolean = false, records: (installId: String, via: String, offset: Long) -> List<JsonObject>): SendAction? {
         val installId = installId()
-        for ((via, open) in listOf(ClientReportContract.SENT_DIRECT to directConnection, ClientReportContract.SENT_TUNNEL to tunnelConnection)) {
-            val offset = clock.applied()
-            val all = records(installId, via, offset)
+        return overWays { (path, host) ->
+            val all = records(installId, path.sentVia, clock.applied())
             val body = if (gzip) {
                 ErrorSignatures.gzipBody(all)
             } else {
                 buildJsonObject { put("reports", buildJsonArray { all.forEach { add(it) } }) }.toString().toByteArray(Charsets.UTF_8)
             }
-            for (host in hostOrder().take(IngestHosts.TRIES_PER_PATH)) {
-                val (status, _) = post(open, host, body, gzip) ?: run {
-                    noteFailed(host)
-                    null
-                } ?: continue
-                val action = ReportSendPolicy.afterResponse(status)
-                if (action == SendAction.TryOtherPath) {
-                    noteFailed(host)
-                    continue
-                }
-                log("client-report: $what $count, ${body.size} Б ($via, ${IngestHosts.domainOf(host)}) → HTTP $status")
-                return action
-            }
+            val (status, _) = post(path, host, body, gzip) ?: return@overWays null
+            val action = ReportSendPolicy.afterResponse(status)
+            if (action == SendAction.TryOtherPath) return@overWays null
+            log("client-report: $what $count, ${body.size} Б (${path.sentVia}, ${IngestHosts.domainOf(host)}) → HTTP $status")
+            action
         }
-        return null
     }
 
     /** A refusal right after the ingest's clock was first learnt is sent once more in its time. */
@@ -1005,29 +971,20 @@ internal class ClientReporter(
 
     private fun sendOnce(batch: List<AttemptRecord>): SendAction? {
         val installId = installId()
-        for ((via, open) in listOf(ClientReportContract.SENT_DIRECT to directConnection, ClientReportContract.SENT_TUNNEL to tunnelConnection)) {
+        return overWays { (path, host) ->
             val offset = clock.applied()
             val sent = synchronized(sentOffsets) { HashMap(sentOffsets) }
-            val body = ClientReportJson.batch(installId, app, batch, via, offset, sent).toByteArray(Charsets.UTF_8)
-            for (host in hostOrder().take(IngestHosts.TRIES_PER_PATH)) {
-                val (status, reply) = post(open, host, body) ?: run {
-                    noteFailed(host)
-                    null
-                } ?: continue
-                val action = ReportSendPolicy.afterResponse(status)
-                if (action == SendAction.TryOtherPath) {
-                    noteFailed(host)
-                    continue
-                }
-                log("client-report: пакет ${batch.size}, ${body.size} Б ($via, ${IngestHosts.domainOf(host)}) → HTTP $status")
-                if (action == SendAction.Remove) {
-                    noteSentOffsets(batch, offset, sent)
-                    noteVerdicts(batch, ClientReportJson.parseReply(reply, batch.size))
-                }
-                return action
+            val body = ClientReportJson.batch(installId, app, batch, path.sentVia, offset, sent).toByteArray(Charsets.UTF_8)
+            val (status, reply) = post(path, host, body) ?: return@overWays null
+            val action = ReportSendPolicy.afterResponse(status)
+            if (action == SendAction.TryOtherPath) return@overWays null
+            log("client-report: пакет ${batch.size}, ${body.size} Б (${path.sentVia}, ${IngestHosts.domainOf(host)}) → HTTP $status")
+            if (action == SendAction.Remove) {
+                noteSentOffsets(batch, offset, sent)
+                noteVerdicts(batch, ClientReportJson.parseReply(reply, batch.size))
             }
+            action
         }
-        return null
     }
 
     private fun noteSentOffsets(batch: List<AttemptRecord>, offset: Long, sent: Map<String, Long>) {
@@ -1051,32 +1008,114 @@ internal class ClientReporter(
         publish(pending)
     }
 
-    private fun hostOrder(): List<String> {
+    /**
+     * The one place every send to the intake goes through (reports, complaints, facts, diagnostics): by the way that answered a moment ago,
+     * or by the winner of a new race ([race]). The body itself is never raced, so nothing arrives twice. [step] returns null when the way
+     * did not take it; then one more race. Null = nobody answered.
+     */
+    private fun <T : Any> overWays(step: (IntakeWay) -> T?): T? {
+        val network = networkKey()
+        repeat(2) { round ->
+            val way = (if (round == 0) ways.proven(tunnelUp(), network, now()) else null) ?: race()?.way ?: return null
+            step(way)?.let {
+                ways.answered(way, network, now())
+                return it
+            }
+            ways.failed(way)
+            noteFailed(way)
+        }
+        return null
+    }
+
+    private class LinesReply(val status: Int, val body: String?, val etag: String?, val way: IntakeWay)
+
+    /** The small question all the ways are raced with: the marks of the lines, usually «not changed» in under a kilobyte. The answer is kept. */
+    private fun race(): LinesReply? {
+        val network = networkKey()
+        val starts = ways.starts(tunnelUp(), network, now(), ::hostOrder)
+        val etag = marks.etag
+        val began = System.nanoTime()
+        val reply = WayRace.first(starts.map { it.atMillis }, IntakeWays.RACE_MILLIS, onFailed = { noteFailed(starts[it].way) }) { number, closeLater ->
+            getLines(starts[number].way, etag, closeLater)
+        }?.second ?: return null
+        ways.answered(reply.way, network, now())
+        val changed = marks.onReply(reply.status, reply.body, reply.etag, now())
+        marksDueAt = now() + LineMarksBook.ASK_AGAIN_MILLIS + random.nextLong(LineMarksBook.ASK_SPREAD_MILLIS)
+        log("client-report: метки серверов: HTTP ${reply.status} (${reply.way.path.sentVia}, ${IngestHosts.domainOf(reply.way.host)}, ${(System.nanoTime() - began) / 1_000_000} мс)")
+        if (changed) marksRevision.value++
+        return reply
+    }
+
+    private fun getLines(way: IntakeWay, etag: String?, closeLater: (AutoCloseable) -> Unit): LinesReply? {
+        val connection = open(way.path, "https://${way.host}${LineMarksBook.PATH}") ?: return null
+        var answered = false
+        closeLater(AutoCloseable { if (!answered) connection.disconnect() })
+        try {
+            if (etag != null) connection.setRequestProperty("If-None-Match", etag)
+            val status = connection.responseCode
+            // 503 is the service's own «I do not know now»; any other 5xx is a door in front of it.
+            if (status >= 500 && status != 503) return null
+            val body = if (status == 200) {
+                connection.inputStream.use { it.readNBytesCompat(LineMarksBook.MAX_BYTES + 1) }.takeIf { it.size <= LineMarksBook.MAX_BYTES }?.toString(Charsets.UTF_8)
+            } else {
+                null
+            }
+            return LinesReply(status, body, connection.getHeaderField("ETag"), way).also { answered = true }
+        } finally {
+            done(way.path, connection, answered)
+        }
+    }
+
+    /** A page that is not ours (the feed of names, the public copy): both roads overlap too, [read] says whether it is the right one. */
+    private fun <T : Any> overRoads(urls: List<String>, read: (url: String, text: String?) -> T?): T? {
+        val roads = if (tunnelUp()) listOf(IntakePath.Direct, IntakePath.Tunnel) else listOf(IntakePath.Direct)
+        val tries = urls.flatMapIndexed { i, url -> roads.mapIndexed { road, path -> Triple(i * 2 * IntakeWays.OTHER_PATH_MILLIS + road * IntakeWays.OTHER_PATH_MILLIS, path, url) } }.sortedBy { it.first }
+        return WayRace.first(tries.map { it.first }, IntakeWays.RACE_MILLIS) { number, _ ->
+            val (_, path, url) = tries[number]
+            read(url, get(path, url, IngestHosts.MAX_FEED_BYTES))
+        }?.second
+    }
+
+    /** A connection on [path]; null = there is no such road now. */
+    private fun open(path: IntakePath, url: String): HttpURLConnection? {
+        val connection = (if (path == IntakePath.Direct) directConnection else tunnelConnection)(URL(url)) ?: return null
+        connection.connectTimeout = IntakeWays.CONNECT_MILLIS
+        connection.readTimeout = IntakeWays.READ_MILLIS
+        connection.useCaches = false
+        // Straight every request has its own connection: the filter counts packets per connection ([IngestHosts.MAX_BODY_BYTES]). Through the VPN
+        // the connection stays for the next request: the report goes right after the question that found the way.
+        if (path == IntakePath.Direct) connection.setRequestProperty("Connection", "close")
+        return connection
+    }
+
+    /** The answer is read whole: a straight connection ends, one through the VPN goes back for the next request. */
+    private fun done(path: IntakePath, connection: HttpURLConnection, answered: Boolean) {
+        if (path == IntakePath.Direct || !answered) connection.disconnect()
+    }
+
+    private fun hostOrder(path: IntakePath): List<String> {
         val failed = synchronized(failedHosts) {
             val cutoff = now() - IngestHosts.FAILED_FOR_MILLIS
             failedHosts.entries.removeAll { it.value < cutoff }
-            failedHosts.keys.toSet()
+            failedHosts.keys.filter { it.path == path }.mapTo(HashSet()) { it.host }
         }
         return IngestHosts.order(ingest.hosts(), failed, random)
     }
 
-    private fun noteFailed(host: String) {
-        synchronized(failedHosts) { failedHosts[host] = now() }
+    private fun noteFailed(way: IntakeWay) {
+        synchronized(failedHosts) { failedHosts[way] = now() }
     }
 
     /** Одно короткое соединение на запрос: без повторного использования, тело фиксированной длины. Код и ответ (вердикты). */
-    private fun post(open: (URL) -> HttpURLConnection?, host: String, body: ByteArray, gzip: Boolean = false): Pair<Int, String?>? = runCatching {
-        val connection = open(URL("https://$host/v1/reports")) ?: return null
+    private fun post(path: IntakePath, host: String, body: ByteArray, gzip: Boolean = false): Pair<Int, String?>? = runCatching {
+        val connection = open(path, "https://$host/v1/reports") ?: return null
+        var answered = false
         try {
             connection.requestMethod = "POST"
             connection.doOutput = true
-            connection.connectTimeout = TIMEOUT_MILLIS
-            connection.readTimeout = TIMEOUT_MILLIS
-            connection.useCaches = false
             connection.setFixedLengthStreamingMode(body.size)
             connection.setRequestProperty("Content-Type", "application/json")
             if (gzip) connection.setRequestProperty("Content-Encoding", "gzip")
-            connection.setRequestProperty("Connection", "close")
             connection.outputStream.use { it.write(body) }
             val status = connection.responseCode
             clock.learn(connection.getHeaderFieldDate("Date", 0), now())
@@ -1085,9 +1124,10 @@ internal class ClientReporter(
             } else {
                 null
             }
+            answered = status == 202 || status == 200
             status to reply
         } finally {
-            connection.disconnect()
+            done(path, connection, answered)
         }
     }.getOrNull()
 
@@ -1097,27 +1137,19 @@ internal class ClientReporter(
      */
     private fun refreshFeed(): Boolean {
         ingest.noteFeedAttempt(now())
-        for (open in listOf(directConnection, tunnelConnection)) {
-            for (feed in IngestHosts.FEEDS) {
-                val text = get(open, feed, IngestHosts.MAX_FEED_BYTES) ?: continue
-                val hosts = IngestHosts.parseFeed(text)
-                if (hosts.isEmpty()) continue
-                ingest.store(hosts, now())
-                log("client-report: имена приёмника из ленты ${URL(feed).host}: ${hosts.size}")
-                return true
-            }
+        val learned = overRoads(IngestHosts.FEEDS) { feed, text -> text?.let(IngestHosts::parseFeed)?.takeIf { it.isNotEmpty() }?.let { feed to it } }
+        if (learned == null) {
+            log("client-report: лента имён приёмника не ответила")
+            return false
         }
-        log("client-report: лента имён приёмника не ответила")
-        return false
+        ingest.store(learned.second, now())
+        log("client-report: имена приёмника из ленты ${URL(learned.first).host}: ${learned.second.size}")
+        return true
     }
 
-    private fun get(open: (URL) -> HttpURLConnection?, url: String, maxBytes: Int): String? = runCatching {
-        val connection = open(URL(url)) ?: return null
+    private fun get(path: IntakePath, url: String, maxBytes: Int): String? = runCatching {
+        val connection = open(path, url) ?: return null
         try {
-            connection.connectTimeout = TIMEOUT_MILLIS
-            connection.readTimeout = TIMEOUT_MILLIS
-            connection.useCaches = false
-            connection.setRequestProperty("Connection", "close")
             if (connection.responseCode != 200) return null
             connection.inputStream.use { stream ->
                 val bytes = stream.readNBytesCompat(maxBytes + 1)
@@ -1133,10 +1165,10 @@ internal class ClientReporter(
         if (key == null) return
         if (ingest.feedDue(now(), nothingAnswered = false)) refreshFeed()
         var token: String? = null
-        for (host in hostOrder().take(IngestHosts.TRIES_PER_PATH)) {
-            val text = get(directConnection, "https://$host/v1/network?install_id=${installId()}", MAX_ANSWER_BYTES)
+        for (host in hostOrder(IntakePath.Direct).take(IngestHosts.TRIES_PER_PATH)) {
+            val text = get(IntakePath.Direct, "https://$host/v1/network?install_id=${installId()}", MAX_ANSWER_BYTES)
             if (text == null) {
-                noteFailed(host)
+                noteFailed(IntakeWay(IntakePath.Direct, host))
                 continue
             }
             token = runCatching {
@@ -1157,30 +1189,21 @@ internal class ClientReporter(
      * One part of a diagnostics upload (zapret-kvn/next docs/design/diagnostics-upload.md) over the same hosts and routes as the reports: direct first, then through the tunnel; a host
      * that does not answer, or answers 5xx, is skipped like for a batch. Status (null: nothing answered), the reply text and the Retry-After seconds of a 429.
      */
-    fun sendDiagnosticsPart(gzipBody: ByteArray): Triple<Int?, String, Int?> {
-        for ((via, open) in listOf(ClientReportContract.SENT_DIRECT to directConnection, ClientReportContract.SENT_TUNNEL to tunnelConnection)) {
-            for (host in hostOrder().take(IngestHosts.TRIES_PER_PATH)) {
-                val answer = postDiagnostics(open, host, gzipBody)
-                if (answer == null || answer.first >= 500) { noteFailed(host); continue }
-                log("diagnostics: часть ${gzipBody.size} Б ($via, ${IngestHosts.domainOf(host)}) → HTTP ${answer.first}")
-                return Triple(answer.first, answer.second, answer.third)
-            }
-        }
-        return Triple(null, "", null)
-    }
+    fun sendDiagnosticsPart(gzipBody: ByteArray): Triple<Int?, String, Int?> =
+        overWays { (path, host) ->
+            val answer = postDiagnostics(path, host, gzipBody)?.takeIf { it.first < 500 } ?: return@overWays null
+            log("diagnostics: часть ${gzipBody.size} Б (${path.sentVia}, ${IngestHosts.domainOf(host)}) → HTTP ${answer.first}")
+            Triple<Int?, String, Int?>(answer.first, answer.second, answer.third)
+        } ?: Triple(null, "", null)
 
-    private fun postDiagnostics(open: (URL) -> HttpURLConnection?, host: String, body: ByteArray): Triple<Int, String, Int?>? = runCatching {
-        val connection = open(URL("https://$host/v1/diagnostics")) ?: return null
+    private fun postDiagnostics(path: IntakePath, host: String, body: ByteArray): Triple<Int, String, Int?>? = runCatching {
+        val connection = open(path, "https://$host/v1/diagnostics") ?: return null
         try {
             connection.requestMethod = "POST"
             connection.doOutput = true
-            connection.connectTimeout = TIMEOUT_MILLIS
-            connection.readTimeout = TIMEOUT_MILLIS
-            connection.useCaches = false
             connection.setFixedLengthStreamingMode(body.size)
             connection.setRequestProperty("Content-Type", "application/json")
             connection.setRequestProperty("Content-Encoding", "gzip")
-            connection.setRequestProperty("Connection", "close")
             connection.outputStream.use { it.write(body) }
             val status = connection.responseCode
             val stream = if (status < 400) connection.inputStream else connection.errorStream
@@ -1217,7 +1240,8 @@ internal class ClientReporter(
         /** No answer about the lines: asked again by the next event of the screen after this. */
         private const val MARKS_RETRY_MILLIS = 60_000L
 
-        private const val TIMEOUT_MILLIS = 15_000
+        /** Several network events come together (Wi-Fi, then the VPN over it): one look is enough. */
+        private const val WAKE_EVERY_MILLIS = 5_000L
         private const val MAX_ANSWER_BYTES = 4096
 
         /** 50 вердиктов с текстами. */

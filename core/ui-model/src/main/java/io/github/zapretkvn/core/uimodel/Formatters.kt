@@ -43,7 +43,16 @@ fun formatPing(value: Long?): String {
 }
 
 /** Возраст замера или события: «только что», «12 мин назад», «3 ч назад», «2 д назад». */
-fun formatAge(ageMillis: Long): String {
+fun formatAge(ageMillis: Long): String = ageWords(ageMillis)
+
+/** «18:40», and «24.12, 18:40» when it was not today: the time of data that are not fresh. */
+fun formatMoment(atMillis: Long, nowMillis: Long, zone: java.time.ZoneId = java.time.ZoneId.systemDefault()): String {
+    val at = java.time.Instant.ofEpochMilli(atMillis).atZone(zone)
+    val today = java.time.Instant.ofEpochMilli(nowMillis).atZone(zone).toLocalDate() == at.toLocalDate()
+    return at.format(java.time.format.DateTimeFormatter.ofPattern(if (today) "HH:mm" else "dd.MM, HH:mm", java.util.Locale.ROOT))
+}
+
+private fun ageWords(ageMillis: Long): String {
     val age = ageMillis.coerceAtLeast(0)
     return when {
         age < 60_000L -> "только что"

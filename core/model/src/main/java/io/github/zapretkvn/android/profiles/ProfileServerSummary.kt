@@ -8,6 +8,8 @@ data class ProfileServerOption(
     val tag: String,
     val type: String,
     val endpoint: String?,
+    /** «VLESS gRPC TLS»; "" = not known. */
+    val kind: String = "",
 ) {
     val subtitle: String
         get() = listOfNotNull(

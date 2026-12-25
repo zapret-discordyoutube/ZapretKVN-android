@@ -206,15 +206,17 @@ data class ServerRowUi(
     val ours: Boolean = false,
     /** What the service itself says about the line; null = nothing (a foreign server, or no fresh answer). */
     val service: ServiceNoteUi? = null,
+    /** «VLESS gRPC TLS»: the protocol with its transport (owner 2026-12-25: it has a place of its own and is not written into the name). [protocol] stays the short word the folders are made by. */
+    val kind: String = protocol,
 )
 
 /** One trouble of a line as the service names it: the mark of the row, the same inside «Мы уже знаем: …», and its colour. */
 @Immutable
 data class ServiceMarkUi(val word: String, val known: String, val tone: Tone)
 
-/** The marks of a line, the worst first; no marks = «Хорошо». [checked]: «3 мин назад». */
+/** The marks of a line, the worst first; no marks = «Хорошо». [checked]: «3 мин назад», «в 18:40» for old ones; then [from] is «18:40». */
 @Immutable
-data class ServiceNoteUi(val marks: List<ServiceMarkUi>, val checked: String)
+data class ServiceNoteUi(val marks: List<ServiceMarkUi>, val checked: String, val from: String? = null)
 
 /** Rows with what the service says about them. A tag in [notes] is a line of ours; its value is null while nothing is known. */
 fun List<ServerGroupUi>.withService(notes: Map<String, ServiceNoteUi?>): List<ServerGroupUi> {
@@ -230,6 +232,16 @@ fun List<ServerGroupUi>.withService(notes: Map<String, ServiceNoteUi?>): List<Se
             },
         )
     }
+}
+
+/** Rows with the full kind of their line ([kinds]: tag → «VLESS gRPC TLS»), found by the search too. */
+fun List<ServerGroupUi>.withKinds(kinds: Map<String, String>): List<ServerGroupUi> = if (kinds.isEmpty()) this else map { group ->
+    group.copy(
+        rows = group.rows.map { row ->
+            val kind = kinds[row.tag]
+            if (kind.isNullOrEmpty() || kind == row.protocol) row else row.copy(kind = kind, searchText = "${row.searchText} ${kind.lowercase()}")
+        },
+    )
 }
 
 /** Rows with the last speed check of each server (tag -> bytes per second, null = checked, no number). */
@@ -690,6 +702,8 @@ data class ProfileHeaderUi(
     val provider: ProviderLineUi? = null,
     /** A subscription with a link: the ⟳ refreshes it in one tap. */
     val refreshable: Boolean = false,
+    /** «18:40»: the service was not reached since then, the marks of the servers are from that time (owner 2026-12-25); null = fresh or none. */
+    val marksFrom: String? = null,
 )
 
 /** The provider's own facts about the subscription, as plain values (the app maps its store record to this). */
@@ -1341,6 +1355,7 @@ fun buildServersUi(
             )
         else -> emptyList()
     }.withFavorites(favorites).withSpeeds(speeds).withService(serviceNotes)
+        .withKinds(summary?.groups.orEmpty().flatMap { it.options }.associate { it.tag to it.kind })
     val autoUpdateLabel = autoUpdate?.takeIf { profile.id in subscriptionIds }
     if (groups.isEmpty()) {
         return ServersUi.NoServers(
@@ -1363,6 +1378,6 @@ fun buildServersUi(
         protocols = protocolsLabel(rows.map { it.protocol }),
         provider = providerLine(provider, nowEpochMillis),
         refreshable = profile.id in subscriptionIds,
-    )
+    ).copy(marksFrom = serviceNotes.values.firstNotNullOfOrNull { it?.from })
     return ServersUi.Content(profile.id, header, groups)
 }

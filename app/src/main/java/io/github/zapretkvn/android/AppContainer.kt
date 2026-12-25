@@ -364,6 +364,11 @@ class AppContainer(
         io.github.zapretkvn.clientreports.ReportChecks.lineMarksLive = true   // complaints live 25.12 14:48 MSK (b5e8bc2f6af6); while /v1/lines answers 404 no mark is shown
     }
 
+    @Volatile private var lastVpnNetwork: Network? = null
+
+    /** The same object for the same VPN network: Android keeps the open connections of a `Network` inside the object, and every look at the networks gives a new one. */
+    private fun keptVpnNetwork(): Network? = vpnNetwork(appContext).let { now -> lastVpnNetwork?.takeIf { it == now } ?: now.also { lastVpnNetwork = it } }
+
     internal val clientReporter = io.github.zapretkvn.android.clientreports.ClientReporter(
         root = File(appContext.noBackupFilesDir, "client-reports"),
         appVersion = BuildConfig.VERSION_NAME,
@@ -375,7 +380,7 @@ class AppContainer(
             legacy = File(appContext.noBackupFilesDir, "subscriptions/server-ids.json"),
         ),
         directConnection = { url -> nonVpnNetwork(appContext)?.openConnection(url) as? HttpURLConnection },
-        tunnelConnection = { url -> vpnNetwork(appContext)?.openConnection(url) as? HttpURLConnection },
+        tunnelConnection = { url -> keptVpnNetwork()?.openConnection(url) as? HttpURLConnection },
         networkKey = { nonVpnNetwork(appContext)?.networkHandle?.toString() },
         log = { line -> io.github.zapretkvn.android.diagnostics.RuntimeLog.app(4, line) },
         // Проверка пути после отказа: мимо VPN, редкая и минимальная; контроль — наш фронт пула.
@@ -424,7 +429,18 @@ class AppContainer(
                 reporter.onProblem("log", record.layer.title, level, "", emptyList(), said, io.github.zapretkvn.android.diagnostics.RuntimeLog.line(stamp, record), record.epochMillis)
             }
         }
+        backgroundScope.launch { reporter.restoreMarks() }
         reporter.flush()
+        // What waits on disk goes as soon as there is a way: a network with internet came up, the VPN too (owner 2026-12-25). Events only, no timer.
+        runCatching {
+            appContext.getSystemService(ConnectivityManager::class.java)?.registerNetworkCallback(
+                android.net.NetworkRequest.Builder().addCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+                    .removeCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN).build(),
+                object : ConnectivityManager.NetworkCallback() {
+                    override fun onAvailable(network: Network) = reporter.onNetwork()
+                },
+            )
+        }
     }
 
     // ---- diagnostics upload (owner 2026-12-07; contract zapret-kvn/next docs/design/diagnostics-upload.md, intake live 19:12 MSK) ----
@@ -704,6 +720,7 @@ class AppContainer(
             ),
             store = profileStore,
             subscriptionSourceStore = subscriptionSourceStore,
+            onServersRenamed = uiSettingsStore::renameServers,
         )
     }
 

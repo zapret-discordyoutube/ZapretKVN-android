@@ -171,7 +171,7 @@ fun ServerRow(
                     itemVerticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        row.protocol,
+                        row.kind,
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

@@ -91,8 +91,8 @@ fetch, `_learn_missing_server_ids`; Android: `ServerIdBackfill` at the first con
 ## How it is sent
 
 No prompt and no setting (owner rule). No timers: a flush runs after each new report and on app
-start. A batch (≤ 50) goes directly over the non-VPN network first, so the ingest sees the network
-itself; if no answer comes, it goes through the tunnel. `GET /v1/network?install_id=…` is asked only
+start, when a network with internet or the VPN comes up, and after any answer of the ingest. The way is chosen by «Two roads»
+below: directly over the non-VPN network first, so the ingest sees the network itself, else through the tunnel. `GET /v1/network?install_id=…` is asked only
 directly; its token (24 h, bound to the install) is kept with the Android network handle it was
 obtained on and attached to reports of attempts made on that network, so a report sent later or
 through the tunnel still counts for the right network. 202 removes the batch, 400/413 drop it,
@@ -112,7 +112,10 @@ Speed = `bytes / active_ms`. `unanswered`: not a byte for 3 s after a request, a
 
 `GET /v1/lines` says what the service knows about its own lines: `down` «Не работает», `slow` «Замедлен», `loses` «Теряет пакеты», an
 empty list «Хорошо». `LineMarksBook` keeps the last answer and its ETag (weak tags are sent back as they came). A line the answer does
-not name has no mark, an unknown word is skipped, nobody's answer for 30 minutes or a 503 takes every mark off. The phone puts no mark
+not name has no mark, an unknown word is skipped, a 503 takes every mark off. Without an answer the last marks stay for a day, also after
+a restart (`client-reports/service-marks.json`); older than 30 minutes they say from when they are («Отметки серверов: данные от 18:40»). When
+no name of the ingest answers on any road, the public copy beside the feed of names is read (gist `lines.json`, then the entry page
+`?format=lines`): `{"v":1,"at":"…Z","gz":"…"}`, inside the very body of `/v1/lines`; the ingest itself always wins over it. The phone puts no mark
 from its own measurements: the word beside the ping («быстро») is ours, the triangle is the service's. Nothing about the person is sent.
 
 There is no timer: `ClientReporter.askLineMarks` is called by the events of the server list (opened, returned to, a check of the
@@ -122,7 +125,7 @@ servers, a line opened) and asks only when the copy is older than 10 to 15 minut
 tap). The record is `complaint` schema 1 (`Complaint.kt`): the line, the reason, whether the person was connected through it, the fingerprint of
 its key (`key_fp`, the value of the reports), our last ping and speed if they are younger than an hour, and for «Другое» one typed line cleaned to 100 characters (a control or an invisible
 character would make the intake refuse the batch). It is written to `client-reports/complaints.jsonl` first and leaves the file only when
-the intake took or refused it, so a complaint made without a network goes with the next connection. It never shares a batch with another
+the intake took or refused it; made without a network it goes as soon as a network or the VPN comes up (`onNetwork`), not with the next start. It never shares a batch with another
 kind. `ReportChecks.lineMarksLive` turns both on (intake live 2026-12-25 14:48, `/v1/lines` 14:54 MSK).
 By hand against the live service: `KVN_LIVE_LINES=1` / `KVN_LIVE_COMPLAINT=<install id>` with `ServiceLinesLiveTest`. Windows: `Reports/LineMarks.cs`,
 `Reports/Complaint.cs`, `app/core/ComplaintVM.cs`.
@@ -139,8 +142,19 @@ gist, both hard to block). A name is accepted only under `domains` of the same d
 a send, never by a timer: when the names are older than a day, or when none answered (at most once an hour);
 `client-reports/ingest-hosts` keeps them.
 
-Each send tries up to 4 names per path (directly, then through the tunnel), in a shuffled order that
-alternates domains, with names silent in the last 30 minutes at the end. One request is one batch on its own
+### Two roads, overlapping (owner 2026-12-25: «надо чтобы всё через впн проверялось, если напрямую оно не работает», «нужно ускорять, быстрее»)
+
+Released 0.7.20 tried the names one after another, 15 s each, then the tunnel: with the straight road silently closed (emulator, packets of
+every ingest address dropped) the marks came after 126 s. Now the ways overlap (`IntakeWays`, `WayRace`; the same rules on Windows): a straight
+request, the next name 0.7 s later, the VPN after 1.5 s, up to 4 names per road, 9 s in all; a refusal lets the next one begin at once.
+What is raced is only `GET /v1/lines` with its ETag (usually a 304 under a kilobyte). A report, a complaint or a part of diagnostics is then
+sent ONCE by the way that answered, so nothing arrives twice. A way proven in the last minute needs no race; the road that answered begins the next
+race for 30 minutes on the same network. A name is remembered as silent per road for 30 minutes and goes last there. Every send of
+`ClientReporter` goes through `overWays`; the feed and the public copy through `overRoads`.
+
+Other requests of the app: a subscription goes through the VPN first, then directly (owner 2026-12-03); the updater races both roads (`UpdateRouter`).
+
+Names are in a shuffled order that alternates domains. One request is one batch on its own
 new connection (`Connection: close`, fixed-length body) of at most 8 KB (`IngestHosts.MAX_BODY_BYTES`): the
 TSPU freezes a TCP connection to part of the foreign networks after ~25 packets both ways (~16 KB), counted
 per connection, and a TLS handshake plus 8 KB and the answer stay near 15 packets. A long queue goes as

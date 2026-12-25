@@ -106,8 +106,9 @@ object ManagedProfileEditor {
     }
 
     /**
-     * Прежний выбор в обновлённом списке: тот же тег; иначе тот же сервер под тегом до 0.5.15
-     * (слаг); иначе тот же адрес и протокол — подписка переименовала сервер. Ничего не нашлось — null.
+     * Прежний выбор в обновлённом списке: тот же тег с тем же содержимым; иначе та же строка под другим именем — совпадает
+     * всё содержимое outbound, кроме тега (так выбор переживает переименование и у строк с общим адресом и портом, как
+     * source_key на Windows); иначе тот же тег; тот же сервер под тегом до 0.5.15 (слаг); тот же адрес и протокол. Ничего — null.
      */
     private fun carrySelection(
         oldSelected: String,
@@ -115,16 +116,14 @@ object ManagedProfileEditor {
         servers: List<ManagedServer>,
         fresh: List<ManagedProfileFactory.TaggedServer>,
     ): String? {
-        fresh.firstOrNull { it.tag == oldSelected }?.let { return it.tag }
+        val content = oldOutbound?.withoutTag()
+        val sameName = fresh.firstOrNull { it.tag == oldSelected }
+        if (sameName != null && (content == null || sameName.outbound.withoutTag() == content)) return sameName.tag
+        // The name now belongs to another line (numbers «· 2», «· 3» shift when a line is removed): the choice follows the line.
+        if (content != null) fresh.filter { it.outbound.withoutTag() == content }.singleOrNull()?.let { return it.tag }
+        if (sameName != null) return sameName.tag
         val legacy = ManagedProfileFactory.legacyStableTags(servers).indexOf(oldSelected)
         if (legacy >= 0) return fresh[legacy].tag
-        // Тот же сервер под другим именем: совпадает всё содержимое outbound, кроме тега (имя сервера и есть тег).
-        // Так выбор переживает переименование и тогда, когда несколько строк делят один адрес и порт (как source_key
-        // на Windows, который не зависит от имени). Совпало ровно с одной строкой — это она; иначе по адресу ниже.
-        val content = oldOutbound?.withoutTag()
-        if (content != null) {
-            fresh.filter { it.outbound.withoutTag() == content }.singleOrNull()?.let { return it.tag }
-        }
         val address = oldOutbound?.serverAddress() ?: return null
         return fresh.singleOrNull { it.outbound.serverAddress() == address }?.tag
     }

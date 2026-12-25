@@ -86,7 +86,7 @@ fun ServerLineSheet(
     ) {
         Column {
             Text(row.title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { heading() })
-            Text(row.protocol, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(row.kind, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         row.service?.let { ServiceState(it) }
         if (progress != null) {
