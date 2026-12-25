@@ -34,6 +34,7 @@ class IntakeWaysTest {
         assertNull(ways.proven(true, "wifi", now + minute))
         assertNull("the VPN went off", ways.proven(false, "wifi", now + 1))
         assertNull("another network", ways.proven(true, "lte", now + 1))
+        assertEquals(listOf(true, false, false), listOf(ways.straightClosed("wifi", now + minute), ways.straightClosed("lte", now + minute), ways.straightClosed("wifi", now + 31 * minute)))
         assertEquals(IntakeStart(0, good), ways.starts(true, "wifi", now + 29 * minute) { names }.first())
         assertEquals(listOf(Direct, Tunnel), ways.roads(true, "lte", now + minute))
         ways.answered(good, "wifi", now + 20 * minute)

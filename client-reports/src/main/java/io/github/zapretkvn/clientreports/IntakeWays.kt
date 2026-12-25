@@ -79,6 +79,13 @@ class IntakeWays(private val file: File? = null) {
         }
     }
 
+    /** The straight road was found closed on this network less than half an hour ago. */
+    @Synchronized
+    fun straightClosed(network: String?, nowMillis: Long): Boolean {
+        load()
+        return last?.path == IntakePath.Tunnel && lastNetwork == network && nowMillis - roadAt in 0 until REMEMBER_MILLIS
+    }
+
     /** A way that was proven did not take the send: the next one races again. */
     @Synchronized
     fun failed(way: IntakeWay) {
@@ -92,6 +99,9 @@ class IntakeWays(private val file: File? = null) {
         const val NEXT_NAME_MILLIS = 700L
         const val CONNECT_MILLIS = 4_000
         const val READ_MILLIS = 6_000
+
+        /** How long a report may wait for the token of the network. */
+        const val TOKEN_MILLIS = 3_000L
 
         /** The whole race; after it the public copy of the marks is read, and a send waits for the next event. */
         const val RACE_MILLIS = 9_000L

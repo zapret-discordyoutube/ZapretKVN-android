@@ -962,9 +962,10 @@ internal class ClientReporter(
     }
 
     private fun <T> send(batch: List<T>, once: (List<T>) -> SendAction?): SendAction {
+        val action = once(batch) ?: if (ingest.feedDue(now(), nothingAnswered = true) && refreshFeed()) once(batch) else null
+        // The names of the day are learnt after the send, never before it.
         if (ingest.feedDue(now(), nothingAnswered = false)) refreshFeed()
-        once(batch)?.let { return it }
-        if (ingest.feedDue(now(), nothingAnswered = true) && refreshFeed()) once(batch)?.let { return it }
+        if (action != null) return action
         log("client-report: пакет ${batch.size} не ушёл: приёмник не ответил ни по одному имени")
         return SendAction.TryOtherPath
     }
@@ -1099,7 +1100,9 @@ internal class ClientReporter(
             failedHosts.entries.removeAll { it.value < cutoff }
             failedHosts.keys.filter { it.path == path }.mapTo(HashSet()) { it.host }
         }
-        return IngestHosts.order(ingest.hosts(), failed, random)
+        val names = IngestHosts.order(ingest.hosts(), failed, random)
+        // Inside the VPN nobody cuts by name: the fixed one answers there best (measured 2026-12-25: 1 s, the pool names 3 s on the same line).
+        return if (path == IntakePath.Tunnel && IngestHosts.FIXED !in failed) listOf(IngestHosts.FIXED) + (names - IngestHosts.FIXED) else names
     }
 
     private fun noteFailed(way: IntakeWay) {
@@ -1163,18 +1166,18 @@ internal class ClientReporter(
     /** `GET /v1/network` только напрямую: через туннель приёмник увидел бы сеть VPN-сервера. */
     private fun refreshToken(key: String?) {
         if (key == null) return
-        if (ingest.feedDue(now(), nothingAnswered = false)) refreshFeed()
-        var token: String? = null
-        for (host in hostOrder(IntakePath.Direct).take(IngestHosts.TRIES_PER_PATH)) {
-            val text = get(IntakePath.Direct, "https://$host/v1/network?install_id=${installId()}", MAX_ANSWER_BYTES)
-            if (text == null) {
-                noteFailed(IntakeWay(IntakePath.Direct, host))
-                continue
-            }
-            token = runCatching {
-                ((Json.parseToJsonElement(text) as JsonObject)["network_token"] as? JsonPrimitive)?.takeIf { it.isString }?.content
-            }.getOrNull()
-            break
+        // A report never waits for a silent straight road (up to 15 s a name until 0.7.20): the race finds the way first, and when the
+        // straight one is closed the token is asked beside the report, for the next one.
+        if (ways.proven(tunnelUp(), key, now()) == null) race()
+        if (ways.straightClosed(key, now())) scope.launch { runCatching { fetchToken(key) } } else fetchToken(key)
+    }
+
+    private fun fetchToken(key: String) {
+        val hosts = hostOrder(IntakePath.Direct).take(IngestHosts.TRIES_PER_PATH)
+        val token = WayRace.first(hosts.indices.map { it * IntakeWays.NEXT_NAME_MILLIS }, IntakeWays.TOKEN_MILLIS, onFailed = { noteFailed(IntakeWay(IntakePath.Direct, hosts[it])) }) { number, _ ->
+            get(IntakePath.Direct, "https://${hosts[number]}/v1/network?install_id=${installId()}", MAX_ANSWER_BYTES)
+        }?.second?.let { text ->
+            runCatching { ((Json.parseToJsonElement(text) as JsonObject)["network_token"] as? JsonPrimitive)?.takeIf { it.isString }?.content }.getOrNull()
         }
         if (token != null && ClientReportContract.isNetworkToken(token)) {
             tokens.store(NetworkToken(token, now(), key))

@@ -27,6 +27,8 @@ import io.github.zapretkvn.android.ui.servers.ServerLineSheet
 import io.github.zapretkvn.android.ui.servers.ServerRow
 import io.github.zapretkvn.android.ui.servers.ServerRowUi
 import io.github.zapretkvn.android.ui.servers.ServiceMarkUi
+import io.github.zapretkvn.android.ui.servers.ProfileHeaderCard
+import io.github.zapretkvn.android.ui.servers.ProfileHeaderUi
 import io.github.zapretkvn.android.ui.servers.ServiceNoteUi
 import io.github.zapretkvn.android.ui.servers.serverRowUi
 import io.github.zapretkvn.clientreports.ComplaintProblem
@@ -51,7 +53,7 @@ class LineMarksShotsInstrumentedTest {
 
     private val pings = listOf(48, 63, 71, 96, 118, 204, 57)
     private fun note(vararg marks: LineMark) =
-        ServiceNoteUi(marks.map { ServiceMarkUi(it.word, it.known, if (it == LineMark.Down) Tone.Bad else Tone.Warning) }, "3 мин назад")
+        ServiceNoteUi(marks.map { ServiceMarkUi(it.word, it.known, if (it.code == LineMark.Down.code) Tone.Bad else Tone.Warning) }, "3 мин назад")
 
     @OptIn(ExperimentalMaterial3Api::class)
     @Test
@@ -82,6 +84,16 @@ class LineMarksShotsInstrumentedTest {
                 }
                 save("$theme-server-marks${if (compact) "-compact" else ""}")
             }
+            // The service was not reached since 18:40: the list and the sheet say from when the marks are.
+            show(dark) {
+                Column(Modifier.safeDrawingPadding().padding(16.dp)) {
+                    ProfileHeaderCard(ProfileHeaderUi("VLESS", "543 сервера", null, 0, "обновлено 2 ч назад", protocols = "VLESS", refreshable = true, marksFrom = "18:40"), onChange = null, onRefresh = {})
+                    rows.take(4).forEachIndexed { i, row ->
+                        ServerRow(row.copy(kind = if (i % 2 == 0) "VLESS gRPC TLS" else "VLESS WS TLS"), if (i == 0) RowPosition.First else if (i == 3) RowPosition.Last else RowPosition.Middle, onClick = {}, compact = false, onMore = {})
+                    }
+                }
+            }
+            save("$theme-server-marks-old")
             fun sheet(row: ServerRowUi, progress: ComplaintProgressUi?) = show(dark) {
                 ModalBottomSheet(onDismissRequest = {}, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
                     ServerLineSheet(row, reasons, progress, onComplain = { _, _, _ -> }, onSupport = {})
@@ -92,6 +104,8 @@ class LineMarksShotsInstrumentedTest {
             composeRule.onNodeWithTag("complaint-resource").performClick()
             composeRule.onNodeWithTag("complaint-other").performClick()
             save("$theme-complaint-other")
+            sheet(rows[4].copy(kind = "VLESS WS TLS", service = rows[4].service?.copy(checked = "в 18:40", from = "18:40")), null)
+            save("$theme-complaint-old")
             sheet(rows[4], ComplaintProgressUi.Accepted)
             save("$theme-complaint-accepted")
             sheet(rows[0], ComplaintProgressUi.Waiting)
