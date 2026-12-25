@@ -2,9 +2,9 @@
   "schema": 1,
   "releases": {
     "windows": "1.0.12",
-    "android": "v0.7.19"
+    "android": "v0.7.20"
   },
-  "checked_at_utc": "2026-12-25T13:31:43.382722+00:00",
+  "checked_at_utc": "2026-12-25T13:57:26.267282+00:00",
   "amnezia": {
     "id": "amnezia",
     "repository": "amnezia-vpn/amneziawg-go",
@@ -54,7 +54,7 @@
     "reason": "core patches 0053 (times of a flow) and 0054 (a server switch that keeps the open connections) on the same core versions; the same code goes to Windows 1.0.22 (flow-times.patch, selector-keep.patch)"
   },
   "hold": {
-    "carried_from_android": "v0.7.18",
+    "carried_from_android": "v0.7.19",
     "owner_decision": "2026-12-02",
     "reason": "upstream core moved on and the patch series is not ported yet; the verified core pair is carried over"
   }
