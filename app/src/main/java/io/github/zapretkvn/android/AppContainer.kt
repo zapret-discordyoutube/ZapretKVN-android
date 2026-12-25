@@ -361,6 +361,7 @@ class AppContainer(
         io.github.zapretkvn.clientreports.ReportChecks.phaseLive = true   // schema 6 intake live 23.12 19:20 MSK (5bbe12e4eeaa)
         io.github.zapretkvn.clientreports.ReportChecks.zeroDownLive = true   // zero_down intake live 18.12 00:46 MSK (656c0d43)
         io.github.zapretkvn.clientreports.ReportChecks.videoNodesLive = true   // fields agreed 25.12; a batch of its own, so a refusal costs nothing else
+        io.github.zapretkvn.clientreports.ReportChecks.lineMarksLive = true   // complaints live 25.12 14:48 MSK (b5e8bc2f6af6); while /v1/lines answers 404 no mark is shown
     }
 
     internal val clientReporter = io.github.zapretkvn.android.clientreports.ClientReporter(

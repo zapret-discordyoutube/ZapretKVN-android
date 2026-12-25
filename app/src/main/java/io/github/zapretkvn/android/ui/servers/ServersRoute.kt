@@ -28,7 +28,18 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.github.zapretkvn.clientreports.ComplaintProblem
+import io.github.zapretkvn.clientreports.ComplaintResource
+import io.github.zapretkvn.clientreports.ComplaintState
+import io.github.zapretkvn.clientreports.LineMark
+import io.github.zapretkvn.core.designsystem.Tone
+import io.github.zapretkvn.core.uimodel.formatAge
+import kotlinx.coroutines.launch
 import io.github.zapretkvn.android.ui.AppDependencies
 import io.github.zapretkvn.android.ui.AppNavigation
 import io.github.zapretkvn.android.ui.FavoriteServers
@@ -74,7 +85,22 @@ fun ServersRoute(deps: AppDependencies, nav: AppNavigation, padding: PaddingValu
     val favorites = remember(state.settings.favoriteServers, activeId) {
         FavoriteServers.of(state.settings.favoriteServers, activeId)
     }
+    // Marks of our lines: asked by the events of this screen (opened, returned to, a check of the servers), never by a timer.
+    val lines = deps.serviceLines
+    val marksRevision by lines.lineMarks.collectAsStateWithLifecycle()
+    var shownAgain by remember { mutableIntStateOf(0) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        lines.askLineMarks()
+        shownAgain++
+    }
+    LaunchedEffect(groupsForUi) { lines.askLineMarks() }
+    val types = remember(groupsForUi, state.serverSummaries, activeId) {
+        val saved = activeId?.let(state.serverSummaries::get)?.groups.orEmpty().flatMap { group -> group.options.map { it.tag to it.type } }
+        (saved + groupsForUi.flatMap { group -> group.items.map { it.tag to it.type } }).toMap()
+    }
+    val serviceNotes = remember(types, marksRevision, shownAgain, groupsForUi) { serviceNotes(types, lines, System.currentTimeMillis()) }
     val ui = remember(
+        serviceNotes,
         state.profiles, activeId, state.serverSummaries, savedLatency,
         groupsForUi, live, state.hideActiveAddresses, hostCountries, favorites,
         state.refreshableProfileIds, state.settings.subscriptionAutoUpdateHours, state.serviceProfileIds, state.providerInfo,
@@ -100,6 +126,7 @@ fun ServersRoute(deps: AppDependencies, nav: AppNavigation, padding: PaddingValu
                     supportUrl = info.supportUrl, webPageUrl = info.webPageUrl, movedTo = info.movedNotice,
                 )
             },
+            serviceNotes = serviceNotes,
         )
     }
 
@@ -155,8 +182,13 @@ fun ServersRoute(deps: AppDependencies, nav: AppNavigation, padding: PaddingValu
         hideServerAddresses = state.settings.hideServerAddresses,
     )
     val uriHandler = LocalUriHandler.current
+    var openedLine by remember { mutableStateOf<String?>(null) }
     val actions = remember(deps, nav) {
         ServersScreenActions(
+            onMore = { row ->
+                lines.askLineMarks()
+                openedLine = row.key
+            },
             onSelect = select,
             onMeasure = deps.vpn::measureGroup,
             onStopMeasure = deps.vpn::stopMeasuring,
@@ -204,6 +236,16 @@ fun ServersRoute(deps: AppDependencies, nav: AppNavigation, padding: PaddingValu
             )
         }
     }
+    val line = (ui as? ServersUi.Content)?.groups?.flatMap { it.rows }?.firstOrNull { it.key == openedLine && it.ours }
+    if (line != null) {
+        ModalBottomSheet(
+            onDismissRequest = { openedLine = null },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        ) {
+            val saved = activeId?.let(savedLatency::get)?.get(line.tag)
+            LineSheet(deps, line, types[line.tag], connected = live && line.selected, saved = saved)
+        }
+    }
     if (addSheetOpen) {
         ModalBottomSheet(
             onDismissRequest = { addSheetOpen = false },
@@ -217,6 +259,66 @@ fun ServersRoute(deps: AppDependencies, nav: AppNavigation, padding: PaddingValu
             )
         }
     }
+}
+
+private fun serviceNotes(types: Map<String, String>, lines: io.github.zapretkvn.android.clientreports.ServiceLines, now: Long): Map<String, ServiceNoteUi?> =
+    types.filter { (tag, type) -> lines.isOurs(tag, type) }.mapValues { (tag, type) ->
+        lines.lineState(tag, type)?.let { state ->
+            ServiceNoteUi(
+                state.marks.map { ServiceMarkUi(it.word, it.known, if (it == LineMark.Down) Tone.Bad else Tone.Warning) },
+                checked = formatAge(now - state.checkedAtMillis),
+            )
+        }
+    }
+
+private val COMPLAINT_REASONS = ComplaintProblem.entries.map { problem ->
+    ComplaintChoiceUi(
+        problem.code,
+        problem.word,
+        if (problem == ComplaintProblem.Resource) ComplaintResource.entries.map { ComplaintChoiceUi(it.code, it.word, typed = it == ComplaintResource.Other) } else emptyList(),
+    )
+}
+
+/** Own measurements go with a complaint only while they still say something about now. */
+private const val MEASURED_FRESH_MILLIS = 60 * 60_000L
+
+@Composable
+private fun LineSheet(
+    deps: AppDependencies,
+    row: ServerRowUi,
+    type: String?,
+    connected: Boolean,
+    saved: io.github.zapretkvn.android.network.probes.PersistedServerLatency?,
+) {
+    val scope = rememberCoroutineScope()
+    val uriHandler = LocalUriHandler.current
+    var sentId by androidx.compose.runtime.saveable.rememberSaveable(row.key) { mutableStateOf<String?>(null) }
+    val states by deps.serviceLines.complaintState.collectAsStateWithLifecycle()
+    ServerLineSheet(
+        row = row,
+        reasons = COMPLAINT_REASONS,
+        progress = sentId?.let { id ->
+            when (states[id]) {
+                ComplaintState.Accepted -> ComplaintProgressUi.Accepted
+                ComplaintState.Refused -> ComplaintProgressUi.Refused
+                ComplaintState.Sending -> ComplaintProgressUi.Sending
+                // Not known any more: the program was restarted, the complaint is on disk or already gone.
+                ComplaintState.Waiting, null -> ComplaintProgressUi.Waiting
+            }
+        },
+        onComplain = { problem, resource, words ->
+            val now = System.currentTimeMillis()
+            sentId = deps.serviceLines.complain(
+                row.tag, type,
+                ComplaintProblem.entries.first { it.code == problem },
+                ComplaintResource.entries.firstOrNull { it.code == resource },
+                words, connected,
+                pingMillis = saved?.relay?.takeIf { now - it.measuredAtEpochMillis in 0..MEASURED_FRESH_MILLIS }?.millis,
+                speedKbit = saved?.speed?.takeIf { now - it.measuredAtEpochMillis in 0..MEASURED_FRESH_MILLIS }?.bytesPerSecond?.let { (it * 8 / 1000).coerceAtMost(10_000_000).toInt() },
+            )
+        },
+        onSupport = { scope.launch { runCatching { uriHandler.openUri(deps.resolveSupportUrl()) } } },
+    )
 }
 
 /**

@@ -74,6 +74,8 @@ fun ServerRow(
     modifier: Modifier = Modifier,
     onFavorite: (() -> Unit)? = null,
     compact: Boolean = false,
+    /** «⋮»: what the service says about the line and «Сообщить о проблеме»; null = no button. */
+    onMore: (() -> Unit)? = null,
 ) {
     val shape = cardShape(position)
     val container = if (row.selected) {
@@ -120,7 +122,12 @@ fun ServerRow(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = if (compact) COMPACT_ROW_MIN_HEIGHT else ROW_MIN_HEIGHT)
-                .padding(horizontal = Spacing.l, vertical = if (compact) Spacing.xs else Spacing.s),
+                .padding(
+                    start = Spacing.l,
+                    end = if (onMore != null) Spacing.xs else Spacing.l,
+                    top = if (compact) Spacing.xs else Spacing.s,
+                    bottom = if (compact) Spacing.xs else Spacing.s,
+                ),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(Spacing.m),
         ) {
@@ -197,9 +204,27 @@ fun ServerRow(
                 }
                 // The latency word ("не проверен", "не отвечал 11 д назад · ответил 15 д назад") is a line of its own under the name and address:
                 // beside them on the right a long word took the whole width and squeezed the name into a one-letter column (owner 2026-12-13).
-                if (!compact && !wide) LatencyWord(row.latency)
+                // The service's marks stand beside our own word: both are short, and a row does not grow while there is room for them.
+                if (!compact) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.s), itemVerticalAlignment = Alignment.CenterVertically) {
+                        if (!wide) LatencyWord(row.latency)
+                        row.service?.marks?.forEach { ServiceMark(it) }
+                    }
+                }
             }
+            // One line has room for the worst trouble only; all of them are behind «⋮».
+            if (compact) row.service?.marks?.firstOrNull()?.let { ServiceMark(it) }
             if (compact) LatencyCompact(row.latency) else if (!wide) LatencyNumber(row.latency)
+            if (onMore != null) {
+                IconButton(onClick = onMore, modifier = Modifier.size(MORE_SIZE).testTag("server-more")) {
+                    Icon(
+                        ZapretIcons.More,
+                        contentDescription = "Состояние сервера и жалоба: ${row.title}",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            }
         }
         if (position == RowPosition.First || position == RowPosition.Middle) RowDivider()
     }
@@ -208,6 +233,20 @@ fun ServerRow(
 private const val WIDE_FONT_SCALE = 1.5f
 private val ROW_MIN_HEIGHT = 56.dp
 private val COMPACT_ROW_MIN_HEIGHT = 44.dp
+private val MORE_SIZE = 40.dp
+
+/** One trouble the service names, with its own word: colour alone says nothing to many people. */
+@Composable
+private fun ServiceMark(mark: ServiceMarkUi) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+        modifier = Modifier.testTag("server-mark"),
+    ) {
+        Icon(ZapretIcons.Warning, contentDescription = null, tint = toneColor(mark.tone), modifier = Modifier.size(12.dp))
+        Text(mark.word, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = toneColor(mark.tone), maxLines = 1)
+    }
+}
 
 /** Скругления карточки по положению строки; соседние строки склеиваются в одну карточку. */
 @Composable

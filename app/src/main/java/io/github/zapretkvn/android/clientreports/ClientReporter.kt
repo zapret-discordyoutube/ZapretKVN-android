@@ -13,6 +13,13 @@ import io.github.zapretkvn.clientreports.AttemptOutcome
 import io.github.zapretkvn.clientreports.AttemptDetails
 import io.github.zapretkvn.clientreports.AttemptRecord
 import io.github.zapretkvn.clientreports.BatchDelivery
+import io.github.zapretkvn.clientreports.ComplaintProblem
+import io.github.zapretkvn.clientreports.ComplaintQueue
+import io.github.zapretkvn.clientreports.ComplaintRecord
+import io.github.zapretkvn.clientreports.ComplaintResource
+import io.github.zapretkvn.clientreports.ComplaintState
+import io.github.zapretkvn.clientreports.LineMarksBook
+import io.github.zapretkvn.clientreports.LineState
 import io.github.zapretkvn.clientreports.ForeignServer
 import io.github.zapretkvn.clientreports.ClientReportContract
 import io.github.zapretkvn.clientreports.ClientReportJson
@@ -41,6 +48,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.serialization.json.Json
@@ -93,7 +101,7 @@ internal class ClientReporter(
     private val enabled: Boolean = ClientReportSwitch.enabled(),
     /** Reports v4 `core_err`: the core's error lines of session [generation] about outbound [tag] (the runtime error journal). */
     private val coreErrors: (generation: Long, tag: String) -> List<String> = { _, _ -> emptyList() },
-) {
+) : ServiceLines {
     /** The path check of a failed line got an answer from somewhere else past the VPN: the internet of this device works, the line does not. */
     @Volatile var onInternetProven: (() -> Unit)? = null
 
@@ -668,6 +676,7 @@ internal class ClientReporter(
                     flushAppErrors()
                     flushErrorGroups()
                     flushLineFacts()
+                    flushComplaints()
                     return
                 }
                 // A refused batch is split until the refused reports stand alone: the good ones are never lost with them.
@@ -730,6 +739,134 @@ internal class ClientReporter(
                 flush()
             }.onFailure { log("client-report: video_nodes не записан: ${it.javaClass.simpleName}") }
         }
+    }
+
+    // ---- what the service says about its lines, and the person's own complaints (owner 2026-12-25) ----
+
+    private val marks = LineMarksBook()
+    private val marksRevision = MutableStateFlow(0)
+    private val asking = Mutex()
+    @Volatile private var marksDueAt = 0L
+
+    /** Moves when the marks of the lines may have changed ([lineState]). */
+    override val lineMarks: StateFlow<Int> = marksRevision.asStateFlow()
+
+    override fun isOurs(tag: String, outboundType: String?): Boolean = enabled && ReportChecks.lineMarksLive && serverIds.lookup(tag, outboundType) != null
+
+    /** What the service says about the line [tag] now; null = nothing (a foreign server, no fresh answer). */
+    override fun lineState(tag: String, outboundType: String?): LineState? = serverIds.lookup(tag, outboundType)?.let { marks.stateOf(it, now()) }
+
+    /**
+     * The server list is on the screen: the marks are asked again when the copy is older than 10 to 15 minutes. Called by events of
+     * the screen (opened, returned to, a check started, a line opened), there is no timer.
+     */
+    override fun askLineMarks() {
+        if (!enabled || !ReportChecks.lineMarksLive || now() < marksDueAt || serverIds.mappedServers() == 0) return
+        scope.launch {
+            if (!asking.tryLock()) return@launch
+            try {
+                val reply = runCatching { getLines(marks.etag) }.getOrNull()
+                val changed = marks.onReply(reply?.first, reply?.second, reply?.third, now())
+                marksDueAt = now() + if (reply != null) LineMarksBook.ASK_AGAIN_MILLIS + random.nextLong(LineMarksBook.ASK_SPREAD_MILLIS) else MARKS_RETRY_MILLIS
+                log("client-report: метки серверов: ${reply?.first?.let { "HTTP $it" } ?: "нет ответа"}")
+                if (changed) marksRevision.value++
+            } finally {
+                asking.unlock()
+            }
+        }
+    }
+
+    /** Status, body, ETag; null = nobody answered on any path. */
+    private fun getLines(etag: String?): Triple<Int, String?, String?>? {
+        for (open in listOf(directConnection, tunnelConnection)) {
+            for (host in hostOrder().take(IngestHosts.TRIES_PER_PATH)) {
+                val answer = runCatching { getLinesFrom(open, host, etag) }.getOrNull()
+                if (answer != null) return answer
+                noteFailed(host)
+            }
+        }
+        return null
+    }
+
+    private fun getLinesFrom(open: (URL) -> HttpURLConnection?, host: String, etag: String?): Triple<Int, String?, String?>? {
+        val connection = open(URL("https://$host${LineMarksBook.PATH}")) ?: return null
+        try {
+            connection.connectTimeout = TIMEOUT_MILLIS
+            connection.readTimeout = TIMEOUT_MILLIS
+            connection.useCaches = false
+            connection.setRequestProperty("Connection", "close")
+            if (etag != null) connection.setRequestProperty("If-None-Match", etag)
+            val status = connection.responseCode
+            val body = if (status == 200) {
+                connection.inputStream.use { it.readNBytesCompat(LineMarksBook.MAX_BYTES + 1) }.takeIf { it.size <= LineMarksBook.MAX_BYTES }?.toString(Charsets.UTF_8)
+            } else {
+                null
+            }
+            return Triple(status, body, connection.getHeaderField("ETag"))
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    private val complaints = ComplaintQueue(File(root, "complaints.jsonl"))
+    private val complaintStates = MutableStateFlow<Map<String, ComplaintState>>(emptyMap())
+
+    /** report_id → where the complaint is; only those made since the program started. */
+    override val complaintState: StateFlow<Map<String, ComplaintState>> = complaintStates.asStateFlow()
+
+    /**
+     * The person says what is wrong with the line [tag] of our service. On disk before it is sent. Returns the id to look up in
+     * [complaintState]; null = not a line of ours or not a complaint of the contract.
+     */
+    override fun complain(
+        tag: String,
+        outboundType: String?,
+        problem: ComplaintProblem,
+        resource: ComplaintResource?,
+        words: String,
+        connected: Boolean,
+        pingMillis: Int?,
+        speedKbit: Int?,
+    ): String? {
+        if (!enabled || !ReportChecks.lineMarksLive) return null
+        val ref = serverIds.lookup(tag, outboundType) ?: return null
+        val at = now()
+        val record = ComplaintRecord(
+            reportId = ClientReportContract.newReportId(), line = ref, observedAtMillis = at, problem = problem, resource = resource,
+            words = if (resource == ComplaintResource.Other) ComplaintRecord.cleanWords(words) else "",
+            connected = connected, pingMillis = pingMillis?.takeIf { it > 0 }, speedKbit = speedKbit?.takeIf { it > 0 }, appVersion = app.version,
+        )
+        if (!record.valid) return null
+        setComplaint(record.reportId, ComplaintState.Sending)
+        scope.launch {
+            runCatching {
+                val network = runCatching { context().cleaned().networkType }.getOrNull().orEmpty()
+                complaints.add(record.copy(networkType = network, networkToken = tokens.current(networkKey(), at)))
+                log("client-report: жалоба на сервер записана: ${problem.code}${resource?.let { "/" + it.code }.orEmpty()}")
+                flushing.lock()
+                try {
+                    flushComplaints()
+                } finally {
+                    flushing.unlock()
+                }
+            }.onFailure { log("client-report: жалоба не отправлена: ${it.javaClass.simpleName}") }
+            // Still waiting: it is on disk and goes with the next connection.
+            if (complaintStates.value[record.reportId] == ComplaintState.Sending) setComplaint(record.reportId, ComplaintState.Waiting)
+        }
+        return record.reportId
+    }
+
+    private fun setComplaint(id: String, state: ComplaintState) = complaintStates.update { all -> (all + (id to state)).entries.toList().takeLast(32).associate { it.toPair() } }
+
+    private fun flushComplaints() {
+        if (!ReportChecks.lineMarksLive) return
+        val waiting = complaints.pending(now()).take(APP_ERRORS_PER_BATCH)
+        if (waiting.isEmpty()) return
+        BatchDelivery.deliver(waiting, { part -> sendCorrected(part, ::sendLineFactsOnce) }, { part, action ->
+            complaints.remove(part.map { it.reportId }.toSet())
+            part.forEach { setComplaint(it.reportId, if (action == SendAction.Drop) ComplaintState.Refused else ComplaintState.Accepted) }
+            if (action == SendAction.Drop) log("client-report: приёмник отклонил жалоб: ${part.size}, убраны")
+        })
     }
 
     private fun keepLineFact(record: io.github.zapretkvn.clientreports.LineFactRecord) =
@@ -1068,6 +1205,9 @@ internal class ClientReporter(
 
         /** App errors per batch: 16 frames each keep a batch far under the ingest's body ceiling. */
         private const val APP_ERRORS_PER_BATCH = 20
+
+        /** No answer about the lines: asked again by the next event of the screen after this. */
+        private const val MARKS_RETRY_MILLIS = 60_000L
 
         private const val TIMEOUT_MILLIS = 15_000
         private const val MAX_ANSWER_BYTES = 4096

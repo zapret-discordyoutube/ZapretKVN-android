@@ -112,6 +112,8 @@ class AppDependencies(
     /** The last result of each line tried, newest first (owner order 2026-12-03). */
     val lineResults: StateFlow<List<io.github.zapretkvn.android.clientreports.LineResult>> = kotlinx.coroutines.flow.MutableStateFlow(emptyList()),
     val sendFailureReport: () -> Unit,
+    /** Marks of our lines and «Сообщить о проблеме». */
+    val serviceLines: io.github.zapretkvn.android.clientreports.ServiceLines,
     /** «Устройства»: the paired PC of the home network. */
     val deviceLink: io.github.zapretkvn.android.link.DeviceLinkController,
 )

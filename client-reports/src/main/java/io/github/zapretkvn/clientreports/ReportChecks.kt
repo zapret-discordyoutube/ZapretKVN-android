@@ -66,6 +66,10 @@ object ReportChecks {
     @Volatile
     var videoNodesLive = false
 
+    /** `complaint` records and `GET /v1/lines` (owner 2026-12-25): the button, the marks and both requests stay out until the intake says both are live. Same flag as Windows `LineMarksLive`. */
+    @Volatile
+    var lineMarksLive = false
+
     /**
      * Client-reports schema 6: the optional `phase` ([LineFacts.phase]), agreed with the intake 2026-12-23; it took it live the same day
      * 19:20 MSK (5bbe12e4eeaa) and the app container turns this on with v4Live. Schemas 3 to 5 go on refusing the field, and one refused

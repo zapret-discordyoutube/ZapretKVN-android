@@ -72,6 +72,8 @@ class ServersScreenActions(
     val onOpenUrl: (String) -> Unit = {},
     /** Звёздочка: сервер активного профиля в избранное или из него. */
     val onFavorite: (serverTag: String, favorite: Boolean) -> Unit,
+    /** «⋮» of a line of our service: its state and the complaint. */
+    val onMore: (row: ServerRowUi) -> Unit = {},
     /** Выбрана сортировка: сохраняется в настройках и переживает перезапуск. */
     val onSort: (ServerSort) -> Unit = {},
     /** Переключён «Компактные строки»: сохраняется в настройках. */
@@ -399,6 +401,7 @@ private fun ServersBody(
             onRefreshProfile = { actions.onRefreshProfile(content.profileId) },
             onOpenUrl = actions.onOpenUrl,
             onFavorite = actions.onFavorite,
+            onMore = actions.onMore,
         )
     }
     val listState = rememberLazyListState()

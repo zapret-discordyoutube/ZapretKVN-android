@@ -108,6 +108,25 @@ minute: `{"kind":"video_nodes","schema":1, … ,"window_s":1800,"nodes":[{"node"
 Speed = `bytes / active_ms`. `unanswered`: not a byte for 3 s after a request, a greeting without an answer counts as one. The kinds
 `zero_down` and `video_nodes` share a queue (`LineFactRecord`) and never a batch: an unknown kind refuses the whole batch.
 
+## Marks of the servers and the person's complaint (owner 2026-12-25)
+
+`GET /v1/lines` says what the service knows about its own lines: `down` «Не работает», `slow` «Замедлен», `loses` «Теряет пакеты», an
+empty list «Хорошо». `LineMarksBook` keeps the last answer and its ETag (weak tags are sent back as they came). A line the answer does
+not name has no mark, an unknown word is skipped, nobody's answer for 30 minutes or a 503 takes every mark off. The phone puts no mark
+from its own measurements: the word beside the ping («быстро») is ours, the triangle is the service's. Nothing about the person is sent.
+
+There is no timer: `ClientReporter.askLineMarks` is called by the events of the server list (opened, returned to, a check of the
+servers, a line opened) and asks only when the copy is older than 10 to 15 minutes (a minute after no answer at all).
+
+«⋮» of a line of the service opens `ServerLineSheet`: the state, when it was checked and «Сообщить о проблеме» (the reason is the second
+tap). The record is `complaint` schema 1 (`Complaint.kt`): the line, the reason, whether the person was connected through it, our last ping
+and speed if they are younger than an hour, and for «Другое» one typed line cleaned to 100 characters (a control or an invisible
+character would make the intake refuse the batch). It is written to `client-reports/complaints.jsonl` first and leaves the file only when
+the intake took or refused it, so a complaint made without a network goes with the next connection. It never shares a batch with another
+kind. `ReportChecks.lineMarksLive` turns both on (intake live 2026-12-25 14:48, `/v1/lines` 14:54 MSK).
+By hand against the live service: `KVN_LIVE_LINES=1` / `KVN_LIVE_COMPLAINT=<install id>` with `ServiceLinesLiveTest`. Windows: `Reports/LineMarks.cs`,
+`Reports/Complaint.cs`, `app/core/ComplaintVM.cs`.
+
 ## Ingest names and small requests (owner 2026-11-19)
 
 `reports.zapret.moe` alone is usually cut in Russia: the whole zone `zapret.moe` is filtered by name (SNI).

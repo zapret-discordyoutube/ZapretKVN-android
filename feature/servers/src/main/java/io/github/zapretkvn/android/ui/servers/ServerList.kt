@@ -75,6 +75,8 @@ class ServerListActions(
     val onOpenUrl: ((String) -> Unit)? = null,
     /** Долгое нажатие на строку: добавить в избранное или убрать; null — избранного нет. */
     val onFavorite: ((serverTag: String, favorite: Boolean) -> Unit)? = null,
+    /** «⋮» of a line of our service ([ServerLineSheet]); null = no button. */
+    val onMore: ((row: ServerRowUi) -> Unit)? = null,
 )
 
 /**
@@ -155,6 +157,7 @@ private fun LazyListScope.serverItems(
                 modifier = (if (item.animate) Modifier.animateItem(fadeInSpec = tween(Motion.QUICK), placementSpec = null) else Modifier)
                     .padding(start = FOLDER_INDENT * (item.depth - 1).coerceAtLeast(0)),
                 compact = compact,
+                onMore = actions.onMore?.takeIf { item.row.ours }?.let { more -> { more(item.row) } },
             )
             is ServerListItem.FoundProbe -> FoundProbeBar(item, actions)
             is ServerListItem.Note -> Text(

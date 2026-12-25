@@ -143,6 +143,7 @@ class MainActivity : ComponentActivity() {
             installCode = container.clientReporter.installCode,
             lineResults = container.clientReporter.lineResults,
             sendFailureReport = container.clientReporter::forceReport,
+            serviceLines = container.clientReporter,
             deviceLink = container.deviceLink,
         )
         observeUpdates()

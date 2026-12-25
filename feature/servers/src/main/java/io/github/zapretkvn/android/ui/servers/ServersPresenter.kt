@@ -202,7 +202,35 @@ data class ServerRowUi(
     val speedBps: Long? = null,
     /** «5,2 МБ/с» or «скорость: н/д» after a check that gave no number; null = never checked. */
     val speedText: String? = null,
+    /** A line of our service: the row has «⋮» with «Сообщить о проблеме». */
+    val ours: Boolean = false,
+    /** What the service itself says about the line; null = nothing (a foreign server, or no fresh answer). */
+    val service: ServiceNoteUi? = null,
 )
+
+/** One trouble of a line as the service names it: the mark of the row, the same inside «Мы уже знаем: …», and its colour. */
+@Immutable
+data class ServiceMarkUi(val word: String, val known: String, val tone: Tone)
+
+/** The marks of a line, the worst first; no marks = «Хорошо». [checked]: «3 мин назад». */
+@Immutable
+data class ServiceNoteUi(val marks: List<ServiceMarkUi>, val checked: String)
+
+/** Rows with what the service says about them. A tag in [notes] is a line of ours; its value is null while nothing is known. */
+fun List<ServerGroupUi>.withService(notes: Map<String, ServiceNoteUi?>): List<ServerGroupUi> {
+    if (notes.isEmpty()) return this
+    return map { group ->
+        if (group.rows.none { it.tag in notes }) return@map group
+        group.copy(
+            rows = group.rows.map { row ->
+                if (row.tag !in notes) return@map row
+                val note = notes[row.tag]
+                val said = note?.marks.orEmpty().joinToString { it.word.lowercase() }
+                row.copy(ours = true, service = note, a11y = if (said.isEmpty()) row.a11y else "${row.a11y}, сервис сообщает: $said")
+            },
+        )
+    }
+}
 
 /** Rows with the last speed check of each server (tag -> bytes per second, null = checked, no number). */
 fun List<ServerGroupUi>.withSpeeds(speeds: Map<String, Long?>): List<ServerGroupUi> {
@@ -1298,6 +1326,8 @@ fun buildServersUi(
     speeds: Map<String, Long?> = emptyMap(),
     /** What the active profile's provider said about the subscription (traffic, expiry, notice, support page, a move). */
     provider: ProviderFacts? = null,
+    /** Lines of our service → what it says about them ([withService]). */
+    serviceNotes: Map<String, ServiceNoteUi?> = emptyMap(),
 ): ServersUi {
     if (profiles.isEmpty()) return ServersUi.Empty
     val profile = profiles.firstOrNull { it.id == activeProfileId } ?: return ServersUi.NoActive
@@ -1310,7 +1340,7 @@ fun buildServersUi(
                 summary, savedLatency[profile.id].orEmpty(), hideAddresses, nowEpochMillis, hostCountries,
             )
         else -> emptyList()
-    }.withFavorites(favorites).withSpeeds(speeds)
+    }.withFavorites(favorites).withSpeeds(speeds).withService(serviceNotes)
     val autoUpdateLabel = autoUpdate?.takeIf { profile.id in subscriptionIds }
     if (groups.isEmpty()) {
         return ServersUi.NoServers(
