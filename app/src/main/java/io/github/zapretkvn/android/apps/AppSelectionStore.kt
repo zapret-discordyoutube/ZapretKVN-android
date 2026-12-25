@@ -111,45 +111,48 @@ class AppSelectionStore(context: Context) {
     }
 
     /**
-     * The Gemini assistant lives inside the Google app. Users who already routed Gemini
-     * through the VPN get the Google app added once; a later manual choice is kept.
+     * Apps and the services they sign in through stay on one side of the VPN ([CompanionApps]). [installed]: which of [CompanionApps.ALL] are on
+     * the phone. Returns the companions that go through the VPN from now on, to name them to the person.
      */
-    suspend fun migrateGeminiCompanionIfNeeded() {
+    suspend fun followCompanions(installed: Set<String>): Set<String> {
+        var toVpn = emptySet<String>()
         dataStore.edit { preferences ->
-            if (preferences[GEMINI_COMPANION_MIGRATED] == true) return@edit
-            if (preferences[INITIALIZED] == true) {
-                preferences[ALLOWED_PACKAGES] = withGeminiCompanion(
-                    allowed = preferences[ALLOWED_PACKAGES].orEmpty(),
-                    blocked = preferences[BLOCKED_PACKAGES].orEmpty(),
-                )
-            }
-            preferences[GEMINI_COMPANION_MIGRATED] = true
+            if (preferences[INITIALIZED] != true) return@edit
+            val result = CompanionApps.follow(
+                installed = installed,
+                mode = preferences.scopeMode(),
+                ticked = normalizePackageNames(preferences[ALLOWED_PACKAGES].orEmpty(), appContext.packageName),
+                blocked = preferences[BLOCKED_PACKAGES].orEmpty(),
+                offered = preferences.companionsOffered(),
+            )
+            preferences[ALLOWED_PACKAGES] = result.ticked
+            preferences[COMPANIONS_OFFERED] = result.offered
+            toVpn = result.toVpn
         }
+        return toVpn
     }
 
-    suspend fun setAllowed(packageName: String, allowed: Boolean) {
+    private fun Preferences.scopeMode(): AppScopeMode =
+        this[SCOPE_MODE]?.let { stored -> AppScopeMode.entries.firstOrNull { it.name == stored } } ?: AppScopeMode.Include
+
+    /** Before 0.7.23 only the Google app of Gemini was added, once, under a flag of its own: a person who cleared it then is not asked again. */
+    private fun Preferences.companionsOffered(): Set<String> =
+        this[COMPANIONS_OFFERED] ?: if (this[GEMINI_COMPANION_MIGRATED] == true) setOf(GOOGLE_APP_PACKAGE) else emptySet()
+
+    /** [installed]: the packages on the phone, so that a companion that is not there is not added. */
+    suspend fun setAllowed(packageName: String, allowed: Boolean, installed: Set<String> = emptySet()) {
         dataStore.edit { preferences ->
-            val packages = normalizePackageNames(
-                preferences[ALLOWED_PACKAGES].orEmpty(),
-                appContext.packageName,
-            ).toMutableSet()
             val normalized = packageName.trim()
+            val packages = normalizePackageNames(preferences[ALLOWED_PACKAGES].orEmpty(), appContext.packageName)
             if (normalized.isNotEmpty() && normalized != appContext.packageName) {
-                if (allowed) {
-                    packages += normalized
-                    val blocked = normalizePackageNames(
-                        preferences[BLOCKED_PACKAGES].orEmpty(),
-                        appContext.packageName,
-                    ).toMutableSet()
-                    blocked -= normalized
-                    preferences[BLOCKED_PACKAGES] = blocked
-                    // Ticking Gemini takes the Google app along (the assistant runs inside it); unticking the Google app later is kept.
-                    if (normalized == GEMINI_PACKAGE) packages += withGeminiCompanion(packages, blocked) - packages
-                } else {
-                    packages -= normalized
-                }
+                val blocked = normalizePackageNames(preferences[BLOCKED_PACKAGES].orEmpty(), appContext.packageName) - (if (allowed) setOf(normalized) else emptySet())
+                val result = CompanionApps.afterChoice(normalized, allowed, installed, preferences.scopeMode(), packages, blocked, preferences.companionsOffered())
+                preferences[ALLOWED_PACKAGES] = result.ticked
+                preferences[COMPANIONS_OFFERED] = result.offered
+                if (allowed) preferences[BLOCKED_PACKAGES] = blocked
+            } else {
+                preferences[ALLOWED_PACKAGES] = packages
             }
-            preferences[ALLOWED_PACKAGES] = packages
             preferences[INITIALIZED] = true
         }
     }
@@ -267,6 +270,7 @@ class AppSelectionStore(context: Context) {
         val INITIALIZED = booleanPreferencesKey("initialized")
         val SCOPE_MODE = stringPreferencesKey("scope_mode")
         val GEMINI_COMPANION_MIGRATED = booleanPreferencesKey("gemini_companion_migrated")
+        val COMPANIONS_OFFERED = stringSetPreferencesKey("companions_offered")
         val OFFERED_SUGGESTIONS = stringSetPreferencesKey("offered_suggestions")
         val HOME_PACKAGES = stringSetPreferencesKey("home_packages")
         val HOME_OFFERED = stringSetPreferencesKey("home_offered")
@@ -310,13 +314,6 @@ internal fun adoptSuggestions(
 
 internal const val GEMINI_PACKAGE = "com.google.android.apps.bard"
 internal const val GOOGLE_APP_PACKAGE = "com.google.android.googlequicksearchbox"
-
-internal fun withGeminiCompanion(allowed: Set<String>, blocked: Set<String>): Set<String> =
-    if (GEMINI_PACKAGE in allowed && GOOGLE_APP_PACKAGE !in blocked) {
-        allowed + GOOGLE_APP_PACKAGE
-    } else {
-        allowed
-    }
 
 internal fun normalizePackageNames(
     packages: Iterable<String>,

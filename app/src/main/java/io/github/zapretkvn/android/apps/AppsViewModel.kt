@@ -75,8 +75,9 @@ class AppsViewModel(
                 loadedPackageSequence = sequence
                 val installedSuggestedApps = defaultVpnPackages(snapshot.apps)
                 val adopted = selectionStore.adoptSuggestions(installedSuggestedApps)
-                selectionStore.migrateGeminiCompanionIfNeeded()
-                adoptedAppsMessage(adopted, snapshot.apps)?.let { message ->
+                val installed = snapshot.apps.mapTo(HashSet(), InstalledApp::packageName)
+                val followed = selectionStore.followCompanions(installed)
+                adoptedAppsMessage(adopted + followed, snapshot.apps)?.let { message ->
                     catalog.value = catalog.value.copy(message = message)
                 }
             } catch (failure: CancellationException) {
@@ -106,7 +107,7 @@ class AppsViewModel(
 
     fun setAllowed(packageName: String, allowed: Boolean) {
         viewModelScope.launch {
-            selectionStore.setAllowed(packageName, allowed)
+            selectionStore.setAllowed(packageName, allowed, catalog.value.apps.mapTo(HashSet(), InstalledApp::packageName))
         }
     }
 

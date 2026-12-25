@@ -50,6 +50,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import io.github.zapretkvn.android.apps.AppScopeMode
 import io.github.zapretkvn.android.apps.AppsUiState
+import io.github.zapretkvn.android.apps.CompanionApps
 import io.github.zapretkvn.android.apps.InstalledApp
 import io.github.zapretkvn.android.ui.AppPickerMode
 import io.github.zapretkvn.core.designsystem.Spacing
@@ -91,6 +92,9 @@ fun AppPickerContent(
     }
     val blocked = mode == AppPickerMode.Blocked
     val showSuggestion = mode == AppPickerMode.VpnScope
+    val labels = remember(state.apps) { state.apps.associate { it.packageName to it.label } }
+    fun broughtBy(app: InstalledApp): String? =
+        if (mode != AppPickerMode.VpnScope) null else CompanionApps.broughtBy(app.packageName, selected)?.let { labels[it] ?: it }
 
     Scaffold(
         topBar = {
@@ -204,7 +208,7 @@ fun AppPickerContent(
                     model.suggested,
                     key = { "suggested-${it.packageName}" },
                     contentType = { "app" },
-                ) { app -> PickerRow(app, selected, showSuggestion, onToggle) }
+                ) { app -> PickerRow(app, selected, showSuggestion, broughtBy(app), onToggle) }
             }
 
             if (model.installed.isNotEmpty()) {
@@ -215,7 +219,7 @@ fun AppPickerContent(
                     model.installed,
                     key = { "app-${it.packageName}" },
                     contentType = { "app" },
-                ) { app -> PickerRow(app, selected, showSuggestion, onToggle) }
+                ) { app -> PickerRow(app, selected, showSuggestion, broughtBy(app), onToggle) }
             }
 
             if (!state.loading && state.error == null && model.isEmpty) {
@@ -246,6 +250,7 @@ private fun PickerRow(
     app: InstalledApp,
     selected: Set<String>,
     showSuggestion: Boolean,
+    broughtBy: String?,
     onToggle: (String, Boolean) -> Unit,
 ) {
     AppRow(
@@ -253,6 +258,7 @@ private fun PickerRow(
         selected = app.packageName in selected,
         onSelectedChange = { onToggle(app.packageName, it) },
         showSuggestion = showSuggestion,
+        broughtBy = broughtBy,
     )
     HorizontalDivider()
 }

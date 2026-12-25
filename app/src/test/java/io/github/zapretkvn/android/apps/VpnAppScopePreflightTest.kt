@@ -344,28 +344,6 @@ class VpnAppScopePreflightTest {
         assertEquals(setOf(GEMINI_PACKAGE, GOOGLE_APP_PACKAGE), packages)
     }
 
-    @Test
-    fun `existing Gemini selection gains the Google app unless the user blocked it`() {
-        assertEquals(
-            setOf(GEMINI_PACKAGE, GOOGLE_APP_PACKAGE, "com.discord"),
-            withGeminiCompanion(
-                allowed = setOf(GEMINI_PACKAGE, "com.discord"),
-                blocked = emptySet(),
-            ),
-        )
-        assertEquals(
-            setOf(GEMINI_PACKAGE),
-            withGeminiCompanion(
-                allowed = setOf(GEMINI_PACKAGE),
-                blocked = setOf(GOOGLE_APP_PACKAGE),
-            ),
-        )
-        assertEquals(
-            setOf("com.discord"),
-            withGeminiCompanion(allowed = setOf("com.discord"), blocked = emptySet()),
-        )
-    }
-
     private fun preflight(available: Set<String>) = VpnAppScopePreflight(
         ownPackageName = OWN_PACKAGE,
         packageAvailability = PackageAvailability { packageName ->

@@ -37,6 +37,8 @@ fun AppRow(
     selected: Boolean,
     onSelectedChange: (Boolean) -> Unit,
     showSuggestion: Boolean = true,
+    /** The name of the chosen app this one came along with ([CompanionApps]). */
+    broughtBy: String? = null,
 ) {
     Row(
         modifier = Modifier
@@ -63,7 +65,7 @@ fun AppRow(
                 fontFamily = FontFamily.Monospace,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            val note = appNote(app, showSuggestion)
+            val note = appNote(app, showSuggestion, broughtBy)
             if (note.isNotEmpty()) {
                 Text(
                     note,
@@ -76,7 +78,8 @@ fun AppRow(
     }
 }
 
-internal fun appNote(app: InstalledApp, showSuggestion: Boolean): String = buildList {
+internal fun appNote(app: InstalledApp, showSuggestion: Boolean, broughtBy: String? = null): String = buildList {
+    broughtBy?.let { add("Добавлено вместе с «$it»") }
     if (showSuggestion) app.suggestion?.let { add("Рекомендуем: $it") }
     if (app.system) add("Системное")
     if (!app.enabled) add("Отключено в Android")
