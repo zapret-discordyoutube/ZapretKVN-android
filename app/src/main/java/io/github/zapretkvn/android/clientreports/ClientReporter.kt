@@ -101,6 +101,8 @@ internal class ClientReporter(
     private val enabled: Boolean = ClientReportSwitch.enabled(),
     /** Reports v4 `core_err`: the core's error lines of session [generation] about outbound [tag] (the runtime error journal). */
     private val coreErrors: (generation: Long, tag: String) -> List<String> = { _, _ -> emptyList() },
+    /** The fingerprint of the key of the line [tag] in the profile on the screen (`key_fp` of a complaint, the same value as in the reports). */
+    private val keyOf: suspend (tag: String) -> String = { "" },
 ) : ServiceLines {
     /** The path check of a failed line got an answer from somewhere else past the VPN: the internet of this device works, the line does not. */
     @Volatile var onInternetProven: (() -> Unit)? = null
@@ -846,7 +848,8 @@ internal class ClientReporter(
         scope.launch {
             runCatching {
                 val network = runCatching { context().cleaned().networkType }.getOrNull().orEmpty()
-                complaints.add(record.copy(networkType = network, networkToken = tokens.current(networkKey(), at)))
+                val key = runCatching { keyOf(tag) }.getOrDefault("")
+                complaints.add(record.copy(keyFp = key, networkType = network, networkToken = tokens.current(networkKey(), at)))
                 log("client-report: жалоба на сервер записана: ${problem.code}${resource?.let { "/" + it.code }.orEmpty()}")
                 flushing.lock()
                 try {

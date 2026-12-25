@@ -119,8 +119,8 @@ There is no timer: `ClientReporter.askLineMarks` is called by the events of the 
 servers, a line opened) and asks only when the copy is older than 10 to 15 minutes (a minute after no answer at all).
 
 «⋮» of a line of the service opens `ServerLineSheet`: the state, when it was checked and «Сообщить о проблеме» (the reason is the second
-tap). The record is `complaint` schema 1 (`Complaint.kt`): the line, the reason, whether the person was connected through it, our last ping
-and speed if they are younger than an hour, and for «Другое» one typed line cleaned to 100 characters (a control or an invisible
+tap). The record is `complaint` schema 1 (`Complaint.kt`): the line, the reason, whether the person was connected through it, the fingerprint of
+its key (`key_fp`, the value of the reports), our last ping and speed if they are younger than an hour, and for «Другое» one typed line cleaned to 100 characters (a control or an invisible
 character would make the intake refuse the batch). It is written to `client-reports/complaints.jsonl` first and leaves the file only when
 the intake took or refused it, so a complaint made without a network goes with the next connection. It never shares a batch with another
 kind. `ReportChecks.lineMarksLive` turns both on (intake live 2026-12-25 14:48, `/v1/lines` 14:54 MSK).

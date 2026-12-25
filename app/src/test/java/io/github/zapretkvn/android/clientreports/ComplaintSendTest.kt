@@ -67,7 +67,7 @@ class ComplaintSendTest {
 
     private fun reporter() = ClientReporter(
         root = folder.root, appVersion = "0.7.19", scope = CoroutineScope(Dispatchers.Unconfined), serverIds = ids,
-        directConnection = ::Intake, tunnelConnection = { null }, networkKey = { null }, log = {}, now = { now }, enabled = true,
+        directConnection = ::Intake, tunnelConnection = { null }, networkKey = { null }, log = {}, now = { now }, enabled = true, keyOf = { tag -> if (tag == TAG) "0123456789ab" else "" },
     )
 
     @Before
@@ -92,6 +92,7 @@ class ComplaintSendTest {
         assertEquals("сайт банка", sent.single().getValue("words").jsonPrimitive.content)
         assertEquals("gafam", sent.single().getValue("server_id").jsonPrimitive.content)
         assertFalse("zero is no measurement", "speed_kbit" in sent.single())
+        assertEquals("the key of the line, as in the reports", "0123456789ab", sent.single().getValue("key_fp").jsonPrimitive.content)
         assertFalse(File(folder.root, "complaints.jsonl").exists())
     }
 

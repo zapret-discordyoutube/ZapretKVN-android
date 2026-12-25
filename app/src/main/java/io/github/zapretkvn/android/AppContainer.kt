@@ -400,6 +400,11 @@ class AppContainer(
                 .sortedBy { it.lastSeenEpochMillis }
                 .map { it.failure.message }
         },
+        keyOf = { tag ->
+            uiSettingsStore.settings.first().activeProfileId?.let { id ->
+                io.github.zapretkvn.android.clientreports.KeyCredential.fingerprint(io.github.zapretkvn.android.config.ParsedConfig.parse(profileStore.read(id).json), tag)
+            }.orEmpty()
+        },
     ).also { reporter ->
         // A crash, native crash or ANR of an earlier run goes once as an app error (vpnbot «app_error live» 2026-11-20).
         runCatching {
