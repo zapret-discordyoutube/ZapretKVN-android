@@ -1,6 +1,5 @@
 # ADB/device checks actually run for one release (create-release-bundle.sh).
 # The first non-comment line must be "tag: vMAJOR.MINOR.PATCH"; for any other tag the default attestation is used.
-tag: v0.7.22
+tag: v0.7.23
 Release attestation: host-verified; phone emulator (API 36, x86_64) ADB-verified on a debug build of these sources; physical device not tested for this tag.
-Эмулятор телефона, API 36, настоящие серверы и своя сеть Tailscale (25.12.2026): первое соединение с домашним сервером после включения VPN 0,03-0,12 с, до исправления 5,1 с и 24 с. QR-код для входа прочитан с экрана в обеих темах.
-AmneziaWG в эмуляторе: ответили 4 настоящих сервера из 4, через WARP 5 запусков из 6 (один завис без ответа и не повторился). Ядро на Linux amd64, настоящий Cloudflare WARP, порты 500 и 2408, по 20 запусков: до правки 4 из 20 дольше 5 с, после 0 из 20. На телеприставке не проверено.
+Эмулятор телефона, API 36, настоящие серверы и своя сеть Tailscale (25.12.2026): имя домашнего сервера, запрошенное сразу после включения VPN, открылось с первого запроса за 0,13 с, соединение по адресу 0,02-0,11 с. Ожидание имён проверено тестом ядра.
