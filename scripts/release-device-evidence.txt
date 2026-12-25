@@ -1,6 +1,5 @@
 # ADB/device checks actually run for one release (create-release-bundle.sh).
 # The first non-comment line must be "tag: vMAJOR.MINOR.PATCH"; for any other tag the default attestation is used.
-tag: v0.7.21
-Release attestation: host-verified; run on an Android 16 emulator (x86_64, API 36); the causes were measured on a physical Pixel (Android 17) with 0.7.20, this tag itself was not run on a physical device.
-Эмулятор, настоящая подписка, прямая дорога к адресам сервиса молча закрыта, 20 запусков: отметки серверов через VPN за 1,9 с (медиана), худшее 3,0 с. Версия 0.7.20 в тех же условиях: 126,5 с.
-Настоящий телефон с 0.7.20 (25.12.2026): имя домашнего сервера, спрошенное в первую секунду после включения VPN, не находилось ещё пять минут, в журнале видна причина.
+tag: v0.7.22
+Release attestation: host-verified; phone emulator (API 36, x86_64) ADB-verified on a debug build of these sources; physical device not tested for this tag.
+Эмулятор телефона, API 36, настоящие серверы и своя сеть Tailscale (25.12.2026): первое соединение с домашним сервером после включения VPN 0,03-0,12 с, до исправления 5,1 с и 24 с. QR-код для входа прочитан с экрана в обеих темах.

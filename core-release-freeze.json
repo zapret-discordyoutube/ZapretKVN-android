@@ -2,9 +2,9 @@
   "schema": 1,
   "releases": {
     "windows": "1.0.12",
-    "android": "v0.7.21"
+    "android": "v0.7.22"
   },
-  "checked_at_utc": "2026-12-25T18:16:23.985991+00:00",
+  "checked_at_utc": "2026-12-25T19:24:51.896675+00:00",
   "amnezia": {
     "id": "amnezia",
     "repository": "amnezia-vpn/amneziawg-go",
@@ -43,19 +43,14 @@
       "runtime/amnezia/go.sum": "77a60fc0283a2e791bda761901212184eb1418a90971cf55373f069934a9a778"
     },
     "android": {
-      "core.properties": "f47a812433f01a82f7b42e1a48b511213be245b1735bedec45b51d97a56529e2",
-      "core-patches/series.sha256": "bf928ab71dd38012bc34f7b3dd5d9a119e30bd3d9702367e298bd3e9c8730f0f",
+      "core.properties": "560bdf4e51ba5d883009453ac5c0173b7e0aa0587c2b03b79bda61fbffef1d7c",
+      "core-patches/series.sha256": "35dd5a536e0a7780699f6fcd50e8e67a2a450848e10ac1911831885e4c4a0550",
       "core-patches/0005-official-amnezia-wg-unified.patch": "cf1d25182ff5c3eb49ffe7a57c98f83a90d3135054245523f13e6cea273e8a9e"
     }
   },
   "patch_change": {
-    "carried_from_android": "v0.7.17",
+    "carried_from_android": "v0.7.21",
     "owner_decision": "2026-12-14",
-    "reason": "core patches 0053 (times of a flow) and 0054 (a server switch that keeps the open connections) on the same core versions; the same code goes to Windows 1.0.22 (flow-times.patch, selector-keep.patch)"
-  },
-  "hold": {
-    "carried_from_android": "v0.7.20",
-    "owner_decision": "2026-12-02",
-    "reason": "upstream core moved on and the patch series is not ported yet; the verified core pair is carried over"
+    "reason": "core patches 0055 (a login just confirmed is not thrown away) and 0056 (the path to a Tailscale device is found before the first handshake) on the same core versions; Tailscale lives in the core on Android only, so Windows has no such code"
   }
 }
