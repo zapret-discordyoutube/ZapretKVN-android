@@ -74,6 +74,23 @@ class RuntimeMaskingTest {
         assertTrue(MaskingServerKeys.logLine(true, ready.masking)!!.contains("изменено серверов: 2"))
     }
 
+    /** The real AmneziaWG config of the test person carries junk and I1 of its own. */
+    @Test
+    fun `a config with its own junk keeps it under the common set and takes a set chosen for it`() {
+        fun run(settings: MaskingSettings) = RuntimeConfigBuilder.build(
+            ParsedConfig.parse(RealSubscription.awgProfile),
+            options = RuntimeConfigOptions(masking = settings, maskingServerKeys = mapOf("amneziawg-out" to "p|awg")),
+        ) as RuntimeConfigResult.Ready
+        fun RuntimeConfigResult.Ready.jc() = (entry("endpoints", "amneziawg-out")["amnezia"] as JsonObject)["jc"].toString()
+        val own = run(MaskingSettings.OFF).jc()
+        val common = run(MaskingSettings(enabled = true, global = MaskingPresets.wireGuardMoreJunk.masking))
+        assertEquals(own, common.jc())
+        assertEquals(0, common.masking.changed)
+        assertTrue(common.masking.notes.values.flatten().contains(MaskingApplier.OWN_MASKING))
+        val chosen = run(MaskingSettings(enabled = true, overrides = mapOf("p|awg" to MaskingOverride.Custom(MaskingPresets.wireGuardMoreJunk.masking))))
+        assertEquals("6", chosen.jc())
+    }
+
     @Test
     fun `per server off is honoured by the runtime key`() {
         val keys = mapOf("wg" to "p|wg", "de" to "p|de")

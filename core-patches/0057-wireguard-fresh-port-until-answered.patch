@@ -1,0 +1,362 @@
+diff --git a/transport/wireguard/android_client_bind.go b/transport/wireguard/android_client_bind.go
+index de39083f..fed42849 100644
+--- a/transport/wireguard/android_client_bind.go
++++ b/transport/wireguard/android_client_bind.go
+@@ -2,11 +2,13 @@ package wireguard
+ 
+ import (
+ 	"context"
++	"errors"
+ 	"fmt"
+ 	"net"
+ 	"net/netip"
+ 	"sync"
+ 	"sync/atomic"
++	"syscall"
+ 	"time"
+ 
+ 	awgConn "github.com/amnezia-vpn/amneziawg-go/v3/conn"
+@@ -37,6 +39,8 @@ type AndroidClientBind struct {
+ 	connectAddr netip.AddrPort
+ 	listenPort  uint16
+ 	race        *familyRace
++	fresh       freshPort
++	freshSend   sync.Mutex
+ }
+ 
+ // useFamilyRace sends the first handshake to both address families of the
+@@ -61,6 +65,7 @@ func (b *AndroidClientBind) Open(port uint16) ([]awgConn.ReceiveFunc, uint16, er
+ 	b.closed.Store(false)
+ 	b.bindCtx, b.bindDone = context.WithCancel(b.ctx)
+ 	b.listenPort = port
++	b.fresh.restart(b.isConnect && port == 0)
+ 	if b.race != nil {
+ 		b.race.restart()
+ 	}
+@@ -142,6 +147,9 @@ func (b *AndroidClientBind) receiveCore(packets [][]byte, sizes []int, setEndpoi
+ 	}
+ 	n, address, err := conn.ReadFrom(packets[0])
+ 	if err != nil {
++		if !b.closed.Load() && (b.replaced(conn) || errors.Is(err, syscall.ECONNREFUSED) && b.sendFromFreshPort(conn, "refused")) {
++			return 0, nil
++		}
+ 		b.dropConn(conn)
+ 		if b.closed.Load() {
+ 			return 0, net.ErrClosed
+@@ -150,6 +158,7 @@ func (b *AndroidClientBind) receiveCore(packets [][]byte, sizes []int, setEndpoi
+ 		b.waitRetry()
+ 		return 0, nil
+ 	}
++	b.fresh.answered()
+ 	sizes[0] = n
+ 	source := M.SocksaddrFromNet(address).Unwrap().AddrPort()
+ 	if b.race != nil {
+@@ -163,6 +172,7 @@ func (b *AndroidClientBind) Close() error {
+ 	if b.closed.Swap(true) {
+ 		return nil
+ 	}
++	b.fresh.restart(false)
+ 	if b.bindDone != nil {
+ 		b.bindDone()
+ 	}
+@@ -187,6 +197,9 @@ func (b *AndroidClientBind) Send(buffers [][]byte, endpoint awgConn.Endpoint) er
+ }
+ 
+ func (b *AndroidClientBind) sendCore(buffers [][]byte, destination netip.AddrPort) error {
++	if b.fresh.handshake(buffers, destination, b.sendAfterSilence) {
++		b.dropConn(b.current())
++	}
+ 	conn, err := b.connect()
+ 	if err != nil {
+ 		return err
+@@ -201,6 +214,11 @@ func (b *AndroidClientBind) sendCore(buffers [][]byte, destination netip.AddrPor
+ 		delivered := false
+ 		for _, target := range targets {
+ 			if _, writeErr := conn.WriteTo(buffer, net.UDPAddrFromAddrPort(target)); writeErr != nil {
++				// The reader may have met the refusal first: the handshake is on its
++				// way from another port already.
++				if b.isConnect && b.replaced(conn) && !b.closed.Load() || errors.Is(writeErr, syscall.ECONNREFUSED) && b.sendFromFreshPort(conn, "refused") {
++					return nil
++				}
+ 				err = writeErr
+ 			} else {
+ 				delivered = true
+diff --git a/transport/wireguard/fresh_port.go b/transport/wireguard/fresh_port.go
+new file mode 100644
+index 00000000..9b1d3622
+--- /dev/null
++++ b/transport/wireguard/fresh_port.go
+@@ -0,0 +1,143 @@
++package wireguard
++
++import (
++	"errors"
++	"net"
++	"net/netip"
++	"sync"
++	"syscall"
++	"time"
++)
++
++const (
++	// freshPortSilence is how long the first handshake may stay unanswered
++	// before it is sent again from another port. The engine makes a new one
++	// after five seconds; a start has room for two or three of those.
++	freshPortSilence = 2500 * time.Millisecond
++	// freshPortLimit bounds the ports one handshake may use after refusals.
++	freshPortLimit = 8
++)
++
++// freshPort keeps the first handshake of a connection until the server
++// answers, so that it can be sent again from another local port.
++//
++// A flow (our port and the server's address) may be dead as a whole: measured
++// on 2026-12-25 with Cloudflare WARP, about one start in four got «port
++// unreachable» for its port and never an answer on it, while the next port was
++// answered in 50 ms. A filter on the way judges a flow the same way. The
++// protocol is untouched: the engine makes the packets, the bind only chooses
++// the port they leave from, and only until the first answer.
++type freshPort struct {
++	access  sync.Mutex
++	active  bool
++	packets [][]byte
++	target  netip.AddrPort
++	ports   int
++	timer   *time.Timer
++}
++
++// restart begins a connection without an answer; active is false where the
++// port is not ours to choose.
++func (f *freshPort) restart(active bool) {
++	f.access.Lock()
++	defer f.access.Unlock()
++	f.active = active
++	f.forget()
++}
++
++func (f *freshPort) forget() {
++	f.packets, f.ports = nil, 0
++	if f.timer != nil {
++		f.timer.Stop()
++		f.timer = nil
++	}
++}
++
++// answered ends it: the flow carries packets both ways.
++func (f *freshPort) answered() {
++	f.access.Lock()
++	defer f.access.Unlock()
++	if f.active {
++		f.active = false
++		f.forget()
++	}
++}
++
++// handshake keeps the packets of a send and reports whether an earlier one
++// stayed without an answer, in which case this one leaves from a new port.
++func (f *freshPort) handshake(buffers [][]byte, target netip.AddrPort, silent func()) bool {
++	f.access.Lock()
++	defer f.access.Unlock()
++	if !f.active {
++		return false
++	}
++	again := f.packets != nil
++	f.forget()
++	f.packets, f.target = make([][]byte, len(buffers)), target
++	for index, buffer := range buffers {
++		f.packets[index] = append([]byte(nil), buffer...)
++	}
++	f.timer = time.AfterFunc(freshPortSilence, silent)
++	return again
++}
++
++// take returns the packets to send once more; none when the server has
++// answered or the handshake has used its ports.
++func (f *freshPort) take() ([][]byte, netip.AddrPort) {
++	f.access.Lock()
++	defer f.access.Unlock()
++	if !f.active || f.ports >= freshPortLimit {
++		return nil, netip.AddrPort{}
++	}
++	f.ports++
++	return f.packets, f.target
++}
++
++func (b *AndroidClientBind) current() net.PacketConn {
++	b.connAccess.Lock()
++	defer b.connAccess.Unlock()
++	return b.conn
++}
++
++// replaced reports that conn is no longer the socket of the bind.
++func (b *AndroidClientBind) replaced(conn net.PacketConn) bool {
++	return b.current() != conn
++}
++
++func (b *AndroidClientBind) sendAfterSilence() {
++	if conn := b.current(); conn != nil && !b.closed.Load() {
++		b.sendFromFreshPort(conn, "no answer")
++	}
++}
++
++// sendFromFreshPort replaces conn and sends the unanswered handshake again,
++// from one port after another while they are refused. False: nothing to send or
++// the ports of this handshake are used up.
++func (b *AndroidClientBind) sendFromFreshPort(conn net.PacketConn, reason string) bool {
++	b.freshSend.Lock()
++	defer b.freshSend.Unlock()
++	for {
++		if b.replaced(conn) {
++			return true
++		}
++		packets, target := b.fresh.take()
++		if len(packets) == 0 {
++			return false
++		}
++		b.dropConn(conn)
++		next, err := b.connect()
++		if err != nil {
++			return false
++		}
++		b.logger.Info("wireguard handshake again from a new port: ", reason)
++		for _, packet := range packets {
++			if _, err = next.WriteTo(packet, net.UDPAddrFromAddrPort(target)); err != nil {
++				break
++			}
++		}
++		if !errors.Is(err, syscall.ECONNREFUSED) {
++			return err == nil
++		}
++		conn, reason = next, "refused"
++	}
++}
+diff --git a/transport/wireguard/fresh_port_test.go b/transport/wireguard/fresh_port_test.go
+new file mode 100644
+index 00000000..ecef727e
+--- /dev/null
++++ b/transport/wireguard/fresh_port_test.go
+@@ -0,0 +1,124 @@
++//go:build linux
++
++package wireguard
++
++import (
++	"context"
++	"net"
++	"sync"
++	"testing"
++	"time"
++
++	metaConn "github.com/amnezia-vpn/amneziawg-go/v3/conn"
++	"github.com/sagernet/sing/common/logger"
++	M "github.com/sagernet/sing/common/metadata"
++
++	"github.com/stretchr/testify/require"
++)
++
++type portDialer struct {
++	access sync.Mutex
++	ports  []int
++}
++
++func (d *portDialer) DialContext(ctx context.Context, _ string, destination M.Socksaddr) (net.Conn, error) {
++	conn, err := (&net.Dialer{}).DialContext(ctx, "udp4", destination.String())
++	if err == nil {
++		d.access.Lock()
++		d.ports = append(d.ports, conn.LocalAddr().(*net.UDPAddr).Port)
++		d.access.Unlock()
++	}
++	return conn, err
++}
++
++func (d *portDialer) ListenPacket(context.Context, M.Socksaddr) (net.PacketConn, error) {
++	return nil, net.ErrClosed
++}
++
++func (d *portDialer) dials() int {
++	d.access.Lock()
++	defer d.access.Unlock()
++	return len(d.ports)
++}
++
++func startBind(t *testing.T, server string) (*AndroidClientBind, *portDialer, metaConn.Endpoint, chan string) {
++	dialer := &portDialer{}
++	bind := NewAndroidClientBind(context.Background(), logger.NOP(), dialer, []peerConfig{{endpoint: M.ParseSocksaddr(server).AddrPort()}})
++	receivers, _, err := bind.Open(0)
++	require.NoError(t, err)
++	t.Cleanup(func() { bind.Close() })
++	endpoint, err := bind.ParseEndpoint(server)
++	require.NoError(t, err)
++	received := make(chan string, 8)
++	go func() {
++		packets, sizes, endpoints := [][]byte{make([]byte, 64)}, make([]int, 1), make([]metaConn.Endpoint, 1)
++		for {
++			count, receiveErr := receivers[0](packets, sizes, endpoints)
++			if receiveErr != nil {
++				return
++			}
++			if count == 1 {
++				received <- string(packets[0][:sizes[0]])
++			}
++		}
++	}()
++	return bind, dialer, endpoint, received
++}
++
++func wait(t *testing.T, received chan string, limit time.Duration) string {
++	t.Helper()
++	select {
++	case answer := <-received:
++		return answer
++	case <-time.After(limit):
++		t.Fatal("no answer")
++		return ""
++	}
++}
++
++// The kernel's own «port unreachable»: the port of the server is closed when
++// the handshake leaves and opens while the bind goes on trying.
++func TestFreshPortAfterARefusal(t *testing.T) {
++	probe, err := net.ListenPacket("udp4", "127.0.0.1:0")
++	require.NoError(t, err)
++	address := probe.LocalAddr().String()
++	require.NoError(t, probe.Close())
++	bind, dialer, endpoint, _ := startBind(t, address)
++	require.NoError(t, bind.Send([][]byte{[]byte("junk"), []byte("initiation")}, endpoint))
++	require.Eventually(t, func() bool { return dialer.dials() >= freshPortLimit }, 5*time.Second, 5*time.Millisecond, "a refused port is left at once")
++	time.Sleep(100 * time.Millisecond)
++	require.LessOrEqual(t, dialer.dials(), freshPortLimit+2, "a server that is really closed is not hammered")
++}
++
++// The flow of the first port is dead (as a filter or a balancer makes it), the
++// second one is answered; the answered port then stays.
++func TestFreshPortAfterSilenceAndThePortThatAnsweredStays(t *testing.T) {
++	server, err := net.ListenPacket("udp4", "127.0.0.1:0")
++	require.NoError(t, err)
++	defer server.Close()
++	go func() {
++		buffer, dead := make([]byte, 64), ""
++		for {
++			n, from, readErr := server.ReadFrom(buffer)
++			if readErr != nil {
++				return
++			}
++			if dead == "" {
++				dead = from.String()
++			}
++			if from.String() != dead && string(buffer[:n]) != "junk" {
++				_, _ = server.WriteTo([]byte("re:"+string(buffer[:n])), from)
++			}
++		}
++	}()
++	bind, dialer, endpoint, received := startBind(t, server.LocalAddr().String())
++	require.NoError(t, bind.Send([][]byte{[]byte("junk"), []byte("initiation")}, endpoint))
++	require.Equal(t, "re:initiation", wait(t, received, freshPortSilence+2*time.Second))
++	require.Equal(t, 2, dialer.dials())
++	for range 3 {
++		require.NoError(t, bind.Send([][]byte{[]byte("data")}, endpoint))
++		require.Equal(t, "re:data", wait(t, received, 2*time.Second))
++	}
++	time.Sleep(freshPortSilence + 200*time.Millisecond)
++	require.Equal(t, 2, dialer.dials(), "a connection that was answered keeps its port")
++}

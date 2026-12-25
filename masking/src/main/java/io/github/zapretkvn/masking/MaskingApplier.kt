@@ -2,7 +2,9 @@ package io.github.zapretkvn.masking
 
 import io.github.zapretkvn.masking.merge.MaskingMerge
 import io.github.zapretkvn.masking.merge.MaskingSettings
+import io.github.zapretkvn.masking.model.MaskingOverride
 import io.github.zapretkvn.masking.model.ServerShape
+import io.github.zapretkvn.masking.model.WireGuardMasking
 import io.github.zapretkvn.masking.singbox.SingboxFragmentRules
 import io.github.zapretkvn.masking.wireguard.WireGuardMaskingRules
 import io.github.zapretkvn.masking.xray.XrayShapingRules
@@ -38,13 +40,32 @@ object MaskingApplier {
             val tag = (entry["tag"] as? JsonPrimitive)?.content
             val shape = shapeOf(entry) ?: return@map entry
             val effective = MaskingMerge.effective(settings, tag?.let(serverKey), shape)
-            val (updated, entryNotes) = applyOne(entry, effective, shape)
+            val key = tag?.let(serverKey)
+            val (updated, entryNotes) = if (keepsOwn(entry, shape) && effective.masking.wireguard != null && settings.overrideFor(key) !is MaskingOverride.Custom) {
+                entry to effective.notes + OWN_MASKING
+            } else {
+                applyOne(entry, effective, shape)
+            }
             if (tag != null && entryNotes.isNotEmpty()) notes[tag] = entryNotes
             if (updated != entry) changed++
             updated
         }
         return Applied(JsonArray(result), notes, changed)
     }
+
+    /**
+     * A WireGuard config that came with junk packets or signatures of its own keeps them: whoever made it matched them to its
+     * server and to the filters on the way, and the common set put over them broke configs that work in AmneziaWG (a TV box
+     * with WARP configs, 2026-12-25). A set chosen for exactly this server still wins.
+     */
+    private fun keepsOwn(entry: JsonObject, shape: ServerShape): Boolean {
+        if (shape.core != ServerShape.Core.Amnezia) return false
+        val own = entry["amnezia"] as? JsonObject ?: return false
+        return WireGuardMasking.SIGNATURE_KEYS.any { !own.string(it).isNullOrBlank() } ||
+            ((own["jc"] as? JsonPrimitive)?.content?.toLongOrNull() ?: 0L) > 0L
+    }
+
+    const val OWN_MASKING = "В конфиге есть своя маскировка, общая к нему не применяется."
 
     private fun applyOne(entry: JsonObject, effective: MaskingMerge.Effective, shape: ServerShape): Pair<JsonObject, List<String>> {
         val notes = effective.notes.toMutableList()
