@@ -216,7 +216,22 @@ data class ServiceMarkUi(val word: String, val known: String, val tone: Tone)
 
 /** The marks of a line, the worst first; no marks = «Хорошо». [checked]: «3 мин назад», «в 18:40» for old ones; then [from] is «18:40». */
 @Immutable
-data class ServiceNoteUi(val marks: List<ServiceMarkUi>, val checked: String, val from: String? = null)
+data class ServiceNoteUi(
+    val marks: List<ServiceMarkUi>,
+    val checked: String,
+    val from: String? = null,
+    /** False: the service named only that the server goes away, so nothing is said about how it works. */
+    val known: Boolean = true,
+    /** The server will be switched off; stands beside the marks, never instead of them. */
+    val leaving: ServiceLeavingUi? = null,
+)
+
+/** [word]: «Скоро уйдёт»; [day]: «29.12», null while nobody named it. */
+@Immutable
+data class ServiceLeavingUi(val word: String, val day: String?) {
+    val text: String get() = if (day != null) "$word, $day" else word
+    val advice: String get() = if (day != null) "Сервер работает до $day. Выберите другой заранее." else "Сервер скоро уберут. Выберите другой заранее."
+}
 
 /** Rows with what the service says about them. A tag in [notes] is a line of ours; its value is null while nothing is known. */
 fun List<ServerGroupUi>.withService(notes: Map<String, ServiceNoteUi?>): List<ServerGroupUi> {
@@ -227,7 +242,7 @@ fun List<ServerGroupUi>.withService(notes: Map<String, ServiceNoteUi?>): List<Se
             rows = group.rows.map { row ->
                 if (row.tag !in notes) return@map row
                 val note = notes[row.tag]
-                val said = note?.marks.orEmpty().joinToString { it.word.lowercase() }
+                val said = (note?.marks.orEmpty().map { it.word } + listOfNotNull(note?.leaving?.text)).joinToString { it.lowercase() }
                 row.copy(ours = true, service = note, a11y = if (said.isEmpty()) row.a11y else "${row.a11y}, сервис сообщает: $said")
             },
         )

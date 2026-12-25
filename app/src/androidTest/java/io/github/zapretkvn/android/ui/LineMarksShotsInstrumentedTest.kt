@@ -26,6 +26,7 @@ import io.github.zapretkvn.android.ui.servers.RowPosition
 import io.github.zapretkvn.android.ui.servers.ServerLineSheet
 import io.github.zapretkvn.android.ui.servers.ServerRow
 import io.github.zapretkvn.android.ui.servers.ServerRowUi
+import io.github.zapretkvn.android.ui.servers.ServiceLeavingUi
 import io.github.zapretkvn.android.ui.servers.ServiceMarkUi
 import io.github.zapretkvn.android.ui.servers.ServiceNoteUi
 import io.github.zapretkvn.android.ui.servers.serverRowUi
@@ -59,7 +60,11 @@ class LineMarksShotsInstrumentedTest {
         Assume.assumeTrue("opt-in: -e kvnShots 1", InstrumentationRegistry.getArguments().getString("kvnShots") == "1")
         val names = shell("cat /data/local/tmp/kvn-shots-names").lines().map(String::trim).filter(String::isNotEmpty).distinct().take(pings.size)
         Assume.assumeTrue("real lines on the device", names.size >= 5)
-        val notes = listOf(note(), note(LineMark.Loses), note(), note(LineMark.Down), note(LineMark.Slow, LineMark.Loses), null, note())
+        val dated = ServiceLeavingUi("Скоро уйдёт", "29.12")
+        val notes = listOf(
+            note(), note(LineMark.Loses).copy(leaving = dated), note().copy(leaving = dated), note(LineMark.Down), note(LineMark.Slow, LineMark.Loses).copy(leaving = dated),
+            note().copy(known = false, leaving = ServiceLeavingUi("Скоро уйдёт", null)), note(),
+        )
         val rows: List<ServerRowUi> = names.mapIndexed { i, name ->
             serverRowUi(
                 "g", name, "vless", null, true,
@@ -96,6 +101,8 @@ class LineMarksShotsInstrumentedTest {
                     ServerLineSheet(row, reasons, progress, onComplain = { _, _, _ -> }, onSupport = {})
                 }
             }
+            sheet(rows[5], null)
+            save("$theme-line-leaving")
             sheet(rows[4], null)
             save("$theme-complaint")
             composeRule.onNodeWithTag("complaint-resource").performClick()

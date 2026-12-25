@@ -270,6 +270,8 @@ private fun serviceNotes(types: Map<String, String>, lines: io.github.zapretkvn.
                 state.marks.map { ServiceMarkUi(it.word, it.known, if (it.code == LineMark.Down.code) Tone.Bad else Tone.Warning) },
                 checked = if (state.old(now)) formatMoment(state.checkedAtMillis, now).let { if (it.length == 5) "в $it" else it } else formatAge(now - state.checkedAtMillis),
                 from = if (state.old(now)) formatMoment(state.checkedAtMillis, now) else null,
+                known = state.known,
+                leaving = state.leaving?.let { ServiceLeavingUi(it.word, it.dayAhead(now)) },
             )
         }
     }

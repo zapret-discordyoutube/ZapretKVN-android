@@ -160,4 +160,34 @@ class LineMarksTest {
         assertEquals("", ComplaintRecord.cleanWords(chars(0x20, 0x0A, 0x200B, 0xFEFF)))
         assertEquals(100, ComplaintRecord.cleanWords("я".repeat(300)).length)
     }
+
+    /** The live answer of reports.zapret.moe of 2026-12-26 01:46 MSK, cut to the leaving lines and three others. */
+    @Test
+    fun `a line on its way out keeps its marks and one nobody knows about has no state`() {
+        val real = checkNotNull(javaClass.getResource("/lines-leaving.real.json")).readText()
+        val book = LineMarksBook()
+        val at = 1_798_239_960_000L
+        assertTrue(book.onReply(200, real, "x", at))
+        val leaving = LineMarksBook.parseLeaving(real)
+        assertEquals(40, leaving.size)
+        val states = leaving.keys.map { book.stateOf(it, at)!! }
+        assertEquals(16, states.count { !it.known })
+        assertEquals(16, states.count { it.marks.isNotEmpty() })
+        assertEquals(6, states.count { it.leaving!!.dayAhead(at) == null })
+        val fourth = book.stateOf(ServerRef("4uk", "awg"), at)!!.leaving!!
+        assertEquals(1_798_675_200_000L, fourth.untilMillis)
+        assertEquals("Скоро уйдёт" to "31.12", fourth.word to fourth.dayAhead(at))
+        assertNull("the day has passed: it is not named", fourth.dayAhead(1_798_675_200_000L))
+        assertEquals("other lines stay", 3, LineMarksBook.parse(real)!!.keys.count { book.stateOf(it, at)!!.leaving == null })
+        book.onReply(503, null, null, at)
+        assertNull(book.stateOf(ServerRef("4uk", "awg"), at))
+    }
+
+    @Test
+    fun `a broken day or word does not spoil the mark`() {
+        val said = """{"v":1,"lines":[],"leaving_words":{"ru":" "},"leaving":[{"server_id":"gafam","product":"vless","leaves_at":"soon"},{"server_id":"rusina","product":"vless","leaves_at":-5},{"product":"vless"},7]}"""
+        assertEquals(setOf(LineLeaving("Скоро уйдёт", null)), LineMarksBook.parseLeaving(said).values.toSet())
+        assertEquals(2, LineMarksBook.parseLeaving(said).size)
+        assertTrue(LineMarksBook.parseLeaving(body).isEmpty())
+    }
 }

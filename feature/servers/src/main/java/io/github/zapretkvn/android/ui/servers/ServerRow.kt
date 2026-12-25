@@ -26,6 +26,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -208,12 +209,16 @@ fun ServerRow(
                 if (!compact) {
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.s), itemVerticalAlignment = Alignment.CenterVertically) {
                         if (!wide) LatencyWord(row.latency)
-                        row.service?.marks?.forEach { ServiceMark(it) }
+                        row.service?.marks?.forEach { ServiceMark(it.word, it.tone) }
+                        row.service?.leaving?.let { ServiceMark(it.text, Tone.Warning, ZapretIcons.Hourglass) }
                     }
                 }
             }
             // One line has room for the worst trouble only; all of them are behind «⋮».
-            if (compact) row.service?.marks?.firstOrNull()?.let { ServiceMark(it) }
+            if (compact) row.service?.let { note ->
+                val worst = note.marks.firstOrNull()
+                if (worst != null) ServiceMark(worst.word, worst.tone) else note.leaving?.let { ServiceMark(it.word, Tone.Warning, ZapretIcons.Hourglass) }
+            }
             if (compact) LatencyCompact(row.latency) else if (!wide) LatencyNumber(row.latency)
             if (onMore != null) {
                 IconButton(onClick = onMore, modifier = Modifier.size(MORE_SIZE).testTag("server-more")) {
@@ -237,14 +242,14 @@ private val MORE_SIZE = 40.dp
 
 /** One trouble the service names, with its own word: colour alone says nothing to many people. */
 @Composable
-private fun ServiceMark(mark: ServiceMarkUi) {
+private fun ServiceMark(word: String, tone: Tone, icon: ImageVector = ZapretIcons.Warning) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(2.dp),
         modifier = Modifier.testTag("server-mark"),
     ) {
-        Icon(ZapretIcons.Warning, contentDescription = null, tint = toneColor(mark.tone), modifier = Modifier.size(12.dp))
-        Text(mark.word, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = toneColor(mark.tone), maxLines = 1)
+        Icon(icon, contentDescription = null, tint = toneColor(tone), modifier = Modifier.size(12.dp))
+        Text(word, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = toneColor(tone), maxLines = 1)
     }
 }
 

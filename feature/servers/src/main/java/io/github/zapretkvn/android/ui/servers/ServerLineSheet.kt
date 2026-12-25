@@ -136,8 +136,12 @@ fun ServerLineSheet(
 @Composable
 private fun ServiceState(note: ServiceNoteUi) {
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs), modifier = Modifier.testTag("server-state")) {
-        if (note.marks.isEmpty()) StateLine(ZapretIcons.Ok, "Хорошо", Tone.Good)
+        if (note.known && note.marks.isEmpty()) StateLine(ZapretIcons.Ok, "Хорошо", Tone.Good)
         note.marks.forEach { StateLine(ZapretIcons.Warning, it.word, it.tone) }
+        note.leaving?.let {
+            StateLine(ZapretIcons.Hourglass, it.text, Tone.Warning)
+            Text(it.advice, style = MaterialTheme.typography.bodyMedium)
+        }
         Text(
             "По данным сервиса, проверено ${note.checked}",
             style = MaterialTheme.typography.bodySmall,

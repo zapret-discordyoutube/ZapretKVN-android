@@ -3,7 +3,10 @@ package io.github.zapretkvn.clientreports
 import java.io.ByteArrayInputStream
 import java.io.File
 import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.util.Base64
+import java.util.Locale
 import java.util.zip.GZIPInputStream
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -35,8 +38,21 @@ data class LineMark(val code: String, val word: String, val known: String = word
     }
 }
 
-/** The marks of one line; an empty list is «Хорошо». [checkedAtMillis]: when the service last confirmed them. */
-data class LineState(val marks: List<LineMark>, val checkedAtMillis: Long) {
+/** The server of this line will be switched off (`leaving` of the answer, 2026-12-26). [untilMillis]: the line works until then; null = nobody named the day. */
+data class LineLeaving(val word: String, val untilMillis: Long?) {
+    /** «29.12», the day in Moscow. A day that has passed is not named: the service has not taken the line off the list yet. */
+    fun dayAhead(nowMillis: Long): String? = untilMillis?.takeIf { it > nowMillis }?.let { DAY.format(Instant.ofEpochMilli(it)) }
+
+    private companion object {
+        val DAY: DateTimeFormatter = DateTimeFormatter.ofPattern("dd.MM", Locale.ROOT).withZone(ZoneId.of("Europe/Moscow"))
+    }
+}
+
+/**
+ * What is said about one line; no [marks] is «Хорошо», but only while [known]: a line that is only on its way out has no state at all.
+ * [checkedAtMillis]: when the service last confirmed it.
+ */
+data class LineState(val marks: List<LineMark>, val checkedAtMillis: Long, val leaving: LineLeaving? = null, val known: Boolean = true) {
     /** The service was not reached for a while: the screen says from when the marks are («данные от 18:40»). */
     fun old(nowMillis: Long): Boolean = nowMillis - checkedAtMillis > LineMarksBook.FRESH_MILLIS
 }
@@ -49,6 +65,7 @@ data class LineState(val marks: List<LineMark>, val checkedAtMillis: Long) {
  */
 class LineMarksBook(private val file: File? = null) {
     private var lines: Map<ServerRef, List<LineMark>> = emptyMap()
+    private var leaving: Map<ServerRef, LineLeaving> = emptyMap()
     private var checkedAt = 0L
 
     /** For `If-None-Match`; null = ask for the whole answer. */
@@ -61,7 +78,7 @@ class LineMarksBook(private val file: File? = null) {
     fun onReply(status: Int?, body: String?, newEtag: String?, nowMillis: Long): Boolean {
         when (status) {
             200 -> {
-                lines = parse(body) ?: return false
+                read(body) || return false
                 checkedAt = nowMillis
                 etag = newEtag?.takeIf(String::isNotBlank)
                 keep(body)
@@ -78,8 +95,9 @@ class LineMarksBook(private val file: File? = null) {
             }
             // The service does not know now: a kept etag would bring a 304 with nothing to show.
             503 -> {
-                val had = lines.isNotEmpty()
+                val had = lines.isNotEmpty() || leaving.isNotEmpty()
                 lines = emptyMap()
+                leaving = emptyMap()
                 checkedAt = 0L
                 etag = null
                 runCatching { file?.delete() }
@@ -97,7 +115,7 @@ class LineMarksBook(private val file: File? = null) {
     fun onCopy(text: String?, nowMillis: Long): Boolean {
         val (at, body) = readCopy(text) ?: return false
         if (at <= checkedAt || nowMillis - at > STALE_MILLIS) return false
-        lines = parse(body) ?: return false
+        read(body) || return false
         checkedAt = minOf(at, nowMillis)
         etag = null
         keep(body)
@@ -106,8 +124,19 @@ class LineMarksBook(private val file: File? = null) {
 
     /** null = nothing is said about this line now. */
     @Synchronized
-    fun stateOf(line: ServerRef, nowMillis: Long): LineState? =
-        if (checkedAt == 0L || nowMillis - checkedAt > STALE_MILLIS) null else lines[line]?.let { LineState(it, checkedAt) }
+    fun stateOf(line: ServerRef, nowMillis: Long): LineState? {
+        if (checkedAt == 0L || nowMillis - checkedAt > STALE_MILLIS) return null
+        val marks = lines[line]
+        val leaves = leaving[line]
+        return if (marks == null && leaves == null) null else LineState(marks.orEmpty(), checkedAt, leaves, known = marks != null)
+    }
+
+    /** False when it is not this contract: what we have stays. */
+    private fun read(body: String?): Boolean {
+        lines = parse(body) ?: return false
+        leaving = parseLeaving(body)
+        return true
+    }
 
     private var kept: String? = null
 
@@ -134,7 +163,7 @@ class LineMarksBook(private val file: File? = null) {
         runCatching {
             val root = Json.parseToJsonElement(file?.takeIf { it.isFile }?.readText() ?: return false) as JsonObject
             val body = root.text("body")
-            lines = parse(body) ?: return false
+            read(body) || return false
             checkedAt = (root["at"] as JsonPrimitive).longOrNull ?: return false
             etag = root.text("etag")
             kept = body
@@ -172,16 +201,35 @@ class LineMarksBook(private val file: File? = null) {
             val result = LinkedHashMap<ServerRef, List<LineMark>>()
             for (entry in list) {
                 val fields = entry as? JsonObject ?: continue
-                val id = fields.text("server_id")?.takeIf(ClientReportContract::isServerId) ?: continue
-                val product = fields.text("product")?.takeIf(ClientReportContract::isProduct) ?: continue
-                val via = fields.text("via").orEmpty()
-                if (via.isNotEmpty() && !ClientReportContract.isRelayKey(via)) continue
+                val line = lineOf(fields) ?: continue
                 val marks = fields["marks"] as? JsonArray ?: continue
                 val codes = marks.mapNotNull { (it as? JsonPrimitive)?.takeIf { mark -> mark.isString }?.content }
                 // The service sorts them, the worst first.
-                result[ServerRef(id, product, via)] = codes.distinct().mapNotNull(::mark)
+                result[line] = codes.distinct().mapNotNull(::mark)
             }
             return result
+        }
+
+        /** The lines whose servers are taken away: `leaving` (the line, `leaves_at` in seconds UTC when a day is named) with `leaving_words`. */
+        fun parseLeaving(body: String?): Map<ServerRef, LineLeaving> {
+            val root = runCatching { Json.parseToJsonElement(body.orEmpty()) as? JsonObject }.getOrNull() ?: return emptyMap()
+            val word = LineMark.of("leaving", (root["leaving_words"] as? JsonObject)?.text("ru"))?.word ?: "Скоро уйдёт"
+            return (root["leaving"] as? JsonArray).orEmpty().mapNotNull { entry ->
+                val fields = entry as? JsonObject ?: return@mapNotNull null
+                val line = lineOf(fields) ?: return@mapNotNull null
+                val until = (fields["leaves_at"] as? JsonPrimitive)?.longOrNull?.takeIf { it in 1..MAX_SECONDS }
+                line to LineLeaving(word, until?.times(1000))
+            }.toMap()
+        }
+
+        private const val MAX_SECONDS = 4_102_444_800L // 2100: a broken number is no day
+
+        /** The name of a line in the answer; null = not one of the contract. */
+        private fun lineOf(fields: JsonObject): ServerRef? {
+            val id = fields.text("server_id")?.takeIf(ClientReportContract::isServerId) ?: return null
+            val product = fields.text("product")?.takeIf(ClientReportContract::isProduct) ?: return null
+            val via = fields.text("via").orEmpty()
+            return if (via.isNotEmpty() && !ClientReportContract.isRelayKey(via)) null else ServerRef(id, product, via)
         }
 
         /** When the copy was last true, and the body of `/v1/lines`; null = not this contract (the entry page may answer with its HTML). */
