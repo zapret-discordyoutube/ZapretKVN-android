@@ -47,7 +47,9 @@ object FailureNotice {
         val name = if (line.isNotEmpty()) "«$line»: " else ""
         val code = AttemptOutcome.coreCode(facts)
         val neutral = checks["control_neutral"]
-        if (code == ReportChecks.NETWORK_LOST || (neutral != null && neutral.result != ReportChecks.ANSWERED)) {
+        // «unknown»: the check did not run (no address of the site, no road), so it proves nothing and nothing is claimed from it (owner 2026-12-25).
+        val notChecked = neutral?.result == ReportChecks.UNKNOWN
+        if (code == ReportChecks.NETWORK_LOST || (neutral != null && neutral.result != ReportChecks.ANSWERED && !notChecked)) {
             return Notice(NO_INTERNET, "connect", name + "нет интернета у вас: не открывается и обычный сайт мимо VPN. Проверьте подключение к сети.")
         }
         if (code.startsWith("LOCAL_")) return Notice(CORE_FAILED, "", name + "приложение не смогло запустить ядро на этом устройстве. Сервер тут ни при чём.")
@@ -55,6 +57,7 @@ object FailureNotice {
         val stage = stageOf(facts)
         if (!verdictText.isNullOrBlank()) return Notice(VERDICT, stage, name + verdictText.trim())
         val where = stageWords(stage)
-        return Notice(SERVER_SILENT, stage, name + "сервер не ответил" + (if (where.isNotEmpty()) " (этап: $where)" else "") + ". Проверяем на сервере, в чём причина…")
+        return Notice(SERVER_SILENT, stage, name + "сервер не ответил" + (if (where.isNotEmpty()) " (этап: $where)" else "") + "." +
+            (if (notChecked) " Проверить вашу сеть не удалось." else "") + " Проверяем на сервере, в чём причина…")
     }
 }

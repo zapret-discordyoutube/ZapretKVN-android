@@ -394,12 +394,12 @@ internal class SessionStarter(
         if (dnsMode == DnsMode.FromJson) {
             ConfigAnalyzer.dnsWarnings(effectiveConfig).forEach(controller::publishDiagnosticWarning)
         }
-        val installed = io.github.zapretkvn.android.apps.AndroidPackageAvailability(service.packageManager)
+        val onPhone = io.github.zapretkvn.android.apps.AndroidPackageAvailability(service.packageManager)
         // Also at a start without the screen (a tile, after a reboot): the service an app signs in through is on the same side of the VPN.
-        val followed = container.appSelectionStore.followCompanions(io.github.zapretkvn.android.apps.CompanionApps.ALL.filterTo(HashSet(), installed::isInstalled))
+        val followed = container.appSelectionStore.followCompanions(io.github.zapretkvn.android.apps.CompanionApps.ALL.filterTo(HashSet(), onPhone::isInstalled))
         if (followed.isNotEmpty()) RuntimeLog.app(4, "Приложения: вместе со своими приложениями через VPN пошли службы входа: ${followed.joinToString()}")
         if (uiSettings.tailscale) {
-            val joined = container.appSelectionStore.adoptKnownHome(io.github.zapretkvn.android.apps.HomeApps.KNOWN.filterTo(HashSet(), installed::isInstalled))
+            val joined = container.appSelectionStore.adoptKnownHome(io.github.zapretkvn.android.apps.HomeApps.KNOWN.filterTo(HashSet(), onPhone::isInstalled))
             if (joined.isNotEmpty()) RuntimeLog.app(4, "Tailscale: приложения для домашнего сервера сами получили доступ к домашним устройствам: ${joined.size}")
         }
         val appSelection = container.appSelectionStore.selection.first()

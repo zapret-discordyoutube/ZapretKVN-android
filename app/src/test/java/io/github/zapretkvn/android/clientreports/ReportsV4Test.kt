@@ -5,6 +5,7 @@ import io.github.zapretkvn.android.config.RealSubscription
 import io.github.zapretkvn.android.config.string
 import io.github.zapretkvn.android.diagnostics.RuntimeErrors
 import io.github.zapretkvn.clientreports.KeyFingerprint
+import io.github.zapretkvn.clientreports.ReportCheck
 import io.github.zapretkvn.clientreports.ReportChecks
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -128,6 +129,11 @@ class ReportsV4Test {
         assertTrue(io.github.zapretkvn.clientreports.FailureNotice.KEY_REFUSED in seen && io.github.zapretkvn.clientreports.FailureNotice.SERVER_SILENT in seen)
         val lost = io.github.zapretkvn.clientreports.FailureNotice.of("x", io.github.zapretkvn.clientreports.AttemptFacts(networkLost = true), emptyMap(), null)
         assertEquals(io.github.zapretkvn.clientreports.FailureNotice.NO_INTERNET, lost.code)
+        // The facts of the owner's report of 2026-12-25 22:57: both checks did not run, so nothing is claimed about the person's network.
+        val notRun = mapOf("control_front" to ReportCheck(ReportChecks.UNKNOWN, 0), "control_neutral" to ReportCheck(ReportChecks.UNKNOWN, 0))
+        val unsure = io.github.zapretkvn.clientreports.FailureNotice.of("x", io.github.zapretkvn.clientreports.AttemptFacts(coreCode = "TARGET_NETWORK_TIMEOUT"), notRun, null)
+        assertEquals(io.github.zapretkvn.clientreports.FailureNotice.SERVER_SILENT, unsure.code)
+        assertTrue("Проверить вашу сеть не удалось" in unsure.text && "нет интернета" !in unsure.text)
         val verdict = io.github.zapretkvn.clientreports.FailureNotice.of("x", io.github.zapretkvn.clientreports.AttemptFacts(coreCode = "TARGET_TLS_REJECTED"), emptyMap(), "Сервер недоступен из вашей сети.")
         assertEquals(io.github.zapretkvn.clientreports.FailureNotice.VERDICT, verdict.code)
         assertEquals("handshake", verdict.stage)
