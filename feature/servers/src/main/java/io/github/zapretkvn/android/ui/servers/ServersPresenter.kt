@@ -702,7 +702,7 @@ data class ProfileHeaderUi(
     val provider: ProviderLineUi? = null,
     /** A subscription with a link: the ⟳ refreshes it in one tap. */
     val refreshable: Boolean = false,
-    /** «18:40»: the service was not reached since then, the marks of the servers are from that time (owner 2026-12-25); null = fresh or none. */
+    /** «18:40»: the service was not reached since then, the marks of the servers are from that time (owner 2026-12-25, shown under the title of the tab); null = fresh or none. */
     val marksFrom: String? = null,
 )
 

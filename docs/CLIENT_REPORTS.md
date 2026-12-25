@@ -113,7 +113,7 @@ Speed = `bytes / active_ms`. `unanswered`: not a byte for 3 s after a request, a
 `GET /v1/lines` says what the service knows about its own lines: `down` «Не работает», `slow` «Замедлен», `loses` «Теряет пакеты», an
 empty list «Хорошо». `LineMarksBook` keeps the last answer and its ETag (weak tags are sent back as they came). A line the answer does
 not name has no mark, an unknown word is skipped, a 503 takes every mark off. Without an answer the last marks stay for a day, also after
-a restart (`client-reports/service-marks.json`); older than 30 minutes they say from when they are («Отметки серверов: данные от 18:40»). When
+a restart (`client-reports/service-marks.json`); older than 30 minutes they say from when they are («Отметки от 18:40» under the title of the tab, «проверено в 18:40» in the sheet of a server). When
 no name of the ingest answers on any road, the public copy beside the feed of names is read (gist `lines.json`, then the entry page
 `?format=lines`): `{"v":1,"at":"…Z","gz":"…"}`, inside the very body of `/v1/lines`; the ingest itself always wins over it. The phone puts no mark
 from its own measurements: the word beside the ping («быстро») is ours, the triangle is the service's. Nothing about the person is sent.

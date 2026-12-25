@@ -27,8 +27,6 @@ import io.github.zapretkvn.android.ui.servers.ServerLineSheet
 import io.github.zapretkvn.android.ui.servers.ServerRow
 import io.github.zapretkvn.android.ui.servers.ServerRowUi
 import io.github.zapretkvn.android.ui.servers.ServiceMarkUi
-import io.github.zapretkvn.android.ui.servers.ProfileHeaderCard
-import io.github.zapretkvn.android.ui.servers.ProfileHeaderUi
 import io.github.zapretkvn.android.ui.servers.ServiceNoteUi
 import io.github.zapretkvn.android.ui.servers.serverRowUi
 import io.github.zapretkvn.clientreports.ComplaintProblem
@@ -84,16 +82,15 @@ class LineMarksShotsInstrumentedTest {
                 }
                 save("$theme-server-marks${if (compact) "-compact" else ""}")
             }
-            // The service was not reached since 18:40: the list and the sheet say from when the marks are.
+            // The service was not reached since 18:40: the sheet says from when the marks are (the title of the tab too, seen in the real app).
             show(dark) {
                 Column(Modifier.safeDrawingPadding().padding(16.dp)) {
-                    ProfileHeaderCard(ProfileHeaderUi("VLESS", "543 сервера", null, 0, "обновлено 2 ч назад", protocols = "VLESS", refreshable = true, marksFrom = "18:40"), onChange = null, onRefresh = {})
                     rows.take(4).forEachIndexed { i, row ->
                         ServerRow(row.copy(kind = if (i % 2 == 0) "VLESS gRPC TLS" else "VLESS WS TLS"), if (i == 0) RowPosition.First else if (i == 3) RowPosition.Last else RowPosition.Middle, onClick = {}, compact = false, onMore = {})
                     }
                 }
             }
-            save("$theme-server-marks-old")
+            save("$theme-server-kinds")
             fun sheet(row: ServerRowUi, progress: ComplaintProgressUi?) = show(dark) {
                 ModalBottomSheet(onDismissRequest = {}, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
                     ServerLineSheet(row, reasons, progress, onComplain = { _, _, _ -> }, onSupport = {})

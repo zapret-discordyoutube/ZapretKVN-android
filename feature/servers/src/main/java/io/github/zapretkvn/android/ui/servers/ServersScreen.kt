@@ -146,7 +146,7 @@ fun ServersScreen(
             }
             ZapretTopBar(
                 title = "Серверы",
-                titleContent = activeName?.let { name -> { ServersTitle(name, actions.onOpenProfiles) } },
+                titleContent = activeName?.let { name -> { ServersTitle(listOfNotNull(content?.header?.marksFrom?.let { "Отметки от $it" }, name).joinToString(" · "), actions.onOpenProfiles) } },
                 actions = {
                     if (canSearch) {
                         IconButton(onClick = { searchOpen = true }, modifier = Modifier.testTag("servers-search-toggle")) {
