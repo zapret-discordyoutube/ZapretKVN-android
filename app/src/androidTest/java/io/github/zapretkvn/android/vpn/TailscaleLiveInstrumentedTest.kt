@@ -236,8 +236,8 @@ class TailscaleLiveInstrumentedTest {
         delay(2_000)
         shots("h2-question")
         if (installed(ASKED)) {
-            press("ntfy")
-            delay(500)
+            // One app: the question is about it and there is nothing to tick; several: a list.
+            if (row("«ntfy»") == null) { press("ntfy"); delay(500) }
             shots("h3-ticked")
             press("Пустить к домашним устройствам")
             withTimeout(60_000) { container.appSelectionStore.selection.first { ASKED in it.homePackages } }
@@ -336,13 +336,19 @@ class TailscaleLiveInstrumentedTest {
     }
 
     /** Presses the row with this title the way a screen reader does: no place on the screen is written down here. */
-    private fun press(title: String) {
+    private suspend fun press(title: String) {
+        var node = row(title)
+        // How far down a row stands depends on the cards above it.
+        repeat(4) { if (node == null) { shell("input swipe 540 1700 540 900 400"); delay(1_200); node = row(title) } }
+        while (node != null && !node.isClickable) node = node.parent
+        assertTrue("no row «$title»", node?.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK) == true)
+    }
+
+    private fun row(title: String): android.view.accessibility.AccessibilityNodeInfo? {
         fun find(at: android.view.accessibility.AccessibilityNodeInfo?): android.view.accessibility.AccessibilityNodeInfo? =
             if (at == null || at.text?.startsWith(title) == true || at.contentDescription?.startsWith(title) == true) at
             else (0 until at.childCount).firstNotNullOfOrNull { find(at.getChild(it)) }
-        var node = find(InstrumentationRegistry.getInstrumentation().uiAutomation.rootInActiveWindow)
-        while (node != null && !node.isClickable) node = node.parent
-        assertTrue("no row «$title»", node?.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK) == true)
+        return find(InstrumentationRegistry.getInstrumentation().uiAutomation.rootInActiveWindow)
     }
 
     private fun host(word: String) = Log.i(TAG, "HOST $word").let { }
