@@ -108,7 +108,8 @@ internal fun vlessLink(host: String, name: String, uuidDigit: Char = '1') =
     "vless://${uuidDigit.toString().repeat(8)}-1111-4111-8111-111111111111@$host:443?security=tls#$name"
 
 /** Ждёт условие в реальном времени (для кода, который уходит на настоящие потоки ввода-вывода). */
-internal suspend fun awaitCondition(timeoutMillis: Long = 10_000, condition: () -> Boolean) {
+/** The limit is a guard against a hang, not a speed limit: at a load of 61 on the build host 10 s were not enough (2026-12-26). */
+internal suspend fun awaitCondition(timeoutMillis: Long = 60_000, condition: () -> Boolean) {
     withContext(Dispatchers.Default) {
         withTimeout(timeoutMillis) {
             while (!condition()) delay(5)
