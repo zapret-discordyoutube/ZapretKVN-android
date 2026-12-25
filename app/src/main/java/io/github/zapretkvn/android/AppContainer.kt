@@ -178,6 +178,7 @@ class AppContainer(
         log = subscriptionFetchJournal::add,
         // Подписка сервиса Zapret VPN: её серверы показываются без адреса и без GeoIP.
         // Сбой записи отметки не должен ронять саму загрузку подписки.
+        onAccessLost = { url, renew, web -> subscriptionSourceStore.noteEnded(url, renew, web) },
         isService = { url -> runCatching { subscriptionSourceStore.isServiceUrl(url) }.getOrDefault(false) },
         onServiceMarker = { url, present ->
             if (present) subscriptionFetchJournal.add("subscription: ответ сервиса Zapret VPN — адреса скрыты, страна по флагу имени")

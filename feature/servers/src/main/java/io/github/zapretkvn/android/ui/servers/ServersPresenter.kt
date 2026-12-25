@@ -721,6 +721,10 @@ data class ProviderFacts(
     val webPageUrl: String = "",
     /** The host the subscription moved to by itself (shown for a few days). */
     val movedTo: String = "",
+    /** The service said that the access ended (not a date that passed: its own word). */
+    val ended: Boolean = false,
+    val renewUrl: String = "",
+    val renewWebUrl: String = "",
 )
 
 @Immutable
@@ -738,7 +742,12 @@ data class ProviderLineUi(
     val webPageUrl: String?,
     /** «Подписка переехала на new.host: ссылка обновлена сама». */
     val moved: String?,
+    val renew: RenewUi? = null,
 )
+
+/** «Подписка закончилась»: where the person pays, the bot and the cabinet for a phone without Telegram. */
+@Immutable
+data class RenewUi(val url: String, val webUrl: String)
 
 /** The provider line of the header; null when the provider said nothing. Pure, tested on real header values. */
 fun providerLine(facts: ProviderFacts?, nowEpochMillis: Long): ProviderLineUi? {
@@ -768,8 +777,9 @@ fun providerLine(facts: ProviderFacts?, nowEpochMillis: Long): ProviderLineUi? {
         supportUrl = facts.supportUrl.takeIf(String::isNotBlank),
         webPageUrl = facts.webPageUrl.takeIf(String::isNotBlank),
         moved = facts.movedTo.takeIf(String::isNotBlank)?.let { "Подписка переехала на $it: ссылка обновлена сама" },
+        renew = if (facts.ended) RenewUi(facts.renewUrl, facts.renewWebUrl) else null,
     )
-    return line.takeUnless { it.traffic == null && it.expires == null && it.announce == null && it.supportUrl == null && it.webPageUrl == null && it.moved == null }
+    return line.takeUnless { it.traffic == null && it.expires == null && it.announce == null && it.supportUrl == null && it.webPageUrl == null && it.moved == null && it.renew == null }
 }
 
 private const val DAY_MILLIS = 24L * 60 * 60 * 1000

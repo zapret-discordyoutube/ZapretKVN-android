@@ -16,6 +16,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -59,6 +60,8 @@ class ProfileActions(
     val onRefreshNow: (id: String) -> Unit = onRefresh,
     /** The provider's support or web page from the subscription line. */
     val onOpenUrl: (String) -> Unit = {},
+    /** «Продлить» of an ended subscription: the bot, or the cabinet without Telegram; the caller then looks by itself whether it was paid. */
+    val onRenew: (id: String, renew: RenewUi) -> Unit = { _, _ -> },
 )
 
 /**
@@ -159,6 +162,15 @@ private fun ProfileCard(card: ProfileCardUi, busy: Boolean, actions: ProfileActi
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                if (provider?.renew != null) {
+                    Text(
+                        "Подписка закончилась",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.testTag("subscriptions-ended-${card.id}"),
+                    )
+                    Text("Серверы и избранное сохранены. После оплаты всё вернётся само.", style = MaterialTheme.typography.bodySmall)
+                }
                 provider?.let { ProviderBlock(it, actions.onOpenUrl) }
             }
             ProfileMenu(card, busy, actions)
@@ -170,6 +182,9 @@ private fun ProfileCard(card: ProfileCardUi, busy: Boolean, actions: ProfileActi
                 modifier = Modifier.fillMaxWidth().padding(start = RADIO_COLUMN),
                 horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
             ) {
+                provider?.renew?.let { renew ->
+                    Button(onClick = { actions.onRenew(card.id, renew) }, modifier = Modifier.testTag("subscriptions-renew-${card.id}")) { Text("Продлить") }
+                }
                 if (card.refreshable) {
                     TextButton(onClick = { actions.onRefreshNow(card.id) }, enabled = !busy, modifier = Modifier.testTag("subscriptions-refresh-${card.id}")) {
                         Icon(ZapretIcons.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))

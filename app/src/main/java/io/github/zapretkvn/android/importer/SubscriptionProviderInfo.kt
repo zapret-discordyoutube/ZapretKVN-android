@@ -34,6 +34,11 @@ data class SubscriptionProviderInfo(
     /** Set by the store, not by a reply: the host the subscription moved to by itself, shown for a few days. */
     val movedNotice: String = "",
     val movedAtMillis: Long = 0,
+    /** Set by the store: when the service answered that the access ended; 0 = it did not. The next good answer clears it with the pages below. */
+    val endedAtMillis: Long = 0,
+    /** Where the person pays: the bot, and the cabinet for a phone without Telegram. */
+    val renewUrl: String = "",
+    val renewWebUrl: String = "",
 ) {
     val usedBytes: Long get() = uploadBytes.coerceAtLeast(0) + downloadBytes.coerceAtLeast(0)
     val isEmpty: Boolean get() = this == EMPTY

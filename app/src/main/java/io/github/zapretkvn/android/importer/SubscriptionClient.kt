@@ -58,6 +58,8 @@ class HttpSubscriptionFetcher(
     private val log: (String) -> Unit = {},
     // Ответ подписки получен: url источника и есть ли в ответе заголовок [SERVICE_HEADER].
     private val onServiceMarker: (url: String, present: Boolean) -> Unit = { _, _ -> },
+    /** `access_lost`, with the pages where the person pays (null = not named). */
+    private val onAccessLost: (url: String, renewUrl: String?, renewWebUrl: String?) -> Unit = { _, _, _ -> },
     /** The link answered as our own service before ([onServiceMarker]). */
     private val isService: (url: String) -> Boolean = { false },
     // `profile-update-interval` of the reply (hours, null = not sent): the background pass refetches that link at least this often (Windows does the same).
@@ -225,7 +227,10 @@ class HttpSubscriptionFetcher(
             if (reply.status !in 200..299) {
                 track.status = reply.status
                 // The service said it plainly: no talk of a refused client. The stored servers stay (owner 2026-12-26: a plain word, not an error).
-                if (reply.outcome.equals(OUTCOME_ACCESS_LOST, ignoreCase = true)) throw ImportException(ACCESS_LOST_MESSAGE)
+                if (reply.outcome.equals(OUTCOME_ACCESS_LOST, ignoreCase = true)) {
+                    runCatching { onAccessLost(source.url, reply.renewUrl, reply.renewWebUrl) }
+                    throw ImportException(ACCESS_LOST_MESSAGE)
+                }
                 throw ImportException(
                     FetchJudge.answeredMessage(
                         reply.status,
@@ -269,6 +274,8 @@ class HttpSubscriptionFetcher(
         val providerHeaders: Map<String, String> = emptyMap(),
         /** The value of [OUTCOME_HEADER]: what the service of the subscription decided. */
         val outcome: String? = null,
+        val renewUrl: String? = null,
+        val renewWebUrl: String? = null,
     )
 
     /**
@@ -289,7 +296,7 @@ class HttpSubscriptionFetcher(
             headers.forEach { (name, value) -> connection.setRequestProperty(name, value) }
             val status = connection.responseCode
             val names = connection.headerFields.orEmpty().keys.filterNotNull().toSet()
-            if (status !in 200..299) return Reply(status, names, connection.getHeaderField("Location"), null, outcome = connection.getHeaderField(OUTCOME_HEADER))
+            if (status !in 200..299) return Reply(status, names, connection.getHeaderField("Location"), null, outcome = connection.getHeaderField(OUTCOME_HEADER), renewUrl = connection.getHeaderField(RENEW_HEADER), renewWebUrl = connection.getHeaderField(RENEW_WEB_HEADER))
             if (connection.contentLengthLong > MAX_IMPORT_BYTES) return Reply(status, names, null, null)
             connection.inputStream.use { input ->
                 val output = ByteArrayOutputStream()
@@ -363,6 +370,11 @@ class HttpSubscriptionFetcher(
         const val UPDATE_INTERVAL_HEADER = "profile-update-interval"
         const val OUTCOME_HEADER = "X-VPnBot-Outcome"
         const val OUTCOME_ACCESS_LOST = "access_lost"
+        const val RENEW_HEADER = "X-VPnBot-Renew"
+        const val RENEW_WEB_HEADER = "X-VPnBot-Renew-Web"
+        /** Until the service names the pages itself (agreed 2026-12-26). The label says only which app the person came from. */
+        const val RENEW_BOT = "https://telegram.me/zapretvpns_bot?start=renew_kvn_android"
+        const val RENEW_CABINET = "https://lk.zapret.moe/tariffs"
         const val ACCESS_LOST_MESSAGE = "Подписка закончилась. Продлите её в боте. Список серверов сохранён."
 
         /** The header's hours, or null when it is missing or not a positive whole number (a week at most: a bigger value is a provider's typo, not a reason to stop refreshing). */
@@ -416,6 +428,23 @@ class SubscriptionSourceStore(
      * bound to [url] gets the new link, the old one becomes its backup and the header shows «Подписка переехала на …» (owner 2026-12-13:
      * switch by itself, like Happ). Returns the ids of the moved profiles. Blocking, called from the fetch (IO thread).
      */
+    /** The service answered `access_lost`: the last known facts stay, the servers are not touched. Pages other than https are not taken. */
+    fun noteEnded(url: String, renewUrl: String?, renewWebUrl: String?, nowMillis: Long = System.currentTimeMillis()) = runBlocking {
+        mutex.withLock {
+            val hash = urlHash(url) ?: return@withLock
+            val stored = readInfos()
+            val previous = stored[hash] ?: SubscriptionProviderInfo.EMPTY
+            fun page(raw: String?, spare: String) = raw?.trim()?.takeIf { it.startsWith("https://", ignoreCase = true) && it.length <= 300 } ?: spare
+            writeInfos(
+                stored + (hash to previous.copy(
+                    endedAtMillis = previous.endedAtMillis.takeIf { it > 0 } ?: nowMillis,
+                    renewUrl = page(renewUrl, HttpSubscriptionFetcher.RENEW_BOT),
+                    renewWebUrl = page(renewWebUrl, HttpSubscriptionFetcher.RENEW_CABINET),
+                )),
+            )
+        }
+    }
+
     fun noteProviderInfo(url: String, info: SubscriptionProviderInfo, nowMillis: Long = System.currentTimeMillis()): Set<String> = runBlocking {
         mutex.withLock {
             val hash = urlHash(url) ?: return@withLock emptySet()
@@ -683,6 +712,7 @@ class SubscriptionSourceStore(
                 // Records written before 0.6.103 have no "traffic": they came only from lines with a counter.
                 hasTraffic = ((o["traffic"] ?: o["usage"]) as? JsonPrimitive)?.contentOrNull == "true",
                 movedNotice = text("moved"), movedAtMillis = long("moved_at"),
+                endedAtMillis = long("ended"), renewUrl = text("renew"), renewWebUrl = text("renew_web"),
             )
         }.toMap()
     }
@@ -699,6 +729,7 @@ class SubscriptionSourceStore(
                     if (i.supportUrl.isNotEmpty()) put("support", i.supportUrl)
                     if (i.webPageUrl.isNotEmpty()) put("web", i.webPageUrl)
                     if (i.movedNotice.isNotEmpty()) { put("moved", i.movedNotice); put("moved_at", i.movedAtMillis) }
+                    if (i.endedAtMillis > 0) { put("ended", i.endedAtMillis); put("renew", i.renewUrl); put("renew_web", i.renewWebUrl) }
                 }
             }
         }
