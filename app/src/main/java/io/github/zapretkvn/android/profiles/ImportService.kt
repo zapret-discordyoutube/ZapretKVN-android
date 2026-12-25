@@ -161,20 +161,54 @@ internal class ImportService(
         }
     }
 
+    /** The servers of [candidate] the core takes and what [build] made of them; the refused ones are named in a warning. */
+    private suspend fun <T> accepted(
+        candidate: ImportCandidate.Managed,
+        json: (T) -> String,
+        build: suspend (ImportCandidate.Managed) -> T,
+    ): Pair<ImportCandidate.Managed, T> {
+        var current = candidate
+        val dropped = mutableListOf<ManagedServer>()
+        while (true) {
+            val built = build(current)
+            val text = json(built)
+            val result = withContext(ioDispatcher) { validator.validate(text) }
+            if (result !is ConfigValidationResult.Invalid) {
+                if (dropped.isEmpty()) return current to built
+                val name = SecretRedactor.redactInline(RefusedServers.warning(dropped))
+                return current.copy(importWarnings = current.importWarnings + name) to built
+            }
+            val left = result.refusedOutbound?.takeIf { dropped.size < RefusedServers.MAX }?.let { index ->
+                withContext(defaultDispatcher) { RefusedServers.without(current.servers, text, index) }
+            } ?: throw ImportException(result.message)
+            dropped += current.servers - left.toSet()
+            current = current.copy(servers = left)
+        }
+    }
+
     /** Разбирает [request], применяет к серверным ссылкам маршрутизацию по умолчанию и проверяет итог ядром. */
     suspend fun preview(request: ImportRequest, profiles: List<ProfileMetadata>): ImportPreviewState {
-        val candidate = withContext(defaultDispatcher) {
+        val parsed = withContext(defaultDispatcher) {
             ImportParser.parse(request.raw, request.source, request.suggestedName)
         }
-        val baseJson = candidate.toJson()
-        val quiet = quietRawJson(candidate, baseJson)
-        val json = if (candidate is ImportCandidate.Managed) {
+        val quiet: QuietOutbounds.JsonResult
+        val candidate: ImportCandidate
+        val json: String
+        if (parsed is ImportCandidate.Managed) {
             val installed = installRuleSets()
-            withContext(defaultDispatcher) { withDefaultRouting(baseJson, installed) }
+            val (servers, built) = accepted(parsed, { it }) { list ->
+                withContext(defaultDispatcher) { withDefaultRouting(list.toJson(), installed) }
+            }
+            candidate = servers
+            json = built
+            quiet = QuietOutbounds.JsonResult(built, emptyList())
         } else {
-            quiet.json
+            candidate = parsed
+            quiet = quietRawJson(parsed, parsed.toJson())
+            json = quiet.json
+            requireValid(json)
         }
-        requireValid(json)
+        val baseJson = candidate.toJson()
         val appendTargets = if (candidate is ImportCandidate.Managed && candidate.servers.size == 1) {
             managedProfiles(profiles)
         } else {
@@ -217,22 +251,37 @@ internal class ImportService(
         val raw = fetch(binding.source)
         // The fetch may have moved the profile to a new link (the provider's `new-url`, a link changed in the bot): what is written later must not bring the old one back.
         val subscription = subscriptionSourceStore.binding(profileId)?.source ?: binding.source
-        val candidate = withContext(defaultDispatcher) {
+        val parsed = withContext(defaultDispatcher) {
             ImportParser.parse(raw, ProfileSource.Url, stored.metadata.name)
         }
         if (binding.isSplit) {
-            return splitRefreshPreview(profileId, binding, subscription, candidate, profiles)
+            // One server per profile: the list as a whole is asked first, so a refused row does not stop the refresh of the others.
+            val usable = if (parsed is ImportCandidate.Managed) accepted(parsed, { it }) { it.toJson() }.first else parsed
+            return splitRefreshPreview(profileId, binding, subscription, usable, profiles)
         }
-        val quiet = quietRawJson(candidate, candidate.toJson())
-        val candidateJson = quiet.json
-        val update = when {
-            candidate is ImportCandidate.Managed && ManagedProfileEditor.isManaged(stored.json) ->
-                ManagedProfileEditor.refreshServers(stored.json, candidate.servers)
-            candidate is ImportCandidate.RawJson ->
-                ManagedProfileEditor.preserveSelectorDefaults(stored.json, candidateJson)
-            else -> ManagedProfileUpdate(candidateJson, selectedTag = "", selectionChanged = false)
+        val quiet = quietRawJson(parsed, parsed.toJson())
+        val candidate: ImportCandidate
+        val update: ManagedProfileUpdate
+        if (parsed is ImportCandidate.Managed) {
+            val managed = ManagedProfileEditor.isManaged(stored.json)
+            val (servers, built) = accepted(parsed, ManagedProfileUpdate::json) { list ->
+                if (managed) {
+                    ManagedProfileEditor.refreshServers(stored.json, list.servers)
+                } else {
+                    ManagedProfileUpdate(list.toJson(), selectedTag = "", selectionChanged = false)
+                }
+            }
+            candidate = servers
+            update = built
+        } else {
+            candidate = parsed
+            update = if (parsed is ImportCandidate.RawJson) {
+                ManagedProfileEditor.preserveSelectorDefaults(stored.json, quiet.json)
+            } else {
+                ManagedProfileUpdate(quiet.json, selectedTag = "", selectionChanged = false)
+            }
+            requireValid(update.json)
         }
-        requireValid(update.json)
         return ImportPreviewState(
             suggestedName = stored.metadata.name,
             sourceDescription = SecretRedactor.redactInline(subscription.url),
