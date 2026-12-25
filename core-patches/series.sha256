@@ -56,3 +56,4 @@ f5324e71b709a98e79b0488a0b456d80af03a2dae3a9dc3d765cf6d2ccf22204  core-patches/0
 d9822797d118055d9a183f06e5aede828d6b62101776af1b810efb831b86288c  core-patches/0056-tailscale-path-before-handshake.patch
 acf01ac3bb752532c4813be4df0186c35a8b036237c92296c1fae475c0aa7145  core-patches/0057-wireguard-fresh-port-until-answered.patch
 2853df91dea3a614f965df4eb6ce5bd0eaf8225de9563faa3902007c28780647  core-patches/0058-tailscale-names-after-a-start.patch
+6807a1b50f903a2d070af9af8c75e6ed9b12782efd8d41dd4c6f602d7b27ab04  core-patches/0059-server-gate.patch

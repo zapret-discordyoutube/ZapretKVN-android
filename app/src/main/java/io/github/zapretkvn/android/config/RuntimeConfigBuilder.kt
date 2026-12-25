@@ -380,6 +380,7 @@ object RuntimeConfigBuilder {
             ?.let { QuietOutbounds.apply(it).outbounds }
             ?.let(::enableManagedInterrupt)
             ?.let(::applyDefaultUtls)
+            ?.let(ServerGate::mark)
         var runtimeEndpoints = root["endpoints"] as? JsonArray
         options.bootstrapHost?.let { overlay ->
             val outboundMatch = runtimeOutbounds?.hasTaggedEntry(overlay.outboundTag) == true
