@@ -125,7 +125,8 @@ class FullLineLiveInstrumentedTest {
         val download = stream("/data/local/tmp/kvnget -rate 60000 -bytes 15000000 https://dl.google.com/go/go1.22.0.linux-amd64.tar.gz")
         val moved = withTimeoutOrNull(4 * 60_000L) { while (selected() != free) delay(500); System.currentTimeMillis() - leftAt }
         assertNotNull("the full line was not left: ${describe()}", moved)
-        assertTrue(describe(), logs().any { "открытые не обрываются" in it })
+        // the selection is seen before the new server passed its check and the move was committed
+        assertNotNull("the move was not committed: ${describe()}", withTimeoutOrNull(60_000) { while (logs().none { "открытые не обрываются" in it }) delay(200); true })
         assertEquals("the pick stays the person's", pick, container.failbackStore.get(profile.id)?.pickId)
         val fresh = shell("/data/local/tmp/kvnget https://www.gstatic.com/generate_204")
         assertEquals("a new connection goes through the third line", "204", fresh)

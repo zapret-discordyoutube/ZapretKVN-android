@@ -1,5 +1,5 @@
 # ADB/device checks actually run for one release (create-release-bundle.sh).
 # The first non-comment line must be "tag: vMAJOR.MINOR.PATCH"; for any other tag the default attestation is used.
-tag: v0.7.17
+tag: v0.7.18
 Release attestation: host-verified; phone emulator (API 36, x86_64) ADB-verified on a debug build of these sources; physical device not tested for this tag.
-Эмулятор телефона, API 36, против настоящего кода программы для Windows и сервера SOCKS5 (25.12.2026): устаревший вход через компьютер обновляется после неудачного подключения и до первого подключения. Узел Tailscale проверен отдельно, настоящим ядром и настоящим сервером Tailscale: только IPv4-адреса.
+Эмулятор телефона, API 36, три настоящих сервера (25.12.2026): программа сама уходит с перегруженного сервера на свободный, открытая загрузка 15 МБ при этом доходит до конца. Времена соединений с настоящим узлом YouTube измеряются верно.
