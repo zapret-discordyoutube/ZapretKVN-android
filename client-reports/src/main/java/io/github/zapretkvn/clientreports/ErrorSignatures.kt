@@ -25,6 +25,9 @@ data class ErrorGroup(
     val firstMillis: Long,
     val lastMillis: Long,
     val sample: String,
+    /** The type and the severity of the error ([ProblemCatalog]); they travel when the intake takes them ([ErrorSignatures.carriesProblem]). */
+    val category: String = "",
+    val severity: String = "",
 )
 
 /**
@@ -36,6 +39,7 @@ data class ErrorGroup(
  */
 object ErrorSignatures {
     const val SCHEMA = 2
+    const val SCHEMA_TYPED = 3
     const val MAX_GROUPS = 200
     const val MAX_SAMPLE_BYTES = 1024
     const val MAX_TEXT_CHARS = 300
@@ -51,6 +55,13 @@ object ErrorSignatures {
      */
     @Volatile
     var live: Boolean = System.getProperty("zapret.kvn.app_error_v2") != "0"
+
+    /**
+     * category and severity are app_error schema 3; the intake takes it from 2026-12-28 18:00 MSK (c_m0ioo1n8ee), before its «готово» the
+     * records go as schema 2 without them. The JVM property `zapret.kvn.app_error_v3=1` turns it on.
+     */
+    @Volatile
+    var carriesProblem: Boolean = System.getProperty("zapret.kvn.app_error_v3") == "1"
 
     private val url = Regex("""(?i)[a-z][a-z0-9+.-]*://\S+""")
     private val ipv6 = Regex("""(?i)(?<![0-9a-f:.])(?=[0-9a-f:]*(?:::|[a-f]|(?:[0-9a-f]*:){3}))(?:[0-9a-f]{0,4}:){2,7}[0-9a-f]{0,4}(?![0-9a-f:.])""")
@@ -146,7 +157,8 @@ object ErrorSignatures {
     ): JsonObject = buildJsonObject {
         val g = pending.group
         put("kind", AppErrors.KIND)
-        put("schema", SCHEMA)
+        val typed = carriesProblem && g.sig != OVERFLOW && g.category.isNotEmpty() && g.severity.isNotEmpty()
+        put("schema", if (typed) SCHEMA_TYPED else SCHEMA)
         put("install_id", installId)
         put("report_id", pending.reportId)
         put("app", buildJsonObject {
@@ -163,6 +175,10 @@ object ErrorSignatures {
         put("error_kind", g.errorKind)
         put("source", cleanSource(g.source))
         put("level", g.level)
+        if (typed) {
+            put("category", g.category)
+            put("severity", g.severity)
+        }
         cleanName(g.type).takeIf(String::isNotEmpty)?.let { put("type", it) }
         put("where", buildJsonArray { g.where.take(MAX_WHERE).map(::cleanName).filter(String::isNotEmpty).forEach { add(JsonPrimitive(it)) } })
         put("text", printable(g.text))
@@ -218,6 +234,7 @@ class ErrorCollector(private val now: () -> Long = System::currentTimeMillis) {
         text: String,
         sample: String,
         atMillis: Long = now(),
+        problem: ProblemKind? = null,
     ): Boolean {
         if (errorKind !in ErrorSignatures.KINDS) return false
         val normalized = ErrorSignatures.normalize(text)
@@ -227,9 +244,16 @@ class ErrorCollector(private val now: () -> Long = System::currentTimeMillis) {
             if (open.isEmpty() && overflow == 0) openedAt = now()
             val known = open[sig]
             when {
-                known != null -> open[sig] = known.copy(count = known.count + 1, lastMillis = maxOf(known.lastMillis, atMillis))
+                known != null -> open[sig] = known.copy(
+                    count = known.count + 1,
+                    lastMillis = maxOf(known.lastMillis, atMillis),
+                    severity = problem?.severity?.code.orEmpty(),
+                )
                 open.size >= ErrorSignatures.MAX_GROUPS -> overflow++
-                else -> open[sig] = ErrorGroup(sig, errorKind, source, level, type, frames, normalized, 1, atMillis, atMillis, ErrorSignatures.cut(sample))
+                else -> open[sig] = ErrorGroup(
+                    sig, errorKind, source, level, type, frames, normalized, 1, atMillis, atMillis, ErrorSignatures.cut(sample),
+                    problem?.code.orEmpty(), problem?.severity?.code.orEmpty(),
+                )
             }
             return over()
         }
@@ -296,6 +320,7 @@ class ErrorGroupStore(private val file: File, private val now: () -> Long = Syst
                 sig = text("sig"), errorKind = text("error_kind"), source = text("source"), level = text("level"), type = text("type"),
                 where = (o["where"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.contentOrNull },
                 text = text("text"), count = number("count").toInt(), firstMillis = number("first"), lastMillis = number("last"), sample = text("sample"),
+                category = text("category"), severity = text("severity"),
             )
             Pending(text("id"), text("ver"), group).takeIf { ClientReportContract.isReportId(it.reportId) && group.sig.isNotEmpty() }
         }
@@ -322,6 +347,8 @@ class ErrorGroupStore(private val file: File, private val now: () -> Long = Syst
                             put("first", p.group.firstMillis)
                             put("last", p.group.lastMillis)
                             put("sample", p.group.sample)
+                            put("category", p.group.category)
+                            put("severity", p.group.severity)
                         })
                     }
                 })

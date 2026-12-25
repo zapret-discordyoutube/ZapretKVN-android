@@ -155,8 +155,31 @@ internal fun DiagnosticsRoute(deps: AppDependencies, nav: AppNavigation, padding
         onResolveSupportUrl = deps.resolveSupportUrl,
         onClearDnsCache = deps.vpn::clearDnsCache,
         installCode = deps.installCode,
+        problems = rememberProblemLines(deps),
+        onClearProblems = deps.problems.clear,
     )
 }
+
+@Composable
+private fun rememberProblemLines(deps: AppDependencies): List<ProblemLine> {
+    val version by deps.problems.version.collectAsStateWithLifecycle()
+    return remember(version) {
+        val format = java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.MEDIUM)
+        deps.problems.list().take(PROBLEMS_SHOWN).map { p ->
+            ProblemLine(
+                key = p.sig,
+                severity = io.github.zapretkvn.clientreports.ProblemCatalog.severityTitle(p.kind.severity),
+                bad = p.kind.severity > io.github.zapretkvn.clientreports.ProblemSeverity.Warning,
+                title = p.kind.title,
+                text = p.text,
+                count = p.count,
+                last = format.format(java.util.Date(p.lastMillis)),
+            )
+        }
+    }
+}
+
+private const val PROBLEMS_SHOWN = 30
 
 @Composable
 internal fun UpdatesRoute(deps: AppDependencies, padding: PaddingValues) {

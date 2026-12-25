@@ -19,7 +19,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
-/** The window of error signatures in the real [ClientReporter]: no timer, only what happens anyway closes it. The intake is the one stand-in. */
+/** The window of error signatures in the real [ClientReporter]: a new error goes at once (owner 2026-12-26), repeats wait; no timer, only what happens anyway closes a window. The intake is the one stand-in. */
 class ErrorWindowTest {
     @get:Rule
     val folder = TemporaryFolder()
@@ -53,15 +53,18 @@ class ErrorWindowTest {
     private fun ClientReporter.problem() = "outbound/vless[x]: dial tcp 203.0.113.7:443: i/o timeout".let { onProblem("log", "core", "ERROR", "", emptyList(), it, it) }
 
     @Test
-    fun theFirstErrorAfterFifteenMinutesSendsTheWindow() {
+    fun aNewErrorGoesAtOnceAndItsRepeatsWaitFifteenMinutes() {
         val reporter = reporter(folder.root)
         repeat(3) { reporter.problem() }
+        assertEquals(listOf(1), sent)
         clock += ErrorSignatures.WINDOW_MILLIS - 1
         reporter.problem()
-        assertEquals("inside the window nothing goes", emptyList<Int>(), sent)
+        assertEquals("inside the window nothing more goes", listOf(1), sent)
         clock += 1
         reporter.problem()
-        assertEquals(listOf(5), sent)
+        assertEquals(listOf(1, 4), sent)
+        val shown = reporter.problemList().single()
+        assertEquals(Triple("server.silent", 5, "error"), Triple(shown.kind.code, shown.count, shown.kind.severity.code))
     }
 
     @Test
@@ -69,9 +72,9 @@ class ErrorWindowTest {
         val reporter = reporter(folder.root)
         reporter.closeWindow()
         assertEquals("nothing noted, nothing sent", emptyList<Int>(), sent)
-        reporter.problem()
+        repeat(2) { reporter.problem() }
         reporter.closeWindow()
-        assertEquals(listOf(1), sent)
+        assertEquals(listOf(1, 1), sent)
     }
 
     /** The screen went away: the window is on the disk, so a killed process loses nothing and the next start sends it. */
@@ -80,21 +83,22 @@ class ErrorWindowTest {
         val reporter = reporter(folder.root)
         repeat(2) { reporter.problem() }
         reporter.saveWindow()
-        assertEquals("saving does not send", emptyList<Int>(), sent)
+        assertEquals("saving does not send", listOf(1), sent)
         assertTrue(File(folder.root, "error-groups.json").length() > 0)
+        assertEquals("the list of the page is on the disk too", 2, reporter(folder.root).apply { loadProblems() }.problemList().single().count)
         reporter(folder.root).flush()
-        assertEquals(listOf(2), sent)
+        assertEquals(listOf(1, 1), sent)
     }
 
     /** An ordinary send (a connection, the start of the app) takes a window that is over along. */
     @Test
     fun anOrdinarySendTakesAWindowThatIsOver() {
         val reporter = reporter(folder.root)
-        reporter.problem()
+        repeat(2) { reporter.problem() }
         reporter.flush()
-        assertEquals("an open window stays open", emptyList<Int>(), sent)
+        assertEquals("an open window stays open", listOf(1), sent)
         clock += ErrorSignatures.WINDOW_MILLIS
         reporter.flush()
-        assertEquals(listOf(1), sent)
+        assertEquals(listOf(1, 1), sent)
     }
 }

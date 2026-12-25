@@ -18,6 +18,7 @@ import java.util.Locale
 
 /** Ключи секций аккордеона. Нужны и для сохранения состояния, и для тестов. */
 object DiagnosticsSections {
+    const val Problems = "problems"
     const val Error = "error"
     const val Connect = "connect"
     const val Stop = "stop"
@@ -27,6 +28,18 @@ object DiagnosticsSections {
     const val CoreErrors = "core-errors"
     const val Overlay = "overlay"
 }
+
+/** One error or warning as the page shows it: what it is, how bad, how many times, when last. */
+@Immutable
+data class ProblemLine(
+    val key: String,
+    val severity: String,
+    val bad: Boolean,
+    val title: String,
+    val text: String,
+    val count: Int,
+    val last: String,
+)
 
 /** Сводка наверху экрана: «Всё в порядке» или «Есть проблемы: …». */
 @Immutable

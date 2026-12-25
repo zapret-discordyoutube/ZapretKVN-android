@@ -52,6 +52,28 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 @Composable
+private fun ProblemsContent(problems: List<ProblemLine>, onClear: () -> Unit) {
+    if (problems.isEmpty()) {
+        Text("Ошибок нет.", style = MaterialTheme.typography.bodyMedium)
+        return
+    }
+    problems.forEach { problem ->
+        Column(Modifier.fillMaxWidth().testTag("diagnostic-problem")) {
+            Text(
+                "${problem.severity} · ${problem.title}",
+                color = toneColor(if (problem.bad) Tone.Bad else Tone.Warning),
+                style = MaterialTheme.typography.titleSmall,
+            )
+            SelectionContainer {
+                Text(problem.text, style = MaterialTheme.typography.bodySmall, maxLines = 4, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            }
+            HintText(if (problem.count > 1) "${problem.last}, раз: ${problem.count}" else problem.last)
+        }
+    }
+    TextButton(onClick = onClear, modifier = Modifier.testTag("diagnostic-problems-clear")) { Text("Очистить список") }
+}
+
+@Composable
 fun DiagnosticsScreen(
     contentPadding: PaddingValues,
     appInfo: AppInfo,
@@ -65,6 +87,9 @@ fun DiagnosticsScreen(
     onResolveSupportUrl: suspend () -> String = { "" },
     /** The install's short code («KVN-3F9A-C21B-7E04»): a screenshot of it lets support find this install's reports and journals (owner 2026-12-07). */
     installCode: String = "",
+    /** Errors and warnings with a type and a severity, the worst first (owner 2026-12-26). */
+    problems: List<ProblemLine> = emptyList(),
+    onClearProblems: () -> Unit = {},
 ) {
     var toggled by rememberSaveable { mutableStateOf(emptyList<String>()) }
     var logsExpanded by rememberSaveable { mutableStateOf(false) }
@@ -83,6 +108,18 @@ fun DiagnosticsScreen(
     SettingsPageList(contentPadding, tag = "diagnostics-screen") {
         item(key = "summary", contentType = "summary") {
             SummaryCard(summary, vpnState, onCreateDiagnosticShare, onResolveSupportUrl)
+        }
+
+        item(key = DiagnosticsSections.Problems, contentType = "section") {
+            CollapsibleCard(
+                title = "Ошибки и предупреждения",
+                summary = problems.firstOrNull()?.let { "${it.severity} · ${it.title}" } ?: "Ошибок нет",
+                expanded = expanded(DiagnosticsSections.Problems),
+                onToggle = { onToggle(DiagnosticsSections.Problems) },
+                headerTag = "diagnostic-problems-toggle",
+            ) {
+                ProblemsContent(problems, onClearProblems)
+            }
         }
 
         if (installCode.isNotBlank()) item(key = "install-code", contentType = "install-code") {

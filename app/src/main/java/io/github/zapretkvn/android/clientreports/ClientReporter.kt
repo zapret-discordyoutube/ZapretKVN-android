@@ -168,6 +168,27 @@ internal class ClientReporter(
 
     /** Error signatures (app_error schema 2, [ErrorSignatures]): grouped for 15 minutes in memory, then on disk until the intake took them. */
     private val problems = ErrorCollector(now)
+    private val problemJournal = io.github.zapretkvn.clientreports.ProblemJournal(File(root, "problems.json"), now)
+    private val problemChanges = kotlinx.coroutines.flow.MutableStateFlow(0)
+
+    /** Changes when [problemList] does; the list itself is made only for a screen that looks at it. */
+    val problemVersion: kotlinx.coroutines.flow.StateFlow<Int> get() = problemChanges
+
+    /** «Ошибки и предупреждения» of the diagnostics page: the worst first (owner 2026-12-26). */
+    fun problemList(): List<io.github.zapretkvn.clientreports.Problem> = problemJournal.snapshot()
+
+    fun loadProblems() {
+        scope.launch {
+            problemJournal.load()
+            problemChanges.value++
+        }
+    }
+
+    fun clearProblems() {
+        problemJournal.clear()
+        problemChanges.value++
+        scope.launch { problemJournal.save() }
+    }
     private val errorGroups = ErrorGroupStore(File(root, "error-groups.json"), now)
     // «-2»: vpnbot's v2 (2026-11-19 19:37 UTC) no longer places a v1 value in any network, so one kept by an
     // older version is left behind and a fresh one is asked (the value itself stays opaque).
@@ -632,12 +653,16 @@ internal class ClientReporter(
     }
 
     /**
-     * One problem of the app itself: a journal line of level WARN or ERROR, a crash, an ANR. There is no timer: a window that has lasted 15
-     * minutes is closed by the next problem or the next send, and by the end of the VPN session or of the screen ([closeWindow], [saveWindow]).
+     * One problem of the app itself: a journal line of level WARN or ERROR, a crash, an ANR. A new one goes to the service at once with
+     * everything gathered by then (owner 2026-12-26), repeats wait for the window. There is no timer: a window that has lasted 15 minutes is
+     * closed by the next problem or the next send, and by the end of the VPN session or of the screen ([closeWindow], [saveWindow]).
      */
     fun onProblem(errorKind: String, source: String, level: String, type: String, where: List<String>, text: String, sample: String, atMillis: Long = now()) {
-        if (!enabled || !problems.note(errorKind, source, level, type, where, text, sample, atMillis)) return
-        closeWindow()
+        val catalog = io.github.zapretkvn.clientreports.ProblemCatalog
+        val problem = if (errorKind == "log") catalog.classify(level, source, text) else catalog.crash
+        val urgent = problemJournal.note(problem, errorKind, source, text, atMillis)
+        problemChanges.value++
+        if (enabled && (problems.note(errorKind, source, level, type, where, text, sample, atMillis, problem) || urgent)) closeWindow()
     }
 
     /** The open window goes to the disk and to the intake (the VPN session ended, or the window is over). */
@@ -645,6 +670,7 @@ internal class ClientReporter(
         if (!enabled) return
         scope.launch {
             runCatching {
+                problemJournal.save()
                 val groups = problems.take()
                 errorGroups.add(groups, app.version)
                 if (groups.isEmpty() || !ErrorSignatures.live) return@runCatching
@@ -656,7 +682,12 @@ internal class ClientReporter(
 
     /** The open window goes to the disk only (the app left the screen and may be killed): the next send takes it along. */
     fun saveWindow() {
-        if (enabled) scope.launch { runCatching { errorGroups.add(problems.take(), app.version) } }
+        scope.launch {
+            runCatching {
+                problemJournal.save()
+                if (enabled) errorGroups.add(problems.take(), app.version)
+            }
+        }
     }
 
     /** Crashes and exits of an earlier run, turned into app errors once ([AppErrorStore.seenUntil]). */

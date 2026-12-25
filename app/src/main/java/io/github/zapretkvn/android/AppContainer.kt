@@ -423,6 +423,7 @@ class AppContainer(
             )
         }
         // Every WARN and ERROR line of the journal is counted by its signature (contract errors-and-auto-logs-v2); the reporter's own lines are not its problem.
+        reporter.loadProblems()
         io.github.zapretkvn.android.diagnostics.RuntimeLog.onProblem = { record ->
             val said = io.github.zapretkvn.clientreports.ErrorSignatures.problemOf(record.layer.title, record.text)
             if (said != null && !said.startsWith("client-report:")) {

@@ -141,6 +141,7 @@ class MainActivity : ComponentActivity() {
             maskingTuner = container.maskingTuner,
             failureReport = container.clientReporter.failureReport,
             installCode = container.clientReporter.installCode,
+            problems = container.clientReporter.let { io.github.zapretkvn.android.ui.ProblemsPort(it.problemVersion, it::problemList, it::clearProblems) },
             lineResults = container.clientReporter.lineResults,
             sendFailureReport = container.clientReporter::forceReport,
             serviceLines = container.clientReporter,

@@ -82,6 +82,17 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.map
 
+/** «Ошибки и предупреждения»: the list is made only for a screen that looks at it, [version] says that it changed. */
+class ProblemsPort(
+    val version: kotlinx.coroutines.flow.StateFlow<Int>,
+    val list: () -> List<io.github.zapretkvn.clientreports.Problem>,
+    val clear: () -> Unit,
+) {
+    companion object {
+        val Empty = ProblemsPort(kotlinx.coroutines.flow.MutableStateFlow(0), { emptyList() }, {})
+    }
+}
+
 /**
  * Всё, что нужно интерфейсу от Activity: ViewModel, контроллеры и действия,
  * которые требуют системных разрешений (запуск VPN, установка обновления).
@@ -108,6 +119,8 @@ class AppDependencies(
     val maskingTuner: MaskingTuner,
     /** Проверка пути и отчёт о последнем отказе; кнопка «Отправить отчёт». */
     val failureReport: StateFlow<io.github.zapretkvn.android.clientreports.FailureReport?>,
+    /** Errors and warnings of the app with their type and severity, for the diagnostics page. */
+    val problems: ProblemsPort = ProblemsPort.Empty,
     /** The install's short code (ClientReporter.installCode), shown on the failure card and in Settings › Diagnostics. */
     val installCode: String = "",
     /** The last result of each line tried, newest first (owner order 2026-12-03). */
