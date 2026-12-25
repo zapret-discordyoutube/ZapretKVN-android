@@ -548,8 +548,8 @@ internal fun silenceHint(rows: List<ServerRowUi>): String? {
     val wentSilent = rows.count { it.latency.silentNow && it.latency.answeredBefore }
     val answering = rows.count { it.latency.band != null }
     if (wentSilent < WENT_SILENT_MIN || wentSilent < answering) return null
-    return "Серверы, отвечавшие раньше, молчат сейчас ($wentSilent): похоже, сервер или провайдер ограничил запросы " +
-        "с вашего адреса, либо пропала сеть. Подождите несколько минут, повторная проверка продолжит с непроверенных"
+    return "Серверы, отвечавшие раньше, молчат сейчас ($wentSilent). Так бывает при белых списках, без сети " +
+        "или когда сервер или провайдер ограничил запросы с вашего адреса"
 }
 
 private const val WENT_SILENT_MIN = 3

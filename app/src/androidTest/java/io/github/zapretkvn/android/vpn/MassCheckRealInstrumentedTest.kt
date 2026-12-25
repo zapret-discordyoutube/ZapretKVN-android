@@ -167,15 +167,13 @@ class MassCheckRealInstrumentedTest {
     }
 
     /**
-     * A line that goes silent: three real servers answer, twenty DEAD ones (real servers of the same subscription pointed at
-     * the closed port 9 of the device itself: the real core refuses, no invented outcome) do not. Since 0.6.120 the round runs
-     * in a random order with up to 4 in flight, so where the silence falls is not fixed; the dead ones share one host and so
-     * run one at a time. When 8 answers in a row are silent the round stops, says so, never starts another server, and a repeat
-     * press goes straight to the servers it never reached; when the random order never gives 8 in a row the round simply ends.
-     * Either way every server is answered, silent or untouched, and nothing is lost. One row in `mass-check-silent.json`.
+     * The shape of a white list: three real servers answer, twenty DEAD ones (real servers of the same subscription pointed at
+     * the closed port 9 of the device itself: the real core refuses, no invented outcome) do not. The dead ones share one host
+     * and so run one at a time. The round never stops by itself (owner 2026-12-25): it reaches every server and says how many
+     * answered.
      */
     @Test
-    fun aSilentStreakStopsTheRoundAndARepeatContinuesWithTheUntested() = runBlocking {
+    fun aRoundWhereAlmostEveryServerIsSilentReachesThemAll() = runBlocking {
         assumeTrue("opt-in: pass -e kvnMassCheck 1", enabled)
         val real = (ImportParser.parse(
             fetch(JSONObject(subscription()!!).getString("vless_subscription_url")), ProfileSource.Url,
@@ -189,7 +187,7 @@ class MassCheckRealInstrumentedTest {
         container.uiSettingsStore.setWarpEntryHop(false)
         val tags = ManagedProfileFactory.taggedServers(servers).map { it.tag }
         val profile = container.profileStore.create(
-            name = "silent streak", rawJson = ManagedProfileFactory.subscription(servers), source = ProfileSource.RawJson,
+            name = "almost all silent", rawJson = ManagedProfileFactory.subscription(servers), source = ProfileSource.RawJson,
         )
         created += profile.id
         val controller = container.vpnController
@@ -205,7 +203,7 @@ class MassCheckRealInstrumentedTest {
         controller.consumeMessage()
         controller.measureGroup(groupTag)
         val roundStarted = System.currentTimeMillis()
-        val stopMessage = withTimeout(MASS_CHECK_TIMEOUT_MILLIS) { controller.message.first { it != null } }
+        val doneMessage = withTimeout(MASS_CHECK_TIMEOUT_MILLIS) { controller.message.first { it != null } }
         withTimeout(60_000) {
             controller.selectorGroups.first { groups ->
                 groups.firstOrNull { it.tag == groupTag }?.let { group ->
@@ -218,34 +216,14 @@ class MassCheckRealInstrumentedTest {
         val silent = afterStop.count { it is LatencyProbeState.Failed }
         val untouched = afterStop.count { it == LatencyProbeState.NotTested }
 
-        val roundMillis = System.currentTimeMillis() - roundStarted
-        val stopped = stopMessage?.startsWith("Проверка остановлена") == true
-
-        // the repeat goes straight to the servers the stopped round never reached
-        var resumedTotal = -1
-        if (stopped && untouched > 0) {
-            controller.consumeMessage()
-            controller.measureGroup(groupTag)
-            resumedTotal = withTimeout(60_000) {
-                controller.selectorGroups.first { groups -> groups.firstOrNull { it.tag == groupTag }?.probeProgress?.running == true }
-            }.first { it.tag == groupTag }.probeProgress!!.relayTotal
-            controller.stopMeasuring(groupTag)
-        }
-
         File(context.getExternalFilesDir(null), "mass-check-silent.json").writeText(
-            JSONObject().put("servers", tags.size).put("stop_message", stopMessage).put("stopped", stopped)
-                .put("answered", answered).put("silent", silent).put("untouched", untouched)
-                .put("round_ms", roundMillis).put("resumed_total", resumedTotal).toString(2),
+            JSONObject().put("servers", tags.size).put("done_message", doneMessage).put("answered", answered).put("silent", silent)
+                .put("untouched", untouched).put("round_ms", System.currentTimeMillis() - roundStarted).toString(2),
         )
-        assertEquals("every server is answered, silent or untouched", tags.size, answered + silent + untouched)
-        if (stopped) {
-            assertTrue("a stop needs 8 silent in a row: $silent", silent >= 8)
-            assertTrue("a stop leaves servers untouched", untouched > 0)
-            assertEquals("the repeat continues with the untested only", untouched, resumedTotal)
-        } else {
-            assertEquals("a round that never stopped reached every server: $stopMessage", 0, untouched)
-            assertEquals("every real server answered", 3, answered)
-        }
+        assertEquals("the round reached every server: $doneMessage", 0, untouched)
+        assertEquals("every dead server is silent", DEAD, silent)
+        assertEquals("every real server answered", 3, answered)
+        assertEquals("Проверка закончена: ответили 3, не ответили $DEAD", doneMessage)
     }
 
     private fun deadCopy(server: ManagedServer, number: Int): ManagedServer {

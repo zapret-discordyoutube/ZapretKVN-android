@@ -12,7 +12,7 @@ import kotlin.random.Random
  * What stays from the rule «checks must not expose the servers» (2026-10-01): the order is random, not the list's; starts are
  * staggered by a random [stagger], never a burst of handshakes in one instant; and two checks never go to the same host at
  * once (a subscription repeats one entry under many names, and an entry limits connections per source address). The 10-minute
- * skip and the stop after a silent streak ([MassCheckPolicy]) are unchanged. Pure rules, the coordinator only executes them.
+ * skip ([MassCheckPolicy]) is unchanged; silent servers never end a round (owner 2026-12-25). Pure rules, the coordinator only executes them.
  */
 internal object ParallelProbePlan {
     /**

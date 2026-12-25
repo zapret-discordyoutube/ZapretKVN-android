@@ -329,11 +329,13 @@ outbounds x 5 core starts, one Xray per outbound at every core start, no respawn
   superseded, the tunnel proved itself at start), a number older than five minutes shows its age beside the word, the cap is 4096
   and entries without any number go first (`ServerLatencyReducer.bounded`). A failed server does not rank by its old number. Stopping a round (or an interruption by a start) gives back the failure a row had before the round (`Running.failedBefore`) instead of turning it into "not checked".
 - `MassCheckPolicy`: a repeat press skips servers MEASURED (answered or silent) less than 10 minutes ago on the same network, so
-  it continues with the untested ones; with nothing left it says so and starts no round. A round stops when 8 servers in a row
-  stay silent while others are left (`SilentStreakWatch`); the untouched servers keep their previous state (an old failure stays a
-  failure), and the message says how many answered before the silence and that a repeat continues. Same numbers on Windows.
+  it continues with the untested ones; with nothing left it says so and starts no round. Silent servers never stop a round (owner
+  2026-12-25: behind a white list almost every server is silent, and the few that work are found only by checking them all). Up to 0.7.20
+  8 silent servers in a row ended it, a guess about a limit of requests or a lost network; what keeps the load low is the plan of
+  the round itself (random order, staggered starts, one check per host at a time) and the 10-minute skip. Only the person, a network
+  change or a connect ends a round early. The same rule on Windows.
 - `silenceHint` (server list): at least 3 servers that answered before are silent now and they outnumber the answering ones: the
-  list says that the server or the provider probably limited requests from this address, or the network is gone, instead of a
+  list says that this happens behind a white list, without a network or when requests from this address are limited, instead of a
   bare empty list.
 - Server-name DNS answers (2026-12-20): the core asks the app's DNS transport for a server name whenever its own 60 s cache lapses, and every
   question for a name of the group goes to a public DoH resolver through the Chromium stack. `DnsAnswerCache` (network-bootstrap) keeps a positive

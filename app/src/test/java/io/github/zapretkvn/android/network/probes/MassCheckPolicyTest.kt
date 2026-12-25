@@ -5,8 +5,6 @@ import io.github.zapretkvn.android.vpn.LatencyProbeState
 import io.github.zapretkvn.android.vpn.LatencySample
 import io.github.zapretkvn.android.vpn.RuntimeOutboundItem
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class MassCheckPolicyTest {
@@ -68,35 +66,12 @@ class MassCheckPolicyTest {
     }
 
     @Test
-    fun `eight silent servers in a row stop the round only while some are left`() {
-        val watch = SilentStreakWatch()
-        repeat(7) { assertFalse(watch.onResult(answeredNow = false, remaining = 20)) }
-        assertTrue(watch.onResult(answeredNow = false, remaining = 12))
-        assertTrue(watch.isTripped)
-        assertFalse("it trips once", watch.onResult(answeredNow = false, remaining = 11))
-    }
-
-    @Test
-    fun `an answer resets the streak and the last server of a list never trips it`() {
-        val watch = SilentStreakWatch()
-        repeat(7) { watch.onResult(answeredNow = false, remaining = 20) }
-        assertFalse(watch.onResult(answeredNow = true, remaining = 12))
-        repeat(7) { assertFalse(watch.onResult(answeredNow = false, remaining = 10)) }
-        assertEquals(1, watch.answered)
-        assertFalse("nothing left to spare", watch.onResult(answeredNow = false, remaining = 0))
-        assertFalse(watch.isTripped)
-    }
-
-    @Test
-    fun `results of a burst-limited line trip the watch after the answers`() {
-        // A line that answered three servers and then went silent: the shape of the tester report.
-        val watch = SilentStreakWatch()
-        val outcomes = listOf(true, true, true) + List(10) { false }
-        var stoppedAt = -1
-        outcomes.forEachIndexed { index, answeredNow ->
-            if (watch.onResult(answeredNow, remaining = outcomes.size - index - 1 + 6)) stoppedAt = index
-        }
-        assertEquals(10, stoppedAt)
-        assertEquals(3, watch.answered)
+    fun `the summary says how many answered and hides what is empty`() {
+        // the numbers of the report of 2026-12-25 (white lists: 6 of 23 answered)
+        assertEquals(
+            "Проверка закончена: ответили 6, не ответили 17. Пропущено 3: проверены меньше 10 минут назад",
+            MassCheckPolicy.doneMessage(answered = 6, silent = 17, unsupported = 0, skipped = 3),
+        )
+        assertEquals("Проверка закончена: ответили 6, не ответили 17", MassCheckPolicy.doneMessage(6, 17, 0, 0))
     }
 }

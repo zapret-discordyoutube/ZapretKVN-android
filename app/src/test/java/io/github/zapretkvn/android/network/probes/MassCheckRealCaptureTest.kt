@@ -86,39 +86,14 @@ class MassCheckRealCaptureTest {
     }
 
     @Test
-    fun theRealOutcomeSequenceNeverTripsTheSilentStreak() {
-        // the real round ended with two silent servers: far from the 8 in a row that stop a round
-        val watch = SilentStreakWatch()
-        val stops = rows.mapIndexed { position, row ->
-            watch.onResult(row.state is LatencyProbeState.Success, remaining = rows.size - position - 1)
-        }
-        assertFalse(stops.any { it })
-        assertEquals(rows.count { it.state is LatencyProbeState.Success }, watch.answered)
-        assertEquals(2, watch.silent)
-    }
-
-    @Test
-    fun theSameRealServersGoingSilentTogetherDoStopTheRound() {
-        // the shape of the tester report on real timings: the servers that answered for real, then eight silent ones
-        val answered = rows.count { it.state is LatencyProbeState.Success }
-        val watch = SilentStreakWatch()
-        var stoppedAfter = -1
-        val outcomes = List(answered) { true } + List(MassCheckPolicy.SILENT_STREAK_STOPS) { false }
-        outcomes.forEachIndexed { position, ok ->
-            if (watch.onResult(ok, remaining = 10)) stoppedAfter = position + 1
-        }
-        assertEquals(answered + MassCheckPolicy.SILENT_STREAK_STOPS, stoppedAfter)
-    }
-
-    @Test
-    fun aRealStoppedRoundResumesWithExactlyTheServersItNeverReached() {
+    fun aRealInterruptedRoundResumesWithExactlyTheServersItNeverReached() {
         val stopped = JsonConfig.parse(
             checkNotNull(javaClass.classLoader.getResourceAsStream("real_mass_check_silent_capture.json")).use { String(it.readBytes()) },
         ) as JsonObject
         val answered = stopped.int("answered")
         val silent = stopped.int("silent")
         val untouched = stopped.int("untouched")
-        assertEquals(MassCheckPolicy.SILENT_STREAK_STOPS, silent)
+        assertEquals(8, silent)   // the capture is of 0.6.120, which still stopped a round after 8 silent servers in a row
         assertTrue(stopped.str("stop_message").startsWith("Проверка остановлена: 8 серверов подряд не ответили (до этого ответили 3)"))
         val at = lastAt
         val items = (0 until answered).map { RuntimeOutboundItem("a$it", "vless", null, LatencyProbeState.Success(LatencySample(150, at, network))) } +
