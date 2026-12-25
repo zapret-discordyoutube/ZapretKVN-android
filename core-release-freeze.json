@@ -4,7 +4,7 @@
     "windows": "1.0.12",
     "android": "v0.7.22"
   },
-  "checked_at_utc": "2026-12-25T19:24:51.896675+00:00",
+  "checked_at_utc": "2026-12-25T19:49:14.041698+00:00",
   "amnezia": {
     "id": "amnezia",
     "repository": "amnezia-vpn/amneziawg-go",
@@ -43,14 +43,14 @@
       "runtime/amnezia/go.sum": "77a60fc0283a2e791bda761901212184eb1418a90971cf55373f069934a9a778"
     },
     "android": {
-      "core.properties": "560bdf4e51ba5d883009453ac5c0173b7e0aa0587c2b03b79bda61fbffef1d7c",
-      "core-patches/series.sha256": "35dd5a536e0a7780699f6fcd50e8e67a2a450848e10ac1911831885e4c4a0550",
+      "core.properties": "6cd04a04b653ba241945d480f1d8afb1bf92535931e8749093fa77ca3a82c004",
+      "core-patches/series.sha256": "009b49d7fe50260752dfa79b0fd1d99cc6e91b888cfe1292d22a8101be7744e3",
       "core-patches/0005-official-amnezia-wg-unified.patch": "cf1d25182ff5c3eb49ffe7a57c98f83a90d3135054245523f13e6cea273e8a9e"
     }
   },
   "patch_change": {
-    "carried_from_android": "v0.7.21",
+    "carried_from_android": "v0.7.22",
     "owner_decision": "2026-12-14",
-    "reason": "core patches 0055 (a login just confirmed is not thrown away) and 0056 (the path to a Tailscale device is found before the first handshake) on the same core versions; Tailscale lives in the core on Android only, so Windows has no such code"
+    "reason": "core patches 0055 (a login just confirmed is not thrown away), 0056 (the path to a Tailscale device is found before the first handshake) and 0057 (the first AmneziaWG/WARP handshake leaves from another port when it is refused or not answered) on the same core versions; Tailscale lives in the core and the bind belongs to Android only, Windows has no such code"
   }
 }

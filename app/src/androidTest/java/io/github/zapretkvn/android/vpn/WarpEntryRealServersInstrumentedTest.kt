@@ -98,6 +98,22 @@ class WarpEntryRealServersInstrumentedTest {
         assertAnyAnswersThroughTheHop(listOf(candidate.json))
     }
 
+    /** Straight to the servers, without the hop: the socket of the first handshake may be replaced now (core patch 0057), and every new one has to be protected. */
+    @Test
+    fun theRealAmneziaWgServersAnswerWithoutTheHop() = runBlocking {
+        val echo = resolveEchoAddress()
+        val direct = egressIp(echo)
+        assertTrue("no direct internet to compare with", direct.isNotEmpty())
+        container.appSelectionStore.replaceAllowlist(setOf(SHELL_PACKAGE))
+        container.uiSettingsStore.setWarpEntryHop(false)
+        val all = JSONObject(subscription()!!)
+        val results = listOf("awg_conf", "awg_conf_rusina", "awg_conf_finohost", "awg_conf_cluk").filter { all.optString(it).isNotEmpty() }.map { key ->
+            answers((ImportParser.parse(all.getString(key), ProfileSource.Link) as ImportCandidate.WireGuard).json, echo, direct)
+        }
+        println("AmneziaWG without the hop: answered ${results.count { it }} of ${results.size}")
+        assertTrue("no AmneziaWG server answered", results.any { it })
+    }
+
     /**
      * The owner's field case (2026-11-27, 0.6.64 on mobile data): the provider blocks the registration at the Cloudflare API,
      * so no account can be made directly. The connect must go on without the hop, register both accounts THROUGH the VPN and
