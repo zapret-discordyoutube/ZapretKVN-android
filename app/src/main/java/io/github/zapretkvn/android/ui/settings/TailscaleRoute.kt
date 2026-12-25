@@ -16,6 +16,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.zapretkvn.android.BuildConfig
 import io.github.zapretkvn.android.apps.HomeApps
+import io.github.zapretkvn.android.importer.qrMatrix
 import io.github.zapretkvn.android.tailnet.TailnetNotifier
 import io.github.zapretkvn.android.ui.AppDependencies
 import io.github.zapretkvn.android.ui.AppNavigation
@@ -33,6 +34,7 @@ internal fun TailscaleRoute(deps: AppDependencies, nav: AppNavigation, padding: 
     val vpnState by deps.vpn.state.collectAsStateWithLifecycle()
     val tailnet by deps.vpn.tailnet.collectAsStateWithLifecycle()
     val apps by deps.apps.state.collectAsStateWithLifecycle()
+    val loginCode = remember(tailnet.loginUrl) { tailnet.loginUrl?.takeIf(::isWebPage)?.let { runCatching { qrMatrix(it) }.getOrNull() } }
     val askApps = remember(apps) { HomeApps.toAsk(apps).map { HomeAppUi(it.packageName, it.label) } }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -53,6 +55,7 @@ internal fun TailscaleRoute(deps: AppDependencies, nav: AppNavigation, padding: 
             askApps = askApps,
             homeApps = apps.homePackages.size,
             loggedIn = settings.tailscaleLoggedIn || tailnet.selfAddress.isNotEmpty(),
+            loginCode = loginCode,
         ),
         actions = TailscaleActions(
             onEnabledChange = deps.profiles.settings::setTailscale,
@@ -80,8 +83,9 @@ private fun strictPrivateDns(context: Context): Boolean =
     runCatching { Settings.Global.getString(context.contentResolver, "private_dns_mode") == "hostname" }.getOrDefault(false)
 
 /** The link comes from the control server: nothing but a web page may be opened by it. */
+private fun isWebPage(url: String): Boolean = url.toUri().scheme.let { it == "https" || (BuildConfig.DEBUG && it == "http") }
+
 private fun openLogin(context: Context, url: String, onFailed: () -> Unit) {
-    val target = url.toUri()
-    if (target.scheme != "https" && !(BuildConfig.DEBUG && target.scheme == "http")) return onFailed()
-    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, target).addCategory(Intent.CATEGORY_BROWSABLE)) }.onFailure { onFailed() }
+    if (!isWebPage(url)) return onFailed()
+    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, url.toUri()).addCategory(Intent.CATEGORY_BROWSABLE)) }.onFailure { onFailed() }
 }

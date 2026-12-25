@@ -21,6 +21,8 @@ data class TailscaleUi(
     val homeApps: Int = 0,
     /** The person has logged in before: the way to the first login is not shown again. */
     val loggedIn: Boolean = false,
+    /** The login link as a code for another phone; null: there is no link now. */
+    val loginCode: QrMatrix? = null,
 )
 
 @Immutable
@@ -50,7 +52,7 @@ fun tailscaleSteps(ui: TailscaleUi): List<String> = buildList {
     add("Поставьте Tailscale на домашний компьютер или сервер с сайта tailscale.com и войдите в свой аккаунт.")
     if (!ui.enabled) add("Включите переключатель вверху этого экрана.")
     if (!ui.connected) add("Подключите VPN на главном экране.")
-    add("Нажмите здесь «Войти в Tailscale» и войдите в тот же аккаунт. Это нужно один раз.")
+    add("Нажмите здесь «Войти в Tailscale» и войдите в тот же аккаунт. Это нужно один раз. Не хотите вводить аккаунт на этом телефоне? Нажмите «Войти с другого устройства».")
 }
 
 /** One line about the current state with the way out, for every state except the working one. */

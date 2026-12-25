@@ -97,6 +97,7 @@ fun TailscaleScreen(contentPadding: PaddingValues, ui: TailscaleUi, actions: Tai
                     val url = ui.state.loginUrl
                     if (ui.connected && phase == TailnetPhase.NeedsLogin && url != null) {
                         Button(onClick = { actions.onLogin(url) }, modifier = Modifier.fillMaxWidth().testTag("tailscale-login")) { Text("Войти в Tailscale") }
+                        ui.loginCode?.let { LoginElsewhere(it) }
                     }
                     if (ui.connected && phase == TailnetPhase.Failed) {
                         Button(onClick = actions.onLoginAgain, modifier = Modifier.fillMaxWidth().testTag("tailscale-login-again")) { Text("Войти заново") }
@@ -182,6 +183,25 @@ fun TailscaleScreen(contentPadding: PaddingValues, ui: TailscaleUi, actions: Tai
                 HintText("Остальной интернет идёт как раньше. Другие ваши устройства не могут зайти на этот телефон.")
             }
         }
+    }
+}
+
+/**
+ * The login confirmed on another phone or a computer (owner 2026-12-25: a phone that is not one's own, the account must not be typed there).
+ * The link names only this node: whoever opens it signs in with their own account and lets the node in.
+ */
+@Composable
+private fun LoginElsewhere(code: QrMatrix) {
+    var shown by rememberSaveable { mutableStateOf(false) }
+    TextButton(onClick = { shown = !shown }, modifier = Modifier.fillMaxWidth().testTag("tailscale-login-elsewhere")) {
+        Text(if (shown) "Скрыть код" else "Войти с другого устройства")
+    }
+    if (shown) {
+        Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+            QrPicture(code, "Код для входа в Tailscale с другого устройства", Modifier.testTag("tailscale-login-code"))
+        }
+        HintText("Наведите на код камеру телефона, где вы уже вошли в Tailscale, и подтвердите. Аккаунт на этом телефоне вводить не нужно.")
+        HintText("После этого домашние устройства откроются и здесь. Закрыть доступ можно в любой момент: удалите этот телефон из списка устройств на сайте Tailscale.")
     }
 }
 
