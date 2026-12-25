@@ -403,9 +403,11 @@ class AppContainer(
     ).also { reporter ->
         // A crash, native crash or ANR of an earlier run goes once as an app error (vpnbot «app_error live» 2026-11-20).
         runCatching {
+            val native = io.github.zapretkvn.android.diagnostics.AppProcessExitReader.readNativeCrash(appContext)
             reporter.onPreviousRun(
                 io.github.zapretkvn.android.clientreports.AppErrorFacts.crash(appCrashStore.read()),
-                io.github.zapretkvn.android.clientreports.AppErrorFacts.exit(io.github.zapretkvn.android.diagnostics.AppProcessExitReader.read(appContext)),
+                io.github.zapretkvn.android.clientreports.AppErrorFacts.exit(io.github.zapretkvn.android.diagnostics.AppProcessExitReader.read(appContext), native),
+                native,
             )
         }
         // Every WARN and ERROR line of the journal is counted by its signature (contract errors-and-auto-logs-v2); the reporter's own lines are not its problem.

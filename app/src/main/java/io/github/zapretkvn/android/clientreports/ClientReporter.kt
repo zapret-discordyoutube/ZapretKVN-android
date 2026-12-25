@@ -645,12 +645,17 @@ internal class ClientReporter(
     }
 
     /** Crashes and exits of an earlier run, turned into app errors once ([AppErrorStore.seenUntil]). */
-    fun onPreviousRun(crash: Pair<Long, AppError>?, exit: Pair<Long, AppError>?) {
+    fun onPreviousRun(crash: Pair<Long, AppError>?, exit: Pair<Long, AppError>?, native: io.github.zapretkvn.clientreports.NativeCrash? = null) {
         val seen = appErrors.seenUntil()
         listOfNotNull(crash, exit).filter { (at, _) -> at > seen }.sortedBy { it.first }.forEach { (at, error) ->
             onAppError(error, at)
             val kind = if (error.code == "crash:anr") "stall" else if (error.code == "crash:native_crash") "core" else "exception"
-            onProblem(kind, "app", "ERROR", error.code, error.frames, error.code, error.code + " " + error.frames.take(ErrorSignatures.MAX_WHERE).joinToString(" < "), at)
+            val place = native?.takeIf { kind == "core" }
+            if (place != null) {
+                // Without the place every native crash ever was one signature (5 installs of 0.7.13-0.7.17 that nobody could tell apart, 2026-12-25).
+                log("прошлый запуск: ${place.sample}")
+                onProblem(kind, "app", "ERROR", error.code, error.frames, place.text, place.sample, at)
+            } else onProblem(kind, "app", "ERROR", error.code, error.frames, error.code, error.code + " " + error.frames.take(ErrorSignatures.MAX_WHERE).joinToString(" < "), at)
         }
         listOfNotNull(crash?.first, exit?.first).maxOrNull()?.let {
             appErrors.see(it)

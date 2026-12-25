@@ -33,10 +33,10 @@ internal object AppErrorFacts {
     }
 
     /** A native crash or an ANR of an earlier run (a Java crash comes from [crash] with its frames). */
-    fun exit(record: AppProcessExitRecord?): Pair<Long, AppError>? {
+    fun exit(record: AppProcessExitRecord?, native: io.github.zapretkvn.clientreports.NativeCrash? = null): Pair<Long, AppError>? {
         record ?: return null
         val reason = record.reason.takeIf { it == "native_crash" || it == "anr" } ?: return null
-        return record.occurredAtEpochMillis to AppError(AppErrors.STEP_CRASH, "crash:$reason")
+        return record.occurredAtEpochMillis to AppError(AppErrors.STEP_CRASH, "crash:$reason", if (reason == "native_crash") native?.where.orEmpty() else emptyList())
     }
 
     /** A start that failed before any server was chosen: the app's own failure code (`VPN-120`, `DNS-110` …). */

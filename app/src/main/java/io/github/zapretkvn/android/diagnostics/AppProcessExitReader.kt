@@ -31,6 +31,31 @@ object AppProcessExitReader {
         )
     }
 
+    /**
+     * Where the native code of the last run crashed: the signal and the top frames out of the tombstone the system keeps for us (Android 12+).
+     * Nothing else of it is read into the app: the rest is memory and journal lines.
+     */
+    fun readNativeCrash(context: Context): io.github.zapretkvn.clientreports.NativeCrash? {
+        if (Build.VERSION.SDK_INT < 31) return null
+        val manager = context.getSystemService(ActivityManager::class.java) ?: return null
+        return runCatching {
+            manager.getHistoricalProcessExitReasons(context.packageName, 0, MAX_EXIT_RECORDS)
+                .firstOrNull { it.timestamp > 0 }
+                ?.takeIf { it.reason == ApplicationExitInfo.REASON_CRASH_NATIVE }
+                ?.traceInputStream?.use { stream ->
+                    val limit = io.github.zapretkvn.clientreports.NativeCrash.MAX_BYTES
+                    val out = java.io.ByteArrayOutputStream()
+                    val buffer = ByteArray(64 * 1024)
+                    while (out.size() <= limit) {
+                        val read = stream.read(buffer)
+                        if (read < 0) break
+                        out.write(buffer, 0, read)
+                    }
+                    if (out.size() > limit) null else io.github.zapretkvn.clientreports.NativeCrash.parse(out.toByteArray())
+                }
+        }.getOrNull()
+    }
+
     private fun reasonName(reason: Int): String = when (reason) {
         ApplicationExitInfo.REASON_EXIT_SELF -> "exit_self"
         ApplicationExitInfo.REASON_SIGNALED -> "signaled"

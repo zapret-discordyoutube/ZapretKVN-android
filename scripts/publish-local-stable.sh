@@ -314,6 +314,25 @@ archive_r8_mapping() {
     fi
 }
 
+# The same for a native crash: its report carries addresses inside libbox.so and the build id (NativeCrash.kt), only the
+# symbols of that very build name the functions. About 70 MB each, the newest ten are kept. Never fails the release.
+archive_native_symbols() {
+    local symbols="$PROJECT_ROOT/core-build/output/native-debug-symbols.zip"
+    local directory="${ZAPRET_NATIVE_SYMBOLS_ARCHIVE:-$HOME/releases/zapret-kvn/android-native-symbols}"
+    local target="$directory/$TAG-native-debug-symbols.zip"
+    if [[ ! -s "$symbols" ]]; then
+        echo "Warning: no native symbols to archive for $TAG" >&2
+        return 0
+    fi
+    if mkdir -p "$directory" && cp "$symbols" "$target.tmp" && mv "$target.tmp" "$target"; then
+        echo "Archived the native symbols: $target"
+        find "$directory" -name '*-native-debug-symbols.zip' -printf '%T@ %p\n' | sort -rn | tail -n +11 | cut -d' ' -f2- | xargs -r rm -f --
+    else
+        rm -f "$target.tmp"
+        echo "Warning: the native symbols of $TAG were not archived" >&2
+    fi
+}
+
 if [[ -d "$OUTPUT_DIR" ]]; then
     echo "Reusing existing local release bundle after full verification: $OUTPUT_DIR"
     "$PROJECT_ROOT/scripts/verify-release-bundle.sh" "$TAG" "$OUTPUT_DIR"
@@ -324,6 +343,7 @@ else
     fi
     "$PROJECT_ROOT/scripts/ci-build.sh"
     archive_r8_mapping
+    archive_native_symbols
     "$PROJECT_ROOT/scripts/create-release-bundle.sh" \
         "$TAG" \
         "$RELEASE_MATRIX_DIR" \
