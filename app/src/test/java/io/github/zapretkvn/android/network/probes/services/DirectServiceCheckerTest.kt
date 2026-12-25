@@ -63,14 +63,14 @@ class DirectServiceCheckerTest {
     )
 
     private suspend fun DirectServiceChecker.awaitIdle(): ServiceAvailabilityState =
-        withTimeout(10_000) { state.first { !it.running && it.items.isNotEmpty() } }
+        withTimeout(HANG_GUARD_MILLIS) { state.first { !it.running && it.items.isNotEmpty() } }
 
     private suspend fun DirectServiceChecker.awaitRunning() {
-        withTimeout(10_000) { state.first { it.running } }
+        withTimeout(HANG_GUARD_MILLIS) { state.first { it.running } }
     }
 
     private suspend fun awaitLaneFree() {
-        withTimeout(10_000) { while (lane.heldBy != null) kotlinx.coroutines.yield() }
+        withTimeout(HANG_GUARD_MILLIS) { while (lane.heldBy != null) kotlinx.coroutines.yield() }
     }
 
     private fun ServiceAvailabilityState.snapshots() =
@@ -165,7 +165,7 @@ class DirectServiceCheckerTest {
 
         now += 1
         checker.check()
-        withTimeout(10_000) { while (transport.calls.size < 2) kotlinx.coroutines.yield() }
+        withTimeout(HANG_GUARD_MILLIS) { while (transport.calls.size < 2) kotlinx.coroutines.yield() }
         checker.awaitIdle()
     }
 
@@ -272,7 +272,7 @@ class DirectServiceCheckerTest {
         val checker = checker(source)
 
         checker.check()
-        withTimeout(10_000) { checker.state.first { it.noNetwork } }
+        withTimeout(HANG_GUARD_MILLIS) { checker.state.first { it.noNetwork } }
 
         assertTrue(checker.state.value.items.isEmpty())
         assertEquals(source.opened, source.closed)
@@ -322,10 +322,13 @@ class DirectServiceCheckerTest {
         val connect = lane.acquire(ProbeLane.Owner.Connect)
 
         assertEquals(ProbeLane.Owner.Connect, lane.heldBy)
-        val state = withTimeout(10_000) { checker.state.first { !it.running } }
+        val state = withTimeout(HANG_GUARD_MILLIS) { checker.state.first { !it.running } }
         assertEquals(first.items.keys, state.items.keys)
         assertTrue(state.items.values.all { it.snapshot() != null })
         connect.release()
         gate.complete(Unit)
     }
 }
+
+/** Guards a wait against hanging for ever; it is not a speed limit, the build host may be five times overloaded. */
+private const val HANG_GUARD_MILLIS = 60_000L
