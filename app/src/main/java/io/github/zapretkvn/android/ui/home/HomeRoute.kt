@@ -17,6 +17,8 @@ import io.github.zapretkvn.android.ui.AppNavigation
 import io.github.zapretkvn.android.ui.AppPickerMode
 import io.github.zapretkvn.android.ui.CurrentServerLabel
 import io.github.zapretkvn.android.ui.nav.AppTab
+import io.github.zapretkvn.android.ui.servers.RenewUi
+import io.github.zapretkvn.android.ui.servers.rememberRenewAction
 import io.github.zapretkvn.android.vpn.Ipv6OfferReason
 import io.github.zapretkvn.android.vpn.VpnConnectionState
 import io.github.zapretkvn.android.vpn.runtime.ServerFamilyReadout
@@ -69,19 +71,23 @@ fun HomeRoute(deps: AppDependencies, nav: AppNavigation, padding: PaddingValues)
             offlineServer(summary, latency, hide, countries)
         }
     }
+    val endedInfo = activeProfile?.let { state.providerInfo[it.id] }?.takeIf { it.endedAtMillis > 0 }
+    val renewAction = rememberRenewAction(deps)
+    val shown = shownState(vpnState, endedInfo != null)
     val input = HomeInput(
-        vpnState = vpnState,
+        vpnState = shown,
         hasProfile = activeProfile != null,
         selectedAppCount = appsState.allowedPackages.size,
         blockedAppCount = appsState.blockedPackages.size,
         scopeMode = appsState.scopeMode,
         serverTitle = server?.title,
         pathStatus = pathStatus,
+        subscriptionEnded = endedInfo != null,
     )
     val stage = homeStage(input)
     val (primary, secondary) = homeActions(stage, appsState.scopeMode)
     val ui = HomeUi(
-        vpnState = vpnState,
+        vpnState = shown,
         stage = stage,
         headline = homeHeadline(stage, input),
         primary = primary,
@@ -106,6 +112,7 @@ fun HomeRoute(deps: AppDependencies, nav: AppNavigation, padding: PaddingValues)
             LineResultUi(r.name, java.text.SimpleDateFormat("HH:mm", java.util.Locale.ROOT).format(java.util.Date(r.atMillis)), r.side, r.text)
         },
         warpOffer = !state.settings.warpEntryHop,
+        ended = endedInfo?.let { SubscriptionEndedUi(inHeadline = input.headlineSaysEnded(), checking = state.busy) },
         shareSummary = io.github.zapretkvn.android.ui.settings.shareSummary(state.settings.lanShare, state.settings.lanShareOpen),
         // The button disappears once the user turned the setting on (the reconnect clears the hint too).
         ipv6Offer = ipv6Offer
@@ -117,7 +124,7 @@ fun HomeRoute(deps: AppDependencies, nav: AppNavigation, padding: PaddingValues)
                 )
             },
     )
-    val callbacks = remember(deps, nav) {
+    val callbacks = remember(deps, nav, renewAction) {
         HomeCallbacks(
             onAction = { action ->
                 when (action) {
@@ -146,6 +153,13 @@ fun HomeRoute(deps: AppDependencies, nav: AppNavigation, padding: PaddingValues)
             onOpenServices = { nav.switchTab(AppTab.Services) },
             onOpenAboutUs = { nav.navigator.push(io.github.zapretkvn.android.ui.nav.Route.AboutUs) },
             onSendReport = deps.sendFailureReport,
+            onRenew = {
+                val current = deps.profiles.state.value
+                current.settings.activeProfileId?.let { id ->
+                    current.providerInfo[id]?.let { info -> renewAction(id, RenewUi(info.renewUrl, info.renewWebUrl)) }
+                }
+            },
+            onCheckRenewed = { deps.profiles.state.value.settings.activeProfileId?.let(deps.profiles::refreshNow) },
             onOpenDevices = { nav.openSettingsPage(io.github.zapretkvn.android.ui.settings.SettingsPage.Devices.id) },
             onEnableIpv6First = { deps.profiles.settings.setServerIpv6First(true) },
             onOpenWarpSetting = {

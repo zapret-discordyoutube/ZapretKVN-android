@@ -1,8 +1,5 @@
 package io.github.zapretkvn.android.ui.servers
 
-import android.content.Intent
-import android.net.Uri
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -344,8 +341,7 @@ fun SubscriptionsRoute(deps: AppDependencies, nav: AppNavigation, padding: Paddi
     var deleteTarget by remember { mutableStateOf<ProfileCardUi?>(null) }
     var renameTarget by remember { mutableStateOf<ProfileCardUi?>(null) }
     var addSheetOpen by remember { mutableStateOf(false) }
-    val context = androidx.compose.ui.platform.LocalContext.current
-    var renewing by rememberSaveable { mutableStateOf<String?>(null) }
+    val renewAction = rememberRenewAction(deps)
     val uriHandler = LocalUriHandler.current
 
     val activeId = state.settings.activeProfileId
@@ -393,18 +389,8 @@ fun SubscriptionsRoute(deps: AppDependencies, nav: AppNavigation, padding: Paddi
             onDelete = { deleteTarget = it },
             onOpenUrl = { url -> runCatching { uriHandler.openUri(url) } },
             onRefreshNow = deps.profiles::refreshNow,
-            onRenew = { id, renew ->
-                renewing = id
-                val telegram = context.packageManager.resolveActivity(Intent(Intent.ACTION_VIEW, Uri.parse("tg://resolve")), 0) != null
-                runCatching { uriHandler.openUri(if (telegram || renew.webUrl.isEmpty()) renew.url else renew.webUrl) }
-            },
+            onRenew = renewAction,
         )
-    }
-    // Back from the payment: look at once whether it went through. No timer: the ordinary refresh by schedule finds a late payment.
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
-        val id = renewing ?: return@LifecycleEventEffect
-        renewing = null
-        deps.profiles.refreshNow(id)
     }
 
     Box(Modifier.fillMaxSize()) {

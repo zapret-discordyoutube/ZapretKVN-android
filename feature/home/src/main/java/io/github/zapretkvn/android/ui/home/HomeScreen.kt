@@ -150,6 +150,9 @@ data class FailureReportUi(
 /** One line's last result for «Последние попытки». */
 data class LineResultUi(val name: String, val time: String, val side: String, val text: String)
 
+/** «Подписка закончилась» on Home. [inHeadline]: the headline already says it, the block carries only the buttons. */
+data class SubscriptionEndedUi(val inHeadline: Boolean, val checking: Boolean)
+
 data class HomeUi(
     val vpnState: VpnConnectionState,
     val stage: HomeStage,
@@ -179,6 +182,8 @@ data class HomeUi(
     val warpOffer: Boolean = false,
     /** Подсказка «IPv4 не ответил, у сервера есть IPv6»; null — нечего показать. */
     val ipv6Offer: Ipv6OfferUi? = null,
+    /** The active subscription ended: «Продлить» and «Обновить»; null while it lives. */
+    val ended: SubscriptionEndedUi? = null,
     /** Плитка «Устройства»: включена ли раздача VPN (владелец 2026-12-21: она видна и с Главной; с 2026-12-24 всё живёт на одной странице). */
     val shareSummary: String = "Раздача VPN выключена",
 )
@@ -206,6 +211,9 @@ class HomeCallbacks(
     /** «О нас» at the bottom of Home (owner 2026-12-19: moved out of the bottom bar). */
     val onOpenAboutUs: () -> Unit = {},
     val onOpenDevices: () -> Unit = {},
+    /** «Продлить» and «Обновить» of an ended subscription. */
+    val onRenew: () -> Unit = {},
+    val onCheckRenewed: () -> Unit = {},
 )
 
 /**
@@ -416,7 +424,9 @@ private fun Hero(ui: HomeUi, callbacks: HomeCallbacks) {
             }
         }
 
-        ui.ipv6Offer?.let { offer ->
+        ui.ended?.let { EndedBlock(it, callbacks) }
+
+        ui.ipv6Offer?.takeIf { ui.ended == null }?.let { offer ->
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -466,8 +476,8 @@ private fun Hero(ui: HomeUi, callbacks: HomeCallbacks) {
             else -> Unit
         }
         // Owner order 2026-12-03: the cause is shown while the app reconnects or switches too, not only after it stopped.
-        if (ui.vpnState !is VpnConnectionState.Error) ui.failureReport?.let { FailureReportBlock(it, callbacks.onSendReport) }
-        if (ui.recentLines.any { it.side != "работает" }) RecentLinesBlock(ui.recentLines)
+        if (ui.vpnState !is VpnConnectionState.Error && ui.ended == null) ui.failureReport?.let { FailureReportBlock(it, callbacks.onSendReport) }
+        if (ui.ended == null && ui.recentLines.any { it.side != "работает" }) RecentLinesBlock(ui.recentLines)
 
         when (ui.secondary) {
             HomeAction.None -> Unit
@@ -503,6 +513,29 @@ private fun Hero(ui: HomeUi, callbacks: HomeCallbacks) {
                 modifier = Modifier.fillMaxWidth().testTag("home-install-code"),
             )
         }
+    }
+}
+
+@Composable
+private fun EndedBlock(ended: SubscriptionEndedUi, callbacks: HomeCallbacks) {
+    Column(
+        modifier = Modifier.fillMaxWidth().testTag("home-subscription-ended"),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(Spacing.xs),
+    ) {
+        if (!ended.inHeadline) {
+            Text(SUBSCRIPTION_ENDED_LABEL, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.error, textAlign = TextAlign.Center)
+            Text(SUBSCRIPTION_ENDED_HINT, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
+        }
+        androidx.compose.material3.Button(
+            onClick = callbacks.onRenew,
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("home-renew"),
+        ) { Text("Продлить") }
+        TextButton(
+            onClick = callbacks.onCheckRenewed,
+            enabled = !ended.checking,
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("home-renew-check"),
+        ) { Text(if (ended.checking) "Проверяем…" else "Обновить") }
     }
 }
 

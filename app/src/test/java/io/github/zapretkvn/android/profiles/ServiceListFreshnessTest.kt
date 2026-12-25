@@ -35,6 +35,7 @@ class ServiceListFreshnessTest {
         val fetcher = HttpSubscriptionFetcher(
             onServiceMarker = { u, present -> sources.markService(u, present) },
             onUpdateInterval = { u, hours -> sources.noteUpdateInterval(u, hours) },
+            onProviderInfo = { u, info -> sources.noteProviderInfo(u, info) },
         )
         val installed = InstalledRuleSets(1, mapOf("zapret-ru-domains" to "/rs/domains.srs", "zapret-ru-ip" to "/rs/ip.srs"))
         val service = ImportService(
@@ -77,6 +78,13 @@ class ServiceListFreshnessTest {
         // an hour old: opening the app (or connecting) takes the server's full list again
         assertEquals(1, refresher.refreshServiceIfStale(24))
         assertEquals(full.size, rows())
+
+        // ended and paid from another device within the hour: opening the app asks at once, and the good answer takes the word back
+        sources.noteEnded(url, null, null)
+        assertTrue(sources.providerInfo.value.getValue(profile.id).endedAtMillis > 0)
+        assertEquals(0, refresher.refreshServiceIfStale(0))
+        assertEquals(1, refresher.refreshServiceIfStale(24))
+        assertEquals(0L, sources.providerInfo.value[profile.id]?.endedAtMillis ?: 0L)
 
         // the background pass honours the provider's shorter interval instead of the 24 h setting
         val refreshed = store.profiles.value.single { it.id == profile.id }.updatedAtEpochMillis

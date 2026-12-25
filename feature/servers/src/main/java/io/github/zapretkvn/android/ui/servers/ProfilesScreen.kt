@@ -177,13 +177,14 @@ private fun ProfileCard(card: ProfileCardUi, busy: Boolean, actions: ProfileActi
         }
         // Labelled buttons under the text, not icons beside it: three icons squeezed the name and the date into a narrow column.
         val support = provider?.supportUrl
-        if (support != null || card.refreshable) {
+        if (support != null || card.refreshable || provider?.renew != null) {
             FlowRow(
-                modifier = Modifier.fillMaxWidth().padding(start = RADIO_COLUMN),
+                modifier = Modifier.fillMaxWidth().padding(start = RADIO_COLUMN, top = if (provider?.renew != null) Spacing.xs else 0.dp),
                 horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
+                itemVerticalAlignment = Alignment.CenterVertically,
             ) {
                 provider?.renew?.let { renew ->
-                    Button(onClick = { actions.onRenew(card.id, renew) }, modifier = Modifier.testTag("subscriptions-renew-${card.id}")) { Text("Продлить") }
+                    Button(onClick = { actions.onRenew(card.id, renew) }, modifier = Modifier.padding(start = 12.dp).testTag("subscriptions-renew-${card.id}")) { Text("Продлить") }
                 }
                 if (card.refreshable) {
                     TextButton(onClick = { actions.onRefreshNow(card.id) }, enabled = !busy, modifier = Modifier.testTag("subscriptions-refresh-${card.id}")) {

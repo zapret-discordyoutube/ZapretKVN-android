@@ -276,7 +276,23 @@ class HttpSubscriptionFetcher(
         val outcome: String? = null,
         val renewUrl: String? = null,
         val renewWebUrl: String? = null,
-    )
+    ) {
+        companion object {
+            /** The one place that reads the headers of a reply: both transports come here, so a new header cannot be forgotten in one of them. */
+            fun of(status: Int, headerNames: Set<String>, location: String?, body: ByteArray?, header: (String) -> String?): Reply = Reply(
+                status, headerNames, location, body,
+                serverIds = header(SERVER_IDS_HEADER),
+                warpAccount = header(WARP_ACCOUNT_HEADER),
+                warpEdges = header(WARP_EDGES_HEADER),
+                rowCaps = header(io.github.zapretkvn.clientreports.RowCapsHeader.NAME),
+                updateIntervalHours = updateInterval(header(UPDATE_INTERVAL_HEADER)),
+                providerHeaders = SubscriptionProviderInfo.HEADERS.mapNotNull { name -> header(name)?.let { name to it } }.toMap(),
+                outcome = header(OUTCOME_HEADER),
+                renewUrl = header(RENEW_HEADER),
+                renewWebUrl = header(RENEW_WEB_HEADER),
+            )
+        }
+    }
 
     /**
      * Прямой путь — браузерным транспортом, если он есть: ClientHello и HTTP/2 как у
@@ -296,7 +312,7 @@ class HttpSubscriptionFetcher(
             headers.forEach { (name, value) -> connection.setRequestProperty(name, value) }
             val status = connection.responseCode
             val names = connection.headerFields.orEmpty().keys.filterNotNull().toSet()
-            if (status !in 200..299) return Reply(status, names, connection.getHeaderField("Location"), null, outcome = connection.getHeaderField(OUTCOME_HEADER), renewUrl = connection.getHeaderField(RENEW_HEADER), renewWebUrl = connection.getHeaderField(RENEW_WEB_HEADER))
+            if (status !in 200..299) return Reply.of(status, names, connection.getHeaderField("Location"), null, connection::getHeaderField)
             if (connection.contentLengthLong > MAX_IMPORT_BYTES) return Reply(status, names, null, null)
             connection.inputStream.use { input ->
                 val output = ByteArrayOutputStream()
@@ -309,14 +325,7 @@ class HttpSubscriptionFetcher(
                     if (total > MAX_IMPORT_BYTES) return Reply(status, names, null, null)
                     output.write(buffer, 0, count)
                 }
-                return Reply(
-                    status, names, null, output.toByteArray(),
-                    connection.getHeaderField(SERVER_IDS_HEADER),
-                    connection.getHeaderField(WARP_ACCOUNT_HEADER),
-                    connection.getHeaderField(WARP_EDGES_HEADER),
-                    updateIntervalHours = updateInterval(connection.getHeaderField(UPDATE_INTERVAL_HEADER)),
-                    providerHeaders = SubscriptionProviderInfo.HEADERS.mapNotNull { name -> connection.getHeaderField(name)?.let { name to it } }.toMap(),
-                )
+                return Reply.of(status, names, null, output.toByteArray(), connection::getHeaderField)
             }
         } finally {
             connection.disconnect()
@@ -423,11 +432,6 @@ class SubscriptionSourceStore(
     /** profile id -> what its provider last said about the subscription (traffic, expiry, notice, support page, a move). */
     val providerInfo: StateFlow<Map<String, SubscriptionProviderInfo>> = infos.asStateFlow()
 
-    /**
-     * Keeps what a reply said about the subscription of [url] (by the URL's hash, like [markService]) and acts on a move: every profile
-     * bound to [url] gets the new link, the old one becomes its backup and the header shows «Подписка переехала на …» (owner 2026-12-13:
-     * switch by itself, like Happ). Returns the ids of the moved profiles. Blocking, called from the fetch (IO thread).
-     */
     /** The service answered `access_lost`: the last known facts stay, the servers are not touched. Pages other than https are not taken. */
     fun noteEnded(url: String, renewUrl: String?, renewWebUrl: String?, nowMillis: Long = System.currentTimeMillis()) = runBlocking {
         mutex.withLock {
@@ -442,9 +446,15 @@ class SubscriptionSourceStore(
                     renewWebUrl = page(renewWebUrl, HttpSubscriptionFetcher.RENEW_CABINET),
                 )),
             )
+            publishServiceIds(read(), readMarks()) // the screens learn it now, not after a restart
         }
     }
 
+    /**
+     * Keeps what a reply said about the subscription of [url] (by the URL's hash, like [markService]) and acts on a move: every profile
+     * bound to [url] gets the new link, the old one becomes its backup and the header shows «Подписка переехала на …» (owner 2026-12-13:
+     * switch by itself, like Happ). Returns the ids of the moved profiles. Blocking, called from the fetch (IO thread).
+     */
     fun noteProviderInfo(url: String, info: SubscriptionProviderInfo, nowMillis: Long = System.currentTimeMillis()): Set<String> = runBlocking {
         mutex.withLock {
             val hash = urlHash(url) ?: return@withLock emptySet()

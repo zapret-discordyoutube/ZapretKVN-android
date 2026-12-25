@@ -90,7 +90,9 @@ internal class SubscriptionAutoRefresher(
         if (intervalHours <= 0) return 0
         var updated = 0
         for (profileId in subscriptionSourceStore.serviceProfileIds.value.sorted()) {
-            if (refreshOne(profileId, SERVICE_FRESH_MILLIS)) updated++
+            // An ended subscription is asked every time: it may have been paid from another device (owner 2026-12-26: the lines come back by themselves).
+            val ended = (subscriptionSourceStore.providerInfo.value[profileId]?.endedAtMillis ?: 0) > 0
+            if (refreshOne(profileId, if (ended) 0 else SERVICE_FRESH_MILLIS)) updated++
         }
         return updated
     }

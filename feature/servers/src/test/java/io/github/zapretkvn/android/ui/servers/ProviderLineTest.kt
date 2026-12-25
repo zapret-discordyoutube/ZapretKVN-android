@@ -53,6 +53,14 @@ class ProviderLineTest {
     }
 
     @Test
+    fun `the word of the service, not the date, brings the renew button`() {
+        val byDate = providerLine(ProviderFacts(hasUsage = true, expireEpochSeconds = now / 1000 - 10), now)!!
+        assertNull(byDate.renew)
+        val said = providerLine(ProviderFacts(ended = true, renewUrl = "https://bot.example/renew", renewWebUrl = "https://lk.example/tariffs"), now)!!
+        assertEquals(RenewUi("https://bot.example/renew", "https://lk.example/tariffs"), said.renew)
+    }
+
+    @Test
     fun `protocols by count`() {
         assertEquals("VLESS · Hysteria2", protocolsLabel(listOf("VLESS", "Hysteria2", "VLESS")))
         assertEquals("VLESS · Trojan · Naive · +1", protocolsLabel(listOf("VLESS", "VLESS", "Trojan", "Trojan", "Naive", "SS")))

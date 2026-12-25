@@ -788,17 +788,12 @@ private fun browserSubscriptionReply(url: String, headers: Map<String, String>):
     } catch (_: BrowserTransport.UnavailableException) {
         return null
     }
-    return HttpSubscriptionFetcher.Reply(
+    return HttpSubscriptionFetcher.Reply.of(
         status = response.status,
         headerNames = response.headers.mapTo(mutableSetOf()) { it.first },
         location = response.redirectLocation ?: response.header("location"),
         body = response.body.takeIf { !response.truncated && it.size <= limit },
-        serverIds = response.header(HttpSubscriptionFetcher.SERVER_IDS_HEADER),
-        warpAccount = response.header(HttpSubscriptionFetcher.WARP_ACCOUNT_HEADER),
-        warpEdges = response.header(HttpSubscriptionFetcher.WARP_EDGES_HEADER),
-        rowCaps = response.header(io.github.zapretkvn.clientreports.RowCapsHeader.NAME),
-        updateIntervalHours = HttpSubscriptionFetcher.updateInterval(response.header(HttpSubscriptionFetcher.UPDATE_INTERVAL_HEADER)),
-        providerHeaders = io.github.zapretkvn.android.importer.SubscriptionProviderInfo.HEADERS.mapNotNull { name -> response.header(name)?.let { name to it } }.toMap(),
+        header = response::header,
     )
 }
 

@@ -49,7 +49,24 @@ data class HomeInput(
     val serverTitle: String?,
     /** Состояние пути поверх «Подключено»: проверка, замена сервера или «нет связи». */
     val pathStatus: PathStatus = PathStatus.Ok,
+    /** The service of the active subscription said that the access ended. */
+    val subscriptionEnded: Boolean = false,
 )
+
+/** The same words as on «Подписки» (owner 2026-12-26: a plain word, not an error). */
+const val SUBSCRIPTION_ENDED_LABEL = "Подписка закончилась"
+const val SUBSCRIPTION_ENDED_HINT = "Серверы и избранное сохранены. После оплаты всё вернётся само."
+
+/** A start refused because the subscription ended is no error of the VPN: Home shows it as switched off, with the plain word and the buttons. */
+fun shownState(state: VpnConnectionState, subscriptionEnded: Boolean): VpnConnectionState =
+    if (subscriptionEnded && state is VpnConnectionState.Error) VpnConnectionState.Stopped else state
+
+/** The headline itself says it when nothing works or is about to be tried; over a working or changing session it is a block of its own. */
+fun HomeInput.headlineSaysEnded(): Boolean = subscriptionEnded && when (homeStage(this)) {
+    HomeStage.Ready, HomeStage.Error -> true
+    HomeStage.Connected -> isLinkLost()
+    else -> false
+}
 
 /** Состояние пути действует только поверх «Подключено». */
 fun HomeInput.effectivePath(): PathStatus =
@@ -126,6 +143,7 @@ private fun baseStatusTone(state: VpnConnectionState): Tone = when (state) {
  * статус. Детерминирован от состояния: одинаковое состояние — одинаковый текст.
  */
 fun homeHeadline(stage: HomeStage, input: HomeInput): HomeHeadline {
+    if (input.headlineSaysEnded()) return HomeHeadline(SUBSCRIPTION_ENDED_LABEL, SUBSCRIPTION_ENDED_HINT)
     val server = input.serverTitle?.takeIf(String::isNotBlank)
     return when (stage) {
         HomeStage.NoProfile -> HomeHeadline(

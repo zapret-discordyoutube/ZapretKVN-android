@@ -42,6 +42,22 @@ class HomePresenterTest {
     }
 
     @Test
+    fun `an ended subscription is the headline when nothing works, not when the session lives`() {
+        fun ended(state: VpnConnectionState, path: PathStatus = PathStatus.Ok) = input(state = state).copy(subscriptionEnded = true, pathStatus = path)
+        fun title(input: HomeInput) = homeHeadline(homeStage(input), input).title
+        val connected = VpnConnectionState.Connected("p", "Daily", 0L)
+        assertEquals("Подписка закончилась", title(ended(VpnConnectionState.Stopped)))
+        assertEquals("Подписка закончилась", title(ended(connected, PathStatus.Lost)))
+        assertEquals("Всё работает", title(ended(connected)))
+        assertEquals("Готово к подключению", title(input()))
+        val refused = VpnConnectionState.Error("Сервер не ответил", code = "TARGET_TLS_REJECTED")
+        assertEquals(VpnConnectionState.Stopped, shownState(refused, subscriptionEnded = true))
+        assertEquals(refused, shownState(refused, subscriptionEnded = false))
+        assertEquals(connected, shownState(connected, subscriptionEnded = true))
+        assertEquals("Начнём с профиля", title(ended(VpnConnectionState.Stopped).copy(hasProfile = false)))
+    }
+
+    @Test
     fun `headlines tell what to do next`() {
         val ready = homeHeadline(HomeStage.Ready, input())
         assertEquals("Готово к подключению", ready.title)
