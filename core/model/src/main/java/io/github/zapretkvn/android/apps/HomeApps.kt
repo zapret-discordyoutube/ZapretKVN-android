@@ -1,5 +1,7 @@
 package io.github.zapretkvn.android.apps
 
+import java.security.MessageDigest
+
 /**
  * Which apps see the home devices of Tailscale (owner 2026-12-25: «добавь проверку и чтобы чинила программа сама»).
  *
@@ -53,6 +55,20 @@ object HomeApps {
         "com.server.auditor.ssh.client",
     )
 
+    /**
+     * Clients that join the same way, but whose names are not public: the SHA-256 of the package name (owner 2026-12-26: the apps of the
+     * server panel are known too). Not the certificate: every build of such an app may be signed with another key.
+     */
+    private val KNOWN_BY_FINGERPRINT: Set<String> = setOf(
+        "e2650ecf34efdb61ceaea1fc7d7072f6329388f2f341a547af3574de609a8006",
+        "0760158d09927a7b2a402e0d0e3572c1f47a7a7a97408b1271d487ae33aaa9fe",
+    )
+
+    fun isKnown(packageName: String): Boolean = packageName in KNOWN || fingerprint(packageName) in KNOWN_BY_FINGERPRINT
+
+    private fun fingerprint(packageName: String): String =
+        MessageDigest.getInstance("SHA-256").digest(packageName.toByteArray()).joinToString("") { "%02x".format(it) }
+
     /** The VPN choice alone already lets the app see the home. */
     fun seesByVpn(packageName: String, mode: AppScopeMode, allowed: Set<String>): Boolean =
         (packageName in allowed) == (mode == AppScopeMode.Include)
@@ -63,7 +79,7 @@ object HomeApps {
 
     /** Known clients that joined now. [offered] remembers every one that joined before, so a removed app is not brought back. */
     fun adoptKnown(installed: Set<String>, mode: AppScopeMode, allowed: Set<String>, blocked: Set<String>, home: Set<String>, offered: Set<String>): Set<String> =
-        installed.filter { it in KNOWN && it !in offered && it !in home && it !in blocked && !seesByVpn(it, mode, allowed) }.toSortedSet()
+        installed.filter { it !in offered && it !in home && it !in blocked && !seesByVpn(it, mode, allowed) && isKnown(it) }.toSortedSet()
 
     /**
      * The apps to ask about: installed from a file, as people install the apps of their own servers, outside the VPN, and not asked yet.

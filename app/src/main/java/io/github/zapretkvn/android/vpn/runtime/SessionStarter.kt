@@ -399,7 +399,7 @@ internal class SessionStarter(
         val followed = container.appSelectionStore.followCompanions(io.github.zapretkvn.android.apps.CompanionApps.ALL.filterTo(HashSet(), onPhone::isInstalled))
         if (followed.isNotEmpty()) RuntimeLog.app(4, "Приложения: вместе со своими приложениями через VPN пошли службы входа: ${followed.joinToString()}")
         if (uiSettings.tailscale) {
-            val joined = container.appSelectionStore.adoptKnownHome(io.github.zapretkvn.android.apps.HomeApps.KNOWN.filterTo(HashSet(), onPhone::isInstalled))
+            val joined = container.appSelectionStore.adoptKnownHome(withContext(Dispatchers.IO) { onPhone.installed() })
             if (joined.isNotEmpty()) RuntimeLog.app(4, "Tailscale: приложения для домашнего сервера сами получили доступ к домашним устройствам: ${joined.size}")
         }
         val appSelection = container.appSelectionStore.selection.first()

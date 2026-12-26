@@ -47,6 +47,12 @@ class HomeAppsTest {
     }
 
     @Test
+    fun `every app of the phone may be asked for, only the known ones are`() {
+        for (name in HomeApps.KNOWN) assertTrue(name, HomeApps.isKnown(name))
+        for (name in listOf(chrome, panel, "ru.sberbankmobile", "", "App.Alextran.Immich")) assertFalse(name, HomeApps.isKnown(name))
+    }
+
+    @Test
     fun `the question is about apps from a file that run past the VPN`() {
         val state = AppsUiState(
             apps = listOf(app(panel, fromFile = true), app(immich), app(chrome, fromFile = true), app("ru.sberbankmobile", fromFile = true), app("com.vendor.tool", fromFile = true, system = true), app("com.example.off", fromFile = true, enabled = false)),

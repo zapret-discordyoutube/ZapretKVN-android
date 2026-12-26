@@ -13,6 +13,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import io.github.zapretkvn.android.AppContainer
 import io.github.zapretkvn.android.MainActivity
 import io.github.zapretkvn.android.ZapretApplication
+import io.github.zapretkvn.android.apps.HomeApps
 import io.github.zapretkvn.android.config.DnsMode
 import io.github.zapretkvn.android.importer.ImportCandidate
 import io.github.zapretkvn.android.importer.ImportParser
@@ -226,6 +227,10 @@ class TailscaleLiveInstrumentedTest {
         pages.forEach { assertTrue("opened past the VPN: $it", "kvn-home" !in get(it)) }
         val joined = container.appSelectionStore.selection.first()
         if (installed(IMMICH)) assertTrue("a known client did not join", IMMICH in joined.homePackages)
+        // Also the clients known by the fingerprint of their name only (the apps of the server panel).
+        val known = context.packageManager.getInstalledApplications(0).map { it.packageName }.filter(HomeApps::isKnown)
+        Log.i(TAG, "known clients on the phone ${known.size}, joined ${known.count { it in joined.homePackages }}")
+        assertEquals("a known client did not join", emptyList<String>(), known.filterNot { it in joined.homePackages })
         assertTrue("nobody asked for this app", ASKED !in joined.homePackages)
         delay(3_000)
         val manager = context.getSystemService(NotificationManager::class.java)

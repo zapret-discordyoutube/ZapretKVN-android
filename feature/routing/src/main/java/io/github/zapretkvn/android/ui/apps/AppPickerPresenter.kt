@@ -84,7 +84,7 @@ internal fun buildAppPickerModel(
     showSystem: Boolean,
 ): AppPickerModel {
     val onlySelected = filter == AppFilter.Selected
-    fun likelyHome(app: InstalledApp) = app.sideloaded || app.packageName in HomeApps.KNOWN
+    fun likelyHome(app: InstalledApp) = app.sideloaded || HomeApps.isKnown(app.packageName)
     val suggested = if (mode == AppPickerMode.Home) {
         matching.filter { app -> likelyHome(app) && (!onlySelected || app.packageName in selected) }
     } else if (mode == AppPickerMode.VpnScope) {

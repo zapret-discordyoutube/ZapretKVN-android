@@ -116,4 +116,8 @@ class AndroidPackageAvailability(
         } catch (_: PackageManager.NameNotFoundException) {
             false
         }
+
+    /** Every app of the phone; empty when the system does not give the list: a start of the VPN never fails for it. */
+    @Suppress("DEPRECATION")
+    fun installed(): Set<String> = runCatching { packageManager.getInstalledApplications(0).mapTo(HashSet()) { it.packageName } }.getOrDefault(emptySet())
 }

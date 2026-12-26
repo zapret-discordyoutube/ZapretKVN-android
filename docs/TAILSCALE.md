@@ -56,6 +56,8 @@ owner's panel app failed that way (2026-12-25), and the owner asked for a check 
   Tailscale is on. In the mode «Приложения напрямую» it takes a direct app into the TUN the same way.
 - Known clients of a home server (Immich, Home Assistant, Jellyfin and others) join by themselves before a start with Tailscale, once. An
   app the person took out, or gave no internet, is not brought back.
+- The apps of the server panel are known too (owner 2026-12-26). Their names are not public, so `HomeApps` holds the SHA-256 of the
+  package name; to add one: `printf %s NAME | sha256sum`. For this the start reads the list of all apps, only while Tailscale is on.
 - An app installed from a file is asked about: one notification, and a card on the page with one button. The answer «Не нужно» is kept.
   Russian apps, other VPN clients and apps without the network permission are not asked about (0.7.21: a real phone had 20 names in the card).
 - Not every app is let in, because an app inside a VPN sees that a VPN is on, and banks refuse to work then.
