@@ -381,9 +381,9 @@ class HttpSubscriptionFetcher(
         const val OUTCOME_ACCESS_LOST = "access_lost"
         const val RENEW_HEADER = "X-VPnBot-Renew"
         const val RENEW_WEB_HEADER = "X-VPnBot-Renew-Web"
-        /** Until the service names the pages itself (agreed 2026-12-26). The label says only which app the person came from. */
+        /** Until the service names the pages itself (agreed 2026-12-26). The label says only which app the person came from. The web page opens without a login (the tariffs page of the cabinet did not). */
         const val RENEW_BOT = "https://telegram.me/zapretvpns_bot?start=renew_kvn_android"
-        const val RENEW_CABINET = "https://lk.zapret.moe/tariffs"
+        const val RENEW_CABINET = "https://lk.zapret.moe/bot/renew_kvn_android"
         const val ACCESS_LOST_MESSAGE = "Подписка закончилась. Продлите её в боте. Список серверов сохранён."
 
         /** The header's hours, or null when it is missing or not a positive whole number (a week at most: a bigger value is a provider's typo, not a reason to stop refreshing). */
