@@ -12,6 +12,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -77,6 +78,19 @@ class ForeignConnectedSendTest {
         reporter.onAttempt(name, "wireguard", AttemptFacts(trafficFailed = true, udpTransport = true), 15_000, System.currentTimeMillis(), 1, target)
         reporter.onServerCarries(name, "wireguard", "awg")
         assertEquals(2, worked().size)
+    }
+
+    /** By hand against the live intake (`KVN_LIVE_FOREIGN=1`, only after its owner said it takes the kind). The protocol is «test», so it never mixes with a real one. */
+    @Test
+    fun theLiveIntakeTakesIt() {
+        assumeTrue(System.getenv("KVN_LIVE_FOREIGN") == "1")
+        ClientReporter(
+            root = folder.root, appVersion = "0.7.31", scope = CoroutineScope(Dispatchers.Unconfined), serverIds = ServerIdStore(folder.newFile()),
+            directConnection = { it.openConnection() as HttpURLConnection }, tunnelConnection = { null }, networkKey = { null }, log = { said += it }, enabled = true,
+        ).onServerCarries(name, "wireguard", "test")
+        val sent = said.filter { "HTTP" in it }
+        println("LIVE $sent")
+        assertTrue("$said", sent.any { "foreign_connected" in it && "HTTP 202" in it })
     }
 
     /** Until the intake takes the kind nothing goes: an unknown kind is refused. */
