@@ -78,6 +78,12 @@ class ProfileSettingsActions internal constructor(
     fun setServiceMode(serviceId: String, mode: io.github.zapretkvn.android.slots.ServiceMode) =
         apply("Смена режима сервиса") { settingsStore.setServiceMode(serviceId, mode) }
 
+    fun addOwnApp(packageName: String, title: String) =
+        apply("Своё приложение на вкладке «Сервисы»") { settingsStore.addOwnApp(packageName, title) }
+
+    fun removeOwnApp(packageName: String) =
+        apply("Приложение убрано с вкладки «Сервисы»") { settingsStore.removeOwnApp(packageName) }
+
     fun setSlotCountry(serviceId: String, flag: String?) =
         apply("Смена страны сервиса") { settingsStore.setSlotCountry(serviceId, flag) }
 

@@ -66,6 +66,7 @@ import io.github.zapretkvn.android.ui.routing.RoutingRoute
 import io.github.zapretkvn.android.ui.servers.ImportPreviewDialog
 import io.github.zapretkvn.android.ui.servers.SubscriptionsRoute
 import io.github.zapretkvn.android.ui.servers.ServersRoute
+import io.github.zapretkvn.android.ui.services.ServiceAppPicker
 import io.github.zapretkvn.android.ui.services.ServicesRoute
 import io.github.zapretkvn.android.ui.aboutus.AboutUsScreen
 import io.github.zapretkvn.android.ui.settings.SettingsPage
@@ -235,7 +236,7 @@ fun ZapretRoot(deps: AppDependencies) {
                             AppTab.Home -> HomeWithUpdateBanner(deps, nav, padding)
                             AppTab.Subscriptions -> SubscriptionsRoute(deps, nav, padding)
                             AppTab.Servers -> ServersRoute(deps, nav, padding)
-                            AppTab.Services -> ServicesRoute(deps, padding)
+                            AppTab.Services -> ServicesRoute(deps, nav, padding)
                             AppTab.Routing -> RoutingRoute(deps, nav, padding)
                             AppTab.Settings -> SettingsRoute(deps, nav, padding)
                         }
@@ -457,6 +458,10 @@ private fun AppPickerRoute(deps: AppDependencies, mode: AppPickerMode, onBack: (
             val before = deps.apps.state.value.homePackages
             onStopOrDispose { if (deps.apps.state.value.homePackages != before) deps.vpn.restartIfConnected(RestartTriggers.HOME_APPS_REASON) }
         }
+    }
+    if (mode == AppPickerMode.Service) {
+        ServiceAppPicker(deps, appsState, onBack)
+        return
     }
     AppPickerScreen(state = appsState, viewModel = deps.apps, mode = mode, onBack = onBack)
 }

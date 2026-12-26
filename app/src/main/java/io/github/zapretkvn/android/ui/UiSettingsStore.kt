@@ -71,6 +71,7 @@ class UiSettingsStore(
                 slotPins = io.github.zapretkvn.android.slots.ServiceModes.migratePins(SlotPins.decode(preferences[SLOT_PINS])),
                 serviceModes = preferences[SERVICE_MODES],
                 slotCountries = SlotPins.decode(preferences[SLOT_COUNTRIES]),
+                ownApps = SlotPins.decode(preferences[OWN_APPS]),
                 lanShare = preferences[LAN_SHARE] ?: false,
                 lanSharePort = preferences[LAN_SHARE_PORT] ?: 10808,
                 lanShareUser = preferences[LAN_SHARE_USER] ?: "",
@@ -265,6 +266,17 @@ class UiSettingsStore(
             preferences[SERVICE_MODES] = io.github.zapretkvn.android.slots.ServiceModes.encode(now)
             preferences[SLOT_PINS] = SlotPins.encode(io.github.zapretkvn.android.slots.ServiceModes.migratePins(SlotPins.decode(preferences[SLOT_PINS])))
         }
+    }
+
+    /** An app of the person becomes a service on a server of its own; its pin and country of an earlier time are found again. */
+    suspend fun addOwnApp(packageName: String, title: String) {
+        dataStore.edit { it[OWN_APPS] = SlotPins.encode(SlotPins.decode(it[OWN_APPS]) + (packageName to title.ifBlank { packageName })) }
+        setServiceMode(io.github.zapretkvn.android.slots.OwnApps.idOf(packageName), io.github.zapretkvn.android.slots.ServiceMode.Own)
+    }
+
+    suspend fun removeOwnApp(packageName: String) {
+        setServiceMode(io.github.zapretkvn.android.slots.OwnApps.idOf(packageName), io.github.zapretkvn.android.slots.ServiceMode.Off)
+        dataStore.edit { it[OWN_APPS] = SlotPins.encode(SlotPins.decode(it[OWN_APPS]) - packageName) }
     }
 
     /** The country of a service's own server (a flag), or null for any country. */
@@ -478,6 +490,7 @@ class UiSettingsStore(
         val SERVICE_SLOTS = booleanPreferencesKey("service_slots")
         val SERVICE_MODES = stringPreferencesKey("service_modes")
         val SLOT_COUNTRIES = stringPreferencesKey("slot_countries")
+        val OWN_APPS = stringPreferencesKey("own_apps")
         val LAN_SHARE = booleanPreferencesKey("lan_share")
         val LAN_SHARE_PORT = intPreferencesKey("lan_share_port")
         val LAN_SHARE_USER = stringPreferencesKey("lan_share_user")

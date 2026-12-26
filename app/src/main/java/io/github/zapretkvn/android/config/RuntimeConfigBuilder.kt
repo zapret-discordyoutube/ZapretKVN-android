@@ -1,6 +1,7 @@
 package io.github.zapretkvn.android.config
 
 import io.github.zapretkvn.android.profiles.NaiveKeyException
+import io.github.zapretkvn.android.slots.OwnApps
 import io.github.zapretkvn.android.slots.SlotDns
 import io.github.zapretkvn.android.slots.SlotRouteSpec
 import io.github.zapretkvn.android.slots.SlotRoutes
@@ -164,7 +165,7 @@ data class RuntimeConfigOptions(
 data class AppRouteSpec(val serviceId: String, val viaMain: Boolean, val packages: List<String>, val domainSuffixes: List<String>, val cidrs: List<String>) {
     companion object {
         fun of(modes: Map<String, io.github.zapretkvn.android.slots.ServiceMode>, installed: Collection<String>): List<AppRouteSpec> =
-            io.github.zapretkvn.android.slots.ServiceCatalog.all.mapNotNull { spec ->
+            io.github.zapretkvn.android.slots.ServiceModes.specs(modes).mapNotNull { spec ->
                 val mode = modes[spec.id] ?: return@mapNotNull null
                 if (mode != io.github.zapretkvn.android.slots.ServiceMode.Main && mode != io.github.zapretkvn.android.slots.ServiceMode.Direct) return@mapNotNull null
                 val packages = (spec.packages + installed.filter { name -> spec.packagePrefixes.any(name::startsWith) }).sorted()
@@ -800,9 +801,14 @@ object RuntimeConfigBuilder {
                 if (ipv6Reject) add(ipv6RejectRule())
                 // Слоты (приложения, затем имена, затем адреса) стоят выше общего правила имён и выше пользовательских:
                 // выбранное приложение уходит на сервер своего слота. Само общее правило остаётся запасным.
-                addAll(SlotRoutes.rules(slotRoutes))
                 // Services on the main server or past the tunnel (the «Сервисы» tab): after the slots, before the forced names.
-                addAll(AppRouteSpec.rules(appRoutes, selectedProxyTag))
+                // The person's own apps come last in both: a site with a ready service goes the way of that service in any browser.
+                val (ownSlots, readySlots) = slotRoutes.partition { OwnApps.isOwn(it.slotId) }
+                val (ownRoutes, readyRoutes) = appRoutes.partition { OwnApps.isOwn(it.serviceId) }
+                addAll(SlotRoutes.rules(readySlots))
+                addAll(AppRouteSpec.rules(readyRoutes, selectedProxyTag))
+                addAll(SlotRoutes.rules(ownSlots))
+                addAll(AppRouteSpec.rules(ownRoutes, selectedProxyTag))
                 selectedProxyTag?.let { proxyTag ->
                     // Имена, которые блокируются и с российским адресом, идут через VPN раньше RU-direct.
                     add(ForcedProxyDomains.rule(proxyTag))

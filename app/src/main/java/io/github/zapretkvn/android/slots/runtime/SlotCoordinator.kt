@@ -118,7 +118,7 @@ internal class SlotCoordinator(
                 host.markSlotUnusable(session, decision.failedServer)
                 host.timeline(
                     "${host.serverName(decision.failedServer)}: ${decision.hints} отказов за минуту ($what), " +
-                        "слоты уходят: ${decision.moves.joinToString { "${title(it.slotId)} → ${host.serverName(it.to)}" }}.",
+                        "слоты уходят: ${decision.moves.joinToString { "${title(session, it.slotId)} → ${host.serverName(it.to)}" }}.",
                 )
                 // The new server's name must resolve before the command.
                 ServerNameRegistry.useForSlots(policy.slotServers())
@@ -140,7 +140,7 @@ internal class SlotCoordinator(
         val specs = session.slotPlan?.specs.orEmpty().associateBy { it.slotId }
         val moves = policy.setPins(runtimePins(session)) { slotId -> specs[slotId]?.members.orEmpty() }
         if (moves.isEmpty()) return
-        host.timeline("Закреплено вручную: ${moves.joinToString { "${title(it.slotId)} → ${host.serverName(it.to)}" }}.")
+        host.timeline("Закреплено вручную: ${moves.joinToString { "${title(session, it.slotId)} → ${host.serverName(it.to)}" }}.")
         ServerNameRegistry.useForSlots(policy.slotServers())
         publish(session)
         moves.forEach { move -> move(session, policy, move) }
@@ -160,11 +160,11 @@ internal class SlotCoordinator(
                     ServerNameRegistry.useForSlots(policy.slotServers())
                     publish(session)
                     host.timeline(
-                        "Слот ${title(move.slotId)}: команда на ${host.serverName(move.to)} не прошла, " +
+                        "Слот ${title(session, move.slotId)}: команда на ${host.serverName(move.to)} не прошла, " +
                             "остаётся на ${host.serverName(move.from)}.",
                     )
                 } else if (failure == null) {
-                    host.timeline("Слот ${title(move.slotId)}: теперь через ${host.serverName(move.to)}.")
+                    host.timeline("Слот ${title(session, move.slotId)}: теперь через ${host.serverName(move.to)}.")
                 }
             }
         }
@@ -182,7 +182,7 @@ internal class SlotCoordinator(
                     val other = foreign.firstOrNull { it.runtimeTag == runtimeTag }
                     SlotState(
                         slotId = spec.slotId,
-                        title = title(spec.slotId),
+                        title = title(session, spec.slotId),
                         serverTag = runtimeTag,
                         serverName = other?.ref?.tag ?: runtimeTag,
                         profileName = other?.profileName,
@@ -194,8 +194,9 @@ internal class SlotCoordinator(
         controller.publishSlots(session.generation, states)
     }
 
-    private fun title(slotId: String): String =
-        io.github.zapretkvn.android.slots.ServiceCatalog.byId(slotId)?.title ?: SlotCatalog.builtIn().firstOrNull { it.id == slotId }?.title ?: slotId
+    private fun title(session: CoreSession, slotId: String): String =
+        io.github.zapretkvn.android.slots.ServiceCatalog.byId(slotId)?.title
+            ?: session.slotPlan?.definitions?.firstOrNull { it.id == slotId }?.title ?: SlotCatalog.builtIn().firstOrNull { it.id == slotId }?.title ?: slotId
 
     /** The doorway of a slot's switching episode (YouTube) into the runtime state; every call goes through the actor. */
     fun switchContext(main: (CoreSession) -> String?): SlotSwitchContext =

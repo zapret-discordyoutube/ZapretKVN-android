@@ -12,6 +12,7 @@ import androidx.datastore.preferences.preferencesDataStore
 import java.io.IOException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
 data class AppSelection(
@@ -155,6 +156,13 @@ class AppSelectionStore(context: Context) {
             }
             preferences[INITIALIZED] = true
         }
+    }
+
+    /** The app goes through the VPN whatever the list of the page means (the chosen ones, or the ones that stay outside), and has the internet. */
+    suspend fun bringIntoVpn(packageName: String, installed: Set<String>) {
+        val mode = dataStore.data.map { it.scopeMode() }.first()
+        setBlocked(packageName, blocked = false)
+        setAllowed(packageName, allowed = mode == AppScopeMode.Include, installed)
     }
 
     suspend fun setBlocked(packageName: String, blocked: Boolean) {

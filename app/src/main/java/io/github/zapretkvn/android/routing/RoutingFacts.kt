@@ -2,6 +2,7 @@ package io.github.zapretkvn.android.routing
 
 import io.github.zapretkvn.android.apps.AppScopeMode
 import io.github.zapretkvn.android.apps.AppSelection
+import io.github.zapretkvn.android.slots.OwnApps
 import io.github.zapretkvn.android.slots.ServiceMode
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
@@ -23,6 +24,8 @@ object RoutingFacts {
         }
         put("apps_mode", scope.mode.name)
         put("apps_selected", if (scope.mode == AppScopeMode.Include) scope.allowedPackages.size else scope.blockedPackages.size)
-        put("services", buildJsonObject { services.toSortedMap().forEach { (id, mode) -> put(id, mode.id) } })
+        put("services", buildJsonObject { services.filterKeys { !OwnApps.isOwn(it) }.toSortedMap().forEach { (id, mode) -> put(id, mode.id) } })
+        // The person's own apps by mode only: their ids hold a package name.
+        put("own_apps", buildJsonObject { services.filterKeys(OwnApps::isOwn).values.groupingBy { it.id }.eachCount().toSortedMap().forEach { (mode, count) -> put(mode, count) } })
     }
 }

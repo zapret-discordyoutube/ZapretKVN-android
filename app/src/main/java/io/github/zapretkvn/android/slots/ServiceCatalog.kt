@@ -138,12 +138,15 @@ object ServiceModes {
         if (stored == null) return if (legacySlotsOn) LEGACY_OWN.associateWith { ServiceMode.Own } else emptyMap()
         return stored.split(';').mapNotNull { part ->
             val (id, mode) = part.split('=', limit = 2).takeIf { it.size == 2 } ?: return@mapNotNull null
-            ServiceCatalog.byId(id)?.let { id to ServiceMode.of(mode) }
+            if (ServiceCatalog.byId(id) != null || OwnApps.isOwn(id)) id to ServiceMode.of(mode) else null
         }.filter { it.second != ServiceMode.Off }.toMap()
     }
 
     fun encode(modes: Map<String, ServiceMode>): String =
-        ServiceCatalog.all.mapNotNull { spec -> modes[spec.id]?.takeIf { it != ServiceMode.Off }?.let { "${spec.id}=${it.id}" } }.joinToString(";")
+        ids(modes).mapNotNull { id -> modes[id]?.takeIf { it != ServiceMode.Off }?.let { "$id=${it.id}" } }.joinToString(";")
+
+    /** The ready services in catalog order, then the person's own apps ([OwnApps]). */
+    private fun ids(modes: Map<String, ServiceMode>): List<String> = ServiceCatalog.all.map { it.id } + modes.keys.filter(OwnApps::isOwn).sorted()
 
     /** The pins of older versions name the single AI slot: the four AI services take that pin. */
     fun migratePins(pins: Map<String, String>): Map<String, String> {
@@ -151,5 +154,8 @@ object ServiceModes {
         return (pins - SlotIds.AI) + ServiceCatalog.AI_SPLIT.filter { it !in pins }.associateWith { legacy }
     }
 
-    fun own(modes: Map<String, ServiceMode>): List<String> = ServiceCatalog.all.map { it.id }.filter { modes[it] == ServiceMode.Own }
+    fun own(modes: Map<String, ServiceMode>): List<String> = ids(modes).filter { modes[it] == ServiceMode.Own }
+
+    /** What each service that is on matches, in routing order. */
+    fun specs(modes: Map<String, ServiceMode>): List<ServiceSpec> = ids(modes).filter { it in modes }.map { ServiceCatalog.byId(it) ?: OwnApps.spec(it) }
 }

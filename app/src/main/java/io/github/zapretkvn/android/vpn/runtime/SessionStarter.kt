@@ -558,7 +558,7 @@ internal class SessionStarter(
                     allTags.filter { io.github.zapretkvn.core.uimodel.ServerName.parse(it).flag == flag }.takeIf { it.isNotEmpty() }?.let { service to it }
                 }.toMap()
                 SlotPlanner.plan(
-                    SlotCatalog.forServices(ownServices, pins, pools),
+                    SlotCatalog.forServices(ownServices, pins, pools, uiSettings.ownApps),
                     managed.tags + foreignServers.map { it.runtimeTag },
                     managed.selected,
                     selectedPackages,

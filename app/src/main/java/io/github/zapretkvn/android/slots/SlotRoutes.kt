@@ -94,8 +94,11 @@ internal object SlotRoutes {
     /**
      * Route rules in the router's order (apps, then names, then addresses): an app that belongs to a slot wins over
      * the domain it connects to. They go before the forced-proxy rule and before user rules, after QUIC reject.
+     * The person's own apps ([OwnApps]) stand after all the rules of the ready services.
      */
-    fun rules(specs: List<SlotRouteSpec>): List<JsonObject> = buildList {
+    fun rules(specs: List<SlotRouteSpec>): List<JsonObject> = specs.partition { !OwnApps.isOwn(it.slotId) }.toList().flatMap(::ruleGroup)
+
+    private fun ruleGroup(specs: List<SlotRouteSpec>): List<JsonObject> = buildList {
         specs.filter { it.packages.isNotEmpty() }.forEach { add(rule(it, "package_name", it.packages)) }
         specs.filter { it.domainSuffixes.isNotEmpty() }.forEach { add(rule(it, "domain_suffix", it.domainSuffixes)) }
         specs.filter { it.cidrs.isNotEmpty() }.forEach { add(rule(it, "ip_cidr", it.cidrs)) }
@@ -109,7 +112,10 @@ internal object SlotRoutes {
      * clusters worked at 245 KB/s on the same slot server). The answers are not cached by the core: the slot's server
      * can change, and a cached answer from the previous node would bring the mismatch back.
      */
-    fun dnsRules(specs: List<SlotRouteSpec>, ipv4Only: Boolean): List<JsonObject> = buildList {
+    fun dnsRules(specs: List<SlotRouteSpec>, ipv4Only: Boolean): List<JsonObject> =
+        specs.partition { !OwnApps.isOwn(it.slotId) }.toList().flatMap { dnsRuleGroup(it, ipv4Only) }
+
+    private fun dnsRuleGroup(specs: List<SlotRouteSpec>, ipv4Only: Boolean): List<JsonObject> = buildList {
         specs.filter { it.packages.isNotEmpty() }.forEach { add(dnsRule(it, "package_name", it.packages, ipv4Only || it.ipv4Only)) }
         specs.filter { it.domainSuffixes.isNotEmpty() }.forEach { add(dnsRule(it, "domain_suffix", it.domainSuffixes, ipv4Only || it.ipv4Only)) }
     }

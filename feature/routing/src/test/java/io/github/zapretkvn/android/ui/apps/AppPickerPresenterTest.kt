@@ -110,6 +110,21 @@ class AppPickerPresenterTest {
     }
 
     @Test
+    fun theServiceListHidesAppsThatHaveAReadyServiceAndMarksTheAddedOnes() {
+        val telegram = InstalledApp("org.telegram.messenger", "Telegram", system = false, enabled = true, suggestion = "Telegram")
+        val state = AppsUiState(apps = listOf(notes, telegram), allowedPackages = setOf(notes.packageName), catalogLoaded = true,
+            serviceApps = setOf(notes.packageName, "gone.app"), readyServiceApps = setOf(telegram.packageName))
+        assertEquals(listOf(notes), state.appsFor(AppPickerMode.Service))
+        assertEquals(setOf("gone.app"), state.missingFor(AppPickerMode.Service))
+        val result = buildAppPickerModel(state.appsFor(AppPickerMode.Service), state.selectedFor(AppPickerMode.Service), emptySet(), AppPickerMode.Service, AppFilter.Selected, showSystem = false)
+        assertEquals(listOf(notes), result.installed)
+        assertEquals("Добавить приложение", pickerTitle(AppPickerMode.Service, AppScopeMode.Include))
+        assertEquals(true, state.inVpn(notes.packageName))
+        assertEquals(false, state.copy(blockedPackages = setOf(notes.packageName)).inVpn(notes.packageName))
+        assertEquals(false, state.copy(scopeMode = AppScopeMode.Exclude).inVpn(notes.packageName))
+    }
+
+    @Test
     fun theHomeListOffersOnlyAppsPastTheVpnAndTheLikelyOnesFirst() {
         val immich = InstalledApp("app.alextran.immich", "Immich", system = false, enabled = true)
         val fromFile = InstalledApp("com.example.homepanel", "Панель", system = false, enabled = true, sideloaded = true)

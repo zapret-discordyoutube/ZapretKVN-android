@@ -9,6 +9,7 @@ internal fun AppsViewModel.setSelected(mode: AppPickerMode, packageName: String,
         AppPickerMode.VpnScope -> setAllowed(packageName, selected)
         AppPickerMode.Blocked -> setBlocked(packageName, selected)
         AppPickerMode.Home -> setHome(setOf(packageName), selected)
+        AppPickerMode.Service -> Unit   // written by the route of the page: it belongs to the services, not to the choice of apps
     }
 }
 
@@ -17,5 +18,6 @@ internal fun AppsViewModel.removeMissing(mode: AppPickerMode) {
         AppPickerMode.VpnScope -> removeMissingAllowedPackages()
         AppPickerMode.Blocked -> removeMissingBlockedPackages()
         AppPickerMode.Home -> removeMissingHomePackages()
+        AppPickerMode.Service -> Unit
     }
 }

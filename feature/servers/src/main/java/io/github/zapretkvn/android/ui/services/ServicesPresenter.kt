@@ -33,7 +33,10 @@ data class ServiceProfileUi(
 )
 
 /** A built-in service as the app's catalog describes it (`ServiceCatalog`), handed to the pure builder. Modes: off / main / own / direct. */
-data class ServiceInfo(val id: String, val title: String, val covers: String, val group: String, val note: String, val defaultMode: String)
+data class ServiceInfo(val id: String, val title: String, val covers: String, val group: String, val note: String, val defaultMode: String,
+    /** An app the person added; [outsideVpn]: it is not among the apps of the VPN, so its route has nothing to match. */
+    val ownApp: Boolean = false, val outsideVpn: Boolean = false,
+)
 
 /** One row of the «Сервисы» tab. */
 data class ServiceUi(
@@ -58,6 +61,8 @@ data class ServiceUi(
     /** Stored form of the pin, null while the service chooses itself. */
     val pinnedRef: String?,
     val profiles: List<ServiceProfileUi>,
+    val ownApp: Boolean = false,
+    val outsideVpn: Boolean = false,
 )
 
 data class ServicesUi(
@@ -156,6 +161,8 @@ fun buildServicesUi(
             },
             pinnedRef = shownPin,
             profiles = groups,
+            ownApp = info.ownApp,
+            outsideVpn = info.outsideVpn,
         )
     }
     return ServicesUi(enabled, connected, services, mainServerTitle)

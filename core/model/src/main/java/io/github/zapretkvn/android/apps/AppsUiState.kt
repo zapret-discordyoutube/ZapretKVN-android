@@ -16,7 +16,13 @@ data class AppsUiState(
     val warning: String? = null,
     /** Разовое сообщение для пользователя: например, какие приложения добавлены в VPN. */
     val message: String? = null,
+    /** Apps the person added on the «Сервисы» tab, and the ones that have a ready service there. */
+    val serviceApps: Set<String> = emptySet(),
+    val readyServiceApps: Set<String> = emptySet(),
 ) {
+    /** The app goes through the VPN with the present choice of apps. */
+    fun inVpn(packageName: String): Boolean = packageName !in blockedPackages && HomeApps.seesByVpn(packageName, scopeMode, allowedPackages)
+
     val needsAppSelection: Boolean
         get() = initialized && when (scopeMode) {
             AppScopeMode.Include -> allowedPackages.isEmpty() && blockedPackages.isEmpty()

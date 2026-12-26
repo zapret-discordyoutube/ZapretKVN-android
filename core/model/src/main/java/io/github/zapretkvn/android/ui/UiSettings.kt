@@ -71,6 +71,8 @@ data class UiSettings(
     val serviceModes: String? = null,
     /** Страна сервиса со своим сервером (id сервиса -> флаг страны): «Авто» выбирает только серверы этой страны. */
     val slotCountries: Map<String, String> = emptyMap(),
+    /** Apps the person added on the «Сервисы» tab (package -> its name), owner 2026-12-25. Their modes are in [serviceModes]. */
+    val ownApps: Map<String, String> = emptyMap(),
     /** Раздача прокси в домашнюю сеть (владелец 2026-12-18): SOCKS5/HTTP на адресе устройства, только с логином. Выключено по умолчанию. */
     val lanShare: Boolean = false,
     val lanSharePort: Int = 10808,

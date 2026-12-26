@@ -39,6 +39,8 @@ import io.github.zapretkvn.core.designsystem.FlagBadge
 import io.github.zapretkvn.core.designsystem.Spacing
 import io.github.zapretkvn.core.designsystem.SwitchRow
 import io.github.zapretkvn.core.designsystem.TextWithSide
+import io.github.zapretkvn.core.designsystem.Tone
+import io.github.zapretkvn.core.designsystem.toneColor
 import io.github.zapretkvn.core.designsystem.ZapretCard
 import io.github.zapretkvn.core.designsystem.ZapretIcons
 
@@ -58,6 +60,8 @@ fun ServicesScreen(
     onEnabledChange: (Boolean) -> Unit = {},
     onMode: (serviceId: String, mode: String) -> Unit = { _, _ -> },
     onCountry: (serviceId: String, flag: String?) -> Unit = { _, _ -> },
+    onAddApp: () -> Unit = {},
+    onRemoveApp: (serviceId: String) -> Unit = {},
 ) {
     var expandedId by rememberSaveable { mutableStateOf<String?>(null) }
     Column(
@@ -79,7 +83,36 @@ fun ServicesScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            ui.services.groupBy { it.group }.forEach { (group, services) ->
+            val (own, ready) = ui.services.partition { it.ownApp }
+            item(key = "own-title") {
+                Text("Мои приложения", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = Spacing.s))
+            }
+            items(own, key = { it.id }) { service ->
+                ServiceCard(
+                    service = service,
+                    connected = ui.connected,
+                    expanded = expandedId == service.id,
+                    onToggle = { expandedId = if (expandedId == service.id) null else service.id },
+                    onPin = { ref -> onPin(service.id, ref) },
+                    onMode = { mode -> onMode(service.id, mode) },
+                    onCountry = { flag -> onCountry(service.id, flag) },
+                    onRemove = { onRemoveApp(service.id) },
+                )
+            }
+            item(key = "own-add") {
+                ZapretCard(verticalSpacing = Spacing.s) {
+                    Text(
+                        "Любое приложение телефона может идти через выбранный вами сервер, например банк через одну страну, а игра через другую.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    androidx.compose.material3.FilledTonalButton(onClick = onAddApp, modifier = Modifier.testTag("service-add-app")) {
+                        Icon(ZapretIcons.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Text("Добавить приложение", modifier = Modifier.padding(start = Spacing.s))
+                    }
+                }
+            }
+            ready.groupBy { it.group }.forEach { (group, services) ->
                 if (group.isNotEmpty()) {
                     item(key = "group-$group") {
                         Text(group, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = Spacing.s))
@@ -123,6 +156,7 @@ private fun ServiceCard(
     onPin: (String?) -> Unit,
     onMode: (String) -> Unit,
     onCountry: (String?) -> Unit,
+    onRemove: () -> Unit = {},
 ) {
     val on = service.mode != "off"
     ZapretCard(verticalSpacing = Spacing.s, modifier = Modifier.testTag("service-${service.id}")) {
@@ -138,6 +172,17 @@ private fun ServiceCard(
                 onCheckedChange = { onMode(if (it) service.defaultMode else "off") },
                 modifier = Modifier.testTag("service-switch-${service.id}").semantics { contentDescription = service.title },
             )
+        }
+        if (service.ownApp) {
+            if (on && service.outsideVpn) {
+                TextWithSide(
+                    lineGap = 0.dp,
+                    side = { androidx.compose.material3.TextButton(onClick = { onMode(service.mode) }) { Text("Вернуть в VPN") } },
+                ) {
+                    Text("Сейчас это приложение не идёт через VPN", style = MaterialTheme.typography.bodySmall, color = toneColor(Tone.Warning))
+                }
+            }
+            androidx.compose.material3.TextButton(onClick = onRemove, modifier = Modifier.testTag("service-remove-${service.id}")) { Text("Убрать") }
         }
         if (!on) return@ZapretCard
         androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {

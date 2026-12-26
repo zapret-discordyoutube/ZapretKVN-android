@@ -121,6 +121,14 @@ class AppsViewModel(
         }
     }
 
+    /** An app of the «Сервисы» tab must be inside the VPN, or its route has nothing to match. [onSaved] writes the service and restarts a running VPN. */
+    fun bringIntoVpn(packageName: String, onSaved: () -> Unit) {
+        viewModelScope.launch {
+            selectionStore.bringIntoVpn(packageName, catalog.value.apps.mapTo(HashSet(), InstalledApp::packageName))
+            onSaved()
+        }
+    }
+
     /** See [HomeApps]. [onSaved] restarts a running VPN: the list of its apps is fixed at the start. */
     fun setHome(packages: Set<String>, on: Boolean, onSaved: () -> Unit = {}) {
         viewModelScope.launch {
