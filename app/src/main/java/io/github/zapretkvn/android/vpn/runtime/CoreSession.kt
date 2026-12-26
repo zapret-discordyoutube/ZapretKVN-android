@@ -462,6 +462,9 @@ internal class CoreSession(
         videoNodesSink?.invoke(window.line, FailoverPlanner.typeOf(profileConfig, window.line), keyFp, window)
     }
 
+    /** What the WireGuard servers of this session answered, from the stream of the core's log that is open anyway. */
+    val wireGuardAnswers = WireGuardAnswers()
+
     /** Told once per server of this session when it has carried data; null = nowhere. */
     var serverCarriesSink: ((tag: String, outboundType: String?, protocol: String) -> Unit)? = null
     private var carriesTold = ""
@@ -890,6 +893,7 @@ internal class CoreSession(
                 onEntry = { level, message ->
                     // Подробный журнал на диске: весь поток ядра, без отбора по числу строк.
                     RuntimeLog.core(level, message)
+                    wireGuardAnswers.note(message)
                     controller.recordCoreFailure(generation, level, message)
                     // Важные строки копятся всегда, а не только пока открыта диагностика.
                     controller.recordCoreLine(generation, level, message)

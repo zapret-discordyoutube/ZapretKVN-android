@@ -105,14 +105,17 @@ internal class VpnDnsHealthException(
  * (или путь до него), а не режим DNS. Код трафика VPN-200 — стартовый перебор
  * считает сервер мёртвым и ищет замену; режимы DNS не перебираются.
  */
-internal class VpnServerSilentException(dnsFailure: Throwable) : IOException(), CodedFailure {
+internal class VpnServerSilentException private constructor(override val technicalDetail: String) : IOException(), CodedFailure {
     override val failureCode = "VPN-200"
     override val userMessage = "Сервер не отвечает: за время проверки через него не пришло ни одного ответа."
+    override val message: String get() = userMessage
+
     // DNS-отказ не кладётся причиной: по ней перебирались бы режимы DNS
     // (AutomaticDnsFallbackPolicy) вместо замены сервера.
-    override val technicalDetail = "transport_cold dns=" +
-        ((dnsFailure as? CodedFailure)?.failureCode ?: dnsFailure.javaClass.simpleName)
-    override val message: String get() = userMessage
+    constructor(dnsFailure: Throwable) : this("transport_cold dns=" + ((dnsFailure as? CodedFailure)?.failureCode ?: dnsFailure.javaClass.simpleName))
+
+    /** The core asked a WireGuard server so many times and no handshake was answered. */
+    constructor(handshakesAsked: Int) : this("handshake asked=$handshakesAsked answered=0")
 }
 
 internal class VpnHealthTimeoutException : IllegalStateException(), CodedFailure {
@@ -131,6 +134,7 @@ enum class VpnHealthStage(
     DnsTcpProbe("dns_tcp", "DNS через TUN (TCP fallback)"),
     DnsAndroidProbe("dns_android", "DNS через Android VPN network"),
     HttpsProbe("https_probe", "HTTPS-проверка через VPN"),
+    WireGuardAnswer("wireguard_answer", "Ответ сервера WireGuard"),
 }
 
 enum class VpnHealthStageOutcome {
@@ -439,6 +443,20 @@ class VpnHealthPipeline internal constructor(
             )
         } finally {
             lease?.release()
+        }
+    }
+
+    /** One byte to [address] through the VPN: the core starts a WireGuard handshake only for a packet of its own ([io.github.zapretkvn.android.vpn.runtime.ListedServerCheck]). */
+    internal suspend fun touch(address: String) {
+        vpnNetworks.acquireActive().use { lease ->
+            lease.runWhileActive { network ->
+                withContext(Dispatchers.IO) {
+                    java.net.DatagramSocket().use { socket ->
+                        network.bindSocket(socket)
+                        socket.send(java.net.DatagramPacket(ByteArray(1), 1, InetAddress.getByName(address), DISCARD_PORT))
+                    }
+                }
+            }
         }
     }
 
@@ -1336,6 +1354,9 @@ class VpnHealthPipeline internal constructor(
          * бюджета (меньше [HEALTH_TIMEOUT_MILLIS]).
          */
         const val STRICT_PRIVATE_DNS_PROBE_BUDGET_MILLIS = 12_000L
+
+        /** RFC 863: what comes there is thrown away. */
+        const val DISCARD_PORT = 9
         const val DNS_TIMEOUT_MILLIS = 2_500
         const val HTTPS_ENDPOINT_TIMEOUT_MILLIS = 4_000
         const val HTTPS_PROBE_STAGGER_MILLIS = 1_000L

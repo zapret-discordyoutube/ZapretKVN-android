@@ -103,13 +103,22 @@ class ForeignConnectedLiveInstrumentedTest {
         val listed = conf.lines().joinToString("\n") { if (it.trim().startsWith("AllowedIPs", ignoreCase = true)) "AllowedIPs = $site/32" else it }
         val silent = listed.lines().joinToString("\n") { if (it.trim().startsWith("Endpoint", ignoreCase = true)) it.substringBeforeLast(':') + ":9" else it }
 
-        val withSilent = start(silent)
-        println("foreign: silent server with a list of networks -> ${withSilent::class.simpleName}")
-        download(site)
-        assertEquals("a silent server proved itself", "", told(20_000))
+        // the core asks a server without a keepalive only when a packet goes there: the check has to send one
+        for (conf in listOf(silent, silent.lines().filterNot { it.trim().startsWith("PersistentKeepalive", ignoreCase = true) }.joinToString("\n"))) {
+            val from = System.currentTimeMillis()
+            val withSilent = start(conf)
+            println("foreign: silent server with a list of networks -> ${withSilent::class.simpleName}, ${System.currentTimeMillis() - from} ms: ${(withSilent as? VpnConnectionState.Error)?.message}")
+            assertTrue("a silent server is not «connected»", withSilent is VpnConnectionState.Error)
+            assertEquals("a silent server proved itself", "", told(1_000))
+        }
 
-        val withListed = start(listed)
-        assertTrue("not connected with the list: ${withListed::class.simpleName}", withListed is VpnConnectionState.Connected)
+        val lazy = listed.lines().filterNot { it.trim().startsWith("PersistentKeepalive", ignoreCase = true) }.joinToString("\n")
+        for (conf in listOf(lazy, listed)) {
+            val from = System.currentTimeMillis()
+            val withListed = start(conf)
+            println("foreign: live server with a list of networks -> ${withListed::class.simpleName}, ${System.currentTimeMillis() - from} ms")
+            assertTrue("not connected with the list: ${withListed::class.simpleName}", withListed is VpnConnectionState.Connected)
+        }
         println("foreign: live server with a list of networks, before any data -> '${told(6_000)}'")
         repeat(2) { download(site) }
         assertEquals("awg", told(30_000))
