@@ -1,5 +1,5 @@
 # ADB/device checks actually run for one release (create-release-bundle.sh).
 # The first non-comment line must be "tag: vMAJOR.MINOR.PATCH"; for any other tag the default attestation is used.
-tag: v0.7.27
-Release attestation: host-verified; the changed page is ADB-verified on a phone emulator (API 36, x86_64) with a debug build of the same page before it was put on top of v0.7.26; the core is the one of v0.7.25; physical device not tested for this tag.
-Эмулятор телефона, API 36 (26.12.2026): страница «Диагностика», список «Ошибки и предупреждения» открыт в светлой и тёмной теме, ошибки собраны по типам со счётчиком, критичные стоят первыми. Подключение к серверу для этой версии отдельно не проверялось: ядро и код подключения не менялись после v0.7.25. Снимки сделаны до объединения с 0.7.26, сама страница с тех пор не менялась.
+tag: v0.7.28
+Release attestation: host-verified; phone emulator (API 36, x86_64) ADB-verified on a debug build of the same sources: VPN and the Tailscale node with real servers, known home apps let in by themselves; physical device not tested for this tag.
+Эмулятор телефона, API 36 (26.12.2026): VPN подключён к настоящим серверам, узел Tailscale вошёл в тестовую сеть. Из установленных программ три известные получили доступ к домашним устройствам сами, про четвёртую приложение спросило. Домашняя страница открылась по адресу и по трём именам за 0,1 с, выход в интернет у приложения только для дома остался прежним. На настоящем телефоне эта версия до выпуска не проверялась.
