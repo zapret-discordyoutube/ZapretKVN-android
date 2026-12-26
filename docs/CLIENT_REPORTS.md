@@ -121,6 +121,7 @@ There is no field for an address, a name, a key or the network; the intake refus
   another server does not count. Windows does the same with its list of connections (`ServerProof`).
 - **How often.** Once an hour per protocol, and at once after a failure of that protocol (`ForeignConnectedGate`). So installs are compared, never the number of records.
 - AmneziaWG is `awg` and plain WireGuard is `wireguard` in every record since this version, as on Windows; older Android versions said `wireguard` for both.
+- The intake takes it since 26.12.2026 17:31 MSK (f9cfe2dbd863); a record of both programs got 202 the same day (`KVN_LIVE_FOREIGN=1`).
 - Live test: `ForeignConnectedLiveInstrumentedTest` (`-e kvnForeign 1`, the real server and the same one on a silent port).
 
 ## Marks of the servers and the person's complaint (owner 2026-12-25)
