@@ -2,4 +2,4 @@
 # The first non-comment line must be "tag: vMAJOR.MINOR.PATCH"; for any other tag the default attestation is used.
 tag: v0.7.31
 Release attestation: host-verified; phone emulator (API 36, x86_64) ADB-verified on a debug build of the same sources: a silent AmneziaWG server with a list of AllowedIPs is refused and a live one connects, with a real server; physical device not tested for this tag.
-Эмулятор телефона, API 36 (26.12.2026): настоящий сервер AmneziaWG со списком адресов подключился за 0,8-0,9 с. Тот же сервер на порту, где никто не отвечает, дал «Сервер не отвечает» через 16-22 с, до исправления было «Подключено». Проверено с PersistentKeepalive и без него. На ТВ-приставке и на настоящем телефоне эта версия до выпуска не проверялась.
+Эмулятор телефона, API 36 (26.12.2026): настоящий сервер AmneziaWG со списком адресов подключился за 0,7-0,9 с. Тот же сервер на порту, где никто не отвечает, дал «Сервер не отвечает» через 16-19 с, до исправления было «Подключено». Проверено с PersistentKeepalive и без него. На ТВ-приставке и на настоящем телефоне эта версия до выпуска не проверялась.

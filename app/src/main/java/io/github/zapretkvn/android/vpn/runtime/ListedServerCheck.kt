@@ -4,6 +4,8 @@ import io.github.zapretkvn.android.config.BootstrapConfig
 import io.github.zapretkvn.android.config.ParsedConfig
 import io.github.zapretkvn.android.config.string
 import java.net.InetAddress
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -15,21 +17,25 @@ import kotlinx.serialization.json.contentOrNull
  */
 internal class WireGuardAnswers {
     private val asked = HashMap<String, Int>()
-    private val answered = HashSet<String>()
+    private val answers = HashMap<String, CompletableDeferred<Unit>>()
 
-    @Synchronized
     fun note(message: String) {
         if ("handshake" !in message) return
         val match = LINE.find(message) ?: return
         val tag = match.groupValues[1]
-        if (match.groupValues[2] == "sending handshake initiation") asked[tag] = (asked[tag] ?: 0) + 1 else answered += tag
+        if (match.groupValues[2] == "sending handshake initiation") synchronized(this) { asked[tag] = (asked[tag] ?: 0) + 1 } else answerOf(tag).complete(Unit)
     }
+
+    @Synchronized
+    private fun answerOf(tag: String) = answers.getOrPut(tag) { CompletableDeferred() }
+
+    /** Returns when the server has answered: the line of the core wakes it, nothing is polled. */
+    suspend fun awaitAnswer(tag: String) = answerOf(tag).await()
 
     @Synchronized
     fun asked(tag: String): Int = asked[tag] ?: 0
 
-    @Synchronized
-    fun answered(tag: String): Boolean = tag in answered
+    fun answered(tag: String): Boolean = answerOf(tag).isCompleted
 
     private companion object {
         val LINE = Regex("""endpoint/wireguard\[(.*)]: peer\([^)]*\) - (sending handshake initiation|received handshake response|received handshake initiation)""")
@@ -51,7 +57,7 @@ internal object ListedServerCheck {
     /** The core starts a handshake only for a packet of its own: this address of the list gets one byte. */
     data class Target(val tag: String, val address: String)
 
-    enum class Verdict { Waiting, Answered, Silent, Unknown }
+    enum class Verdict { Answered, Silent, Unknown }
 
     /** [server]: tag and type of the server of this start. Null = every address goes through it, the usual check is enough. */
     fun target(config: ParsedConfig, server: Pair<String, String>?): Target? {
@@ -64,9 +70,9 @@ internal object ListedServerCheck {
         return Target(tag, address)
     }
 
-    fun verdict(answers: WireGuardAnswers, tag: String, waitedMillis: Long): Verdict = when {
-        answers.answered(tag) -> Verdict.Answered
-        waitedMillis < WAIT_MILLIS -> Verdict.Waiting
+    /** The answer, or what its absence for [waitMillis] means. */
+    suspend fun await(answers: WireGuardAnswers, tag: String, waitMillis: Long): Verdict = when {
+        withTimeoutOrNull(waitMillis.coerceAtLeast(1)) { answers.awaitAnswer(tag) } != null || answers.answered(tag) -> Verdict.Answered
         answers.asked(tag) >= MIN_ASKED -> Verdict.Silent
         else -> Verdict.Unknown
     }

@@ -20,8 +20,6 @@ import io.github.zapretkvn.clientreports.AttemptFacts
 import io.github.zapretkvn.networkbootstrap.CodedFailure
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 /**
@@ -70,21 +68,10 @@ internal class SessionHealthVerifier(private val container: AppContainer) {
         val target = runCatching { ListedServerCheck.target(config, selected(session, config)) }.getOrNull() ?: return check()
         val started = android.os.SystemClock.elapsedRealtime()
         return coroutineScope {
-            val touch = launch {
-                while (isActive && !session.wireGuardAnswers.answered(target.tag)) {
-                    try {
-                        container.vpnHealthPipeline.touch(target.address)
-                    } catch (cancelled: CancellationException) {
-                        throw cancelled
-                    } catch (error: Exception) {
-                        RuntimeLog.app(5, "проверка сервера WireGuard: пакет не ушёл: ${error.javaClass.simpleName}")   // the usual check says what is wrong with the VPN network
-                    }
-                    delay(TOUCH_AGAIN_MILLIS)
-                }
-            }
+            val touch = launch { touch(target) }
             try {
                 val result = check()
-                awaitHandshake(session, target.tag, started, reportStages)
+                awaitHandshake(session, target, started, reportStages)
                 result
             } finally {
                 touch.cancel()
@@ -92,18 +79,26 @@ internal class SessionHealthVerifier(private val container: AppContainer) {
         }
     }
 
-    private suspend fun awaitHandshake(session: CoreSession, tag: String, started: Long, reportStages: Boolean) {
+    /** The core repeats an unanswered handshake by itself every 5 s, so one packet is enough. */
+    private suspend fun touch(target: ListedServerCheck.Target) {
+        try {
+            container.vpnHealthPipeline.touch(target.address)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            RuntimeLog.app(5, "проверка сервера WireGuard: пакет не ушёл: ${error.javaClass.simpleName}")   // the usual check says what is wrong with the VPN network
+        }
+    }
+
+    private suspend fun awaitHandshake(session: CoreSession, target: ListedServerCheck.Target, started: Long, reportStages: Boolean) {
         val controller = container.vpnController
+        val answers = session.wireGuardAnswers
         val stage = VpnHealthStage.WireGuardAnswer
         if (reportStages) controller.startConnectionDiagnosticStage(session.generation, stage.diagnosticKey, stage.diagnosticLabel)
-        var verdict = ListedServerCheck.verdict(session.wireGuardAnswers, tag, 0)
-        while (verdict == ListedServerCheck.Verdict.Waiting) {
-            delay(ANSWER_POLL_MILLIS)
-            verdict = ListedServerCheck.verdict(session.wireGuardAnswers, tag, android.os.SystemClock.elapsedRealtime() - started)
-        }
-        val asked = session.wireGuardAnswers.asked(tag)
-        val waited = android.os.SystemClock.elapsedRealtime() - started
-        RuntimeLog.app(4, "проверка сервера WireGuard со списком адресов: ${verdict.name.lowercase()}, запросов $asked, $waited мс")
+        if (answers.asked(target.tag) == 0 && !answers.answered(target.tag)) touch(target)   // the first one came before the core was ready
+        val verdict = ListedServerCheck.await(answers, target.tag, ListedServerCheck.WAIT_MILLIS - (android.os.SystemClock.elapsedRealtime() - started))
+        val asked = answers.asked(target.tag)
+        RuntimeLog.app(4, "проверка сервера WireGuard со списком адресов: ${verdict.name.lowercase()}, запросов $asked, ${android.os.SystemClock.elapsedRealtime() - started} мс")
         val silent = verdict == ListedServerCheck.Verdict.Silent
         if (reportStages) {
             controller.finishConnectionDiagnosticStage(
@@ -260,8 +255,6 @@ internal class SessionHealthVerifier(private val container: AppContainer) {
 
     private companion object {
         const val TRAFFIC_PROBE_CODE = "VPN-200"
-        const val TOUCH_AGAIN_MILLIS = 4_000L
-        const val ANSWER_POLL_MILLIS = 100L
         const val SERVER_ACCEPTED_STAGE = "server_accepted"
         const val NAIVE_ANSWER_END_STAGE = "naive_answer_end"
     }

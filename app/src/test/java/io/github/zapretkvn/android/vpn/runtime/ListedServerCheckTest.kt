@@ -2,11 +2,16 @@ package io.github.zapretkvn.android.vpn.runtime
 
 import io.github.zapretkvn.android.config.ParsedConfig
 import io.github.zapretkvn.android.vpn.runtime.ListedServerCheck.Verdict
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.currentTime
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
 /** The lines are the core's own, taken on 2026-12-26 from a real AmneziaWG server and from the same one asked on a port where nobody listens. */
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class ListedServerCheckTest {
     private val live = """
         DEBUG[0000] endpoint/wireguard[awg]: routine: handshake worker 6 - started
@@ -26,23 +31,32 @@ class ListedServerCheckTest {
     private fun answers(lines: List<String>) = WireGuardAnswers().also { lines.forEach(it::note) }
 
     @Test
-    fun `an answered handshake is the proof and nothing is waited for`() {
-        assertEquals(Verdict.Answered, ListedServerCheck.verdict(answers(live), "awg", 0))
-        assertEquals("another server's answer", Verdict.Waiting, ListedServerCheck.verdict(answers(live), "other", 0))
+    fun `an answered handshake is the proof and nothing is waited for`() = runTest {
+        assertEquals(Verdict.Answered, ListedServerCheck.await(answers(live), "awg", 15_000))
+        assertEquals(0, currentTime)
+        assertEquals("another server's answer", Verdict.Unknown, ListedServerCheck.await(answers(live), "other", 15_000))
     }
 
     @Test
-    fun `a server asked again and again without an answer is silent only after the whole wait`() {
+    fun `an answer that comes later ends the waiting at once`() = runTest {
+        val said = answers(silent.take(4))
+        launch { delay(7_000); live.forEach(said::note) }
+        assertEquals(Verdict.Answered, ListedServerCheck.await(said, "awg", 15_000))
+        assertEquals(7_000, currentTime)
+    }
+
+    @Test
+    fun `a server asked again and again without an answer is silent only after the whole wait`() = runTest {
         val said = answers(silent)
         assertEquals(3, said.asked("awg"))
-        assertEquals(Verdict.Waiting, ListedServerCheck.verdict(said, "awg", ListedServerCheck.WAIT_MILLIS - 1))
-        assertEquals(Verdict.Silent, ListedServerCheck.verdict(said, "awg", ListedServerCheck.WAIT_MILLIS))
+        assertEquals(Verdict.Silent, ListedServerCheck.await(said, "awg", 15_000))
+        assertEquals(15_000, currentTime)
     }
 
     @Test
-    fun `without evidence the server is not blamed`() {
-        assertEquals(Verdict.Unknown, ListedServerCheck.verdict(answers(emptyList()), "awg", 60_000))
-        assertEquals("asked once", Verdict.Unknown, ListedServerCheck.verdict(answers(silent.take(3)), "awg", 60_000))
+    fun `without evidence the server is not blamed`() = runTest {
+        assertEquals(Verdict.Unknown, ListedServerCheck.await(answers(emptyList()), "awg", 60_000))
+        assertEquals("asked once", Verdict.Unknown, ListedServerCheck.await(answers(silent.take(3)), "awg", 60_000))
     }
 
     private fun config(allowed: String) = ParsedConfig.parse(
