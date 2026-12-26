@@ -1,0 +1,60 @@
+SIGSEGV: segmentation violation
+PC=0xc64a14 m=17 sigcode=1 addr=0x4f
+signal arrived during cgo execution
+
+goroutine 3189 gp=0x2df56152c780 m=17 mp=0x2df561410808 [syscall, locked to thread]:
+runtime.cgocall(0xb2ea60, 0x2df561561488)
+	/opt/toolchains/go-1.27.3/src/runtime/cgocall.go:167 +0x4b fp=0x2df561561460 sp=0x2df561561428 pc=0x7d688b
+github.com/sagernet/cronet-go._Cfunc_Cronet_UrlResponseInfo_http_status_text_get(0x0)
+	_cgo_gotypes.go:3666 +0x45 fp=0x2df561561488 sp=0x2df561561460 pc=0xab6de5
+github.com/sagernet/cronet-go.URLResponseInfo.StatusText.func1(...)
+	/root/go/pkg/mod/github.com/sagernet/cronet-go@v0.0.0-20261126083600-ccefd17767e7/url_response_info_cgo.go:45
+github.com/sagernet/cronet-go.URLResponseInfo.StatusText({0x7565fd?})
+	/root/go/pkg/mod/github.com/sagernet/cronet-go@v0.0.0-20261126083600-ccefd17767e7/url_response_info_cgo.go:45 +0x3c fp=0x2df5615614c8 sp=0x2df561561488 pc=0xabbe9c
+github.com/sagernet/cronet-go.(*urlResponse).OnResponseStarted(0x2df5615c4300, {0xabababababababab?}, {0x2df5615615b8?}, {0xabcde9?})
+	/root/go/pkg/mod/github.com/sagernet/cronet-go@v0.0.0-20261126083600-ccefd17767e7/transport.go:157 +0x2f fp=0x2df561561570 sp=0x2df5615614c8 pc=0xab33ef
+github.com/sagernet/cronet-go.cronetURLRequestCallbackOnResponseStarted(0x768568002690, 0x768580001550, 0x0)
+	/root/go/pkg/mod/github.com/sagernet/cronet-go@v0.0.0-20261126083600-ccefd17767e7/url_request_callback_impl_cgo.go:90 +0x45 fp=0x2df5615615a0 sp=0x2df561561570 pc=0xabadc5
+_cgoexp_0a612f7cd08e_cronetURLRequestCallbackOnResponseStarted(0xabababababababab?)
+	/root/go/pkg/mod/github.com/sagernet/cronet-go@v0.0.0-20261126083600-ccefd17767e7/engine_impl_cgo.go:243 +0x25 fp=0x2df5615615c8 sp=0x2df5615615a0 pc=0xabcda5
+runtime.cgocallbackg1(0xabcd80, 0x7685997f9bd0, 0x0)
+	/opt/toolchains/go-1.27.3/src/runtime/cgocall.go:474 +0x2f5 fp=0x2df561561680 sp=0x2df5615615c8 pc=0x764855
+runtime.cgocallbackg(0xabcd80, 0x7685997f9bd0, 0x0)
+	/opt/toolchains/go-1.27.3/src/runtime/cgocall.go:362 +0x12c fp=0x2df5615616e8 sp=0x2df561561680 pc=0x76448c
+runtime.cgocallback(0x2df561561748, 0x7d68b5, 0xb2df70)
+	/opt/toolchains/go-1.27.3/src/runtime/asm_amd64.s:1130 +0xc5 fp=0x2df561561710 sp=0x2df5615616e8 pc=0x7e0aa5
+runtime.systemstack_switch()
+	/opt/toolchains/go-1.27.3/src/runtime/asm_amd64.s:481 +0x8 fp=0x2df561561720 sp=0x2df561561710 pc=0x7df0a8
+runtime.cgocall(0xb2df70, 0x2df561561780)
+	/opt/toolchains/go-1.27.3/src/runtime/cgocall.go:185 +0x75 fp=0x2df561561758 sp=0x2df561561720 pc=0x7d68b5
+github.com/sagernet/cronet-go._Cfunc_Cronet_Runnable_Run(0x7685a40f2d20)
+	_cgo_gotypes.go:2728 +0x3a fp=0x2df561561780 sp=0x2df561561758 pc=0xab5bfa
+github.com/sagernet/cronet-go.Runnable.Run.func1(...)
+	/root/go/pkg/mod/github.com/sagernet/cronet-go@v0.0.0-20261126083600-ccefd17767e7/runnable_cgo.go:13
+github.com/sagernet/cronet-go.Runnable.Run({0xabababababababab?})
+	/root/go/pkg/mod/github.com/sagernet/cronet-go@v0.0.0-20261126083600-ccefd17767e7/runnable_cgo.go:13 +0x3c fp=0x2df5615617c0 sp=0x2df561561780 pc=0xab9b3c
+crashrig/browserfetch.startEngine.func2.1()
+	/dev/shm/kvn-crash0726/h/browserfetch/browserfetch.go:79 +0x1c fp=0x2df5615617e0 sp=0x2df5615617c0 pc=0xac375c
+runtime.goexit({})
+	/opt/toolchains/go-1.27.3/src/runtime/asm_amd64.s:1264 +0x1 fp=0x2df5615617e8 sp=0x2df5615617e0 pc=0x7e0be1
+created by crashrig/browserfetch.startEngine.func2 in goroutine 114
+	/dev/shm/kvn-crash0726/h/browserfetch/browserfetch.go:78 +0x45
+
+goroutine 1 gp=0x2df5611881e0 m=nil [chan receive]:
+runtime.gopark(0x740098?, 0x76861693d4c0?, 0x3f?, 0x0?, 0x6e4940?)
+	/opt/toolchains/go-1.27.3/src/runtime/proc.go:474 +0xca fp=0x2df561309908 sp=0x2df5613098e8 pc=0x7d9bca
+runtime.chanrecv(0x2df5611b6280, 0x2df5613099ef, 0x1)
+	/opt/toolchains/go-1.27.3/src/runtime/chan.go:667 +0x4ae fp=0x2df561309980 sp=0x2df561309908 pc=0x766c2e
+runtime.chanrecv1(0x18?, 0x70d858?)
+	/opt/toolchains/go-1.27.3/src/runtime/chan.go:509 +0x12 fp=0x2df5613099a8 sp=0x2df561309980 pc=0x766772
+testing.(*T).Run(0x2df561268488, {0x20d82f?, 0x2df561309aa0?}, 0x746990)
+	/opt/toolchains/go-1.27.3/src/testing/testing.go:2268 +0x4f2 fp=0x2df561309a80 sp=0x2df5613099a8 pc=0x870072
+testing.runTests.func1(0x2df561268488)
+	/opt/toolchains/go-1.27.3/src/testing/testing.go:2744 +0x37 fp=0x2df561309ac0 sp=0x2df561309a80 pc=0x875777
+testing.tRunner(0x2df561268488, 0x2df561309bc8)
+	/opt/toolchains/go-1.27.3/src/testing/testing.go:2195 +0xea fp=0x2df561309b10 sp=0x2df561309ac0 pc=0x86fb0a
+testing.runTests({0x2083e2, 0x8}, {0x20f6ed, 0x15}, 0x2df5611961b0, {0x1465170, 0x2, 0x2}, {0x0, 0x0, ...})
+	/opt/toolchains/go-1.27.3/src/testing/testing.go:2742 +0x510 fp=0x2df561309bf8 sp=0x2df561309b10 pc=0x8720d0
+testing.(*M).Run(0x2df56123c460)
+	/opt/toolchains/go-1.27.3/src/testing/testing.go:2602 +0x6af fp=0x2df561309e38 sp=0x2df561309bf8 pc=0x870c8f
+main.main()

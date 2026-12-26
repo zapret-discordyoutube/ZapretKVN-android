@@ -1,0 +1,447 @@
+diff --git a/common/browserfetch/browserfetch.go b/common/browserfetch/browserfetch.go
+index 2561a72..a4e870e 100644
+--- a/common/browserfetch/browserfetch.go
++++ b/common/browserfetch/browserfetch.go
+@@ -13,7 +13,6 @@ package browserfetch
+ import (
+ 	"context"
+ 	"fmt"
+-	"io"
+ 	"net/http"
+ 	"net/url"
+ 	"strings"
+@@ -28,11 +27,8 @@ var (
+ 	engineMu      sync.Mutex
+ 	engineStarted bool
+ 	engine        cronet.Engine
+-	// Один исполнитель на всё время жизни движка. RoundTripper без своего
+-	// Executor создаёт его на каждый запрос и вешает финализатор, который
+-	// уничтожает исполнитель при сборке мусора, — а Chromium ещё досылает в
+-	// него request.Destroy() после того, как тело ответа прочитано. Отсюда
+-	// SIGSEGV по адресу 0 в случайный момент (Android, стресс-тест на Linux).
++	// Один исполнитель на всё время жизни движка, и команды в нём идут строго
++	// по порядку (commandQueue): на этом держится время жизни запроса.
+ 	executor  cronet.Executor
+ 	agent     string
+ 	engineErr error
+@@ -74,12 +70,8 @@ func startEngine() {
+ 		engineErr = &UnavailableError{Cause: fmt.Sprint("start engine: ", int(result))}
+ 		return
+ 	}
+-	executor = cronet.NewExecutor(func(_ cronet.Executor, command cronet.Runnable) {
+-		go func() {
+-			command.Run()
+-			command.Destroy()
+-		}()
+-	})
++	commands := newCommandQueue()
++	executor = cronet.NewExecutor(func(_ cronet.Executor, command cronet.Runnable) { commands.add(command) })
+ }
+ 
+ // UserAgent — User-Agent, с которым уходят запросы (по версии движка).
+@@ -126,45 +118,27 @@ func Fetch(ctx context.Context, request Request) (*Response, error) {
+ 	if err != nil {
+ 		return nil, err
+ 	}
+-	// С заданными Engine и Executor у RoundTripper нет финализатора: ни движок,
+-	// ни исполнитель он не уничтожит.
+-	transport := &cronet.RoundTripper{
+-		Engine:   shared,
+-		Executor: executor,
+-		CheckRedirect: func(location string) bool {
+-			next, parseErr := url.Parse(location)
+-			if parseErr != nil {
+-				return false
+-			}
+-			return next.Scheme == "https" || (request.AllowCleartext && next.Scheme == "http")
+-		},
+-	}
+-	response, err := transport.RoundTrip(httpRequest)
+-	if err != nil {
+-		return nil, err
+-	}
+-	defer response.Body.Close()
+ 	limit := request.MaxBytes
+ 	if limit <= 0 {
+ 		limit = DefaultMaxBytes
+ 	}
+-	data, err := io.ReadAll(io.LimitReader(response.Body, limit+1))
++	one := &exchange{limit: limit, follow: func(location string) bool {
++		next, parseErr := url.Parse(location)
++		if parseErr != nil {
++			return false
++		}
++		return next.Scheme == "https" || (request.AllowCleartext && next.Scheme == "http")
++	}}
++	result, err := one.do(ctx, shared, executor, httpRequest)
+ 	if err != nil {
+-		return nil, E.Cause(err, "read body")
+-	}
+-	result := &Response{Status: response.StatusCode}
+-	if int64(len(data)) > limit {
+-		data = data[:limit]
+-		result.Truncated = true
++		return nil, err
+ 	}
+-	result.Body = data
+-	for name, values := range response.Header {
+-		for _, value := range values {
+-			result.Headers = append(result.Headers, [2]string{name, value})
++	if result.Status >= 300 && result.Status < 400 {
++		for _, header := range result.Headers {
++			if header[0] == "Location" && header[1] != "" {
++				result.RedirectRefused = header[1]
++			}
+ 		}
+ 	}
+-	if location := response.Header.Get("Location"); location != "" && response.StatusCode >= 300 && response.StatusCode < 400 {
+-		result.RedirectRefused = location
+-	}
+ 	return result, nil
+ }
+diff --git a/common/browserfetch/exchange.go b/common/browserfetch/exchange.go
+new file mode 100644
+index 0000000..b5eecfe
+--- /dev/null
++++ b/common/browserfetch/exchange.go
+@@ -0,0 +1,205 @@
++//go:build with_naive_outbound
++
++package browserfetch
++
++import (
++	"context"
++	"net/http"
++	"strconv"
++	"sync"
++
++	cronet "github.com/sagernet/cronet-go"
++)
++
++// commandQueue runs the commands of the engine one after another, in the order the engine gave them.
++//
++// The order is the contract of Cronet: the last callback of a request may destroy it only because every earlier
++// command of the request has ended. A goroutine per command (what the RoundTripper of cronet-go does) let
++// «canceled» overtake «response started», and the late one then locked a mutex of a destroyed request:
++// SIGABRT «pthread_mutex_trylock called on a destroyed mutex» on Android.
++type commandQueue struct {
++	access  sync.Mutex
++	pending []cronet.Runnable
++	wake    chan struct{}
++}
++
++func newCommandQueue() *commandQueue {
++	queue := &commandQueue{wake: make(chan struct{}, 1)}
++	go queue.run()
++	return queue
++}
++
++// add is called on the network thread of the engine and never waits.
++func (q *commandQueue) add(command cronet.Runnable) {
++	q.access.Lock()
++	q.pending = append(q.pending, command)
++	q.access.Unlock()
++	select {
++	case q.wake <- struct{}{}:
++	default:
++	}
++}
++
++func (q *commandQueue) run() {
++	for range q.wake {
++		for {
++			q.access.Lock()
++			commands := q.pending
++			q.pending = nil
++			q.access.Unlock()
++			if len(commands) == 0 {
++				break
++			}
++			for _, command := range commands {
++				command.Run()
++				command.Destroy()
++			}
++		}
++	}
++}
++
++const readChunk = 32 * 1024
++
++// exchange is one request. The engine drives it: every callback comes from the command queue, so nothing in them waits,
++// and the reply is touched by them alone until done is closed.
++//
++// The RoundTripper of cronet-go is not used: a refused redirect counted its WaitGroup down twice, which is a panic
++// («negative WaitGroup counter») and the end of the whole app, and a canceled read left the engine writing into
++// memory Go had already given away. Here the buffer belongs to the engine and the bytes are copied out of it.
++type exchange struct {
++	follow func(location string) bool
++	limit  int64
++
++	access   sync.Mutex // guards request against the caller's cancel
++	request  cronet.URLRequest
++	callback cronet.URLRequestCallback
++	finished bool
++
++	reply    Response
++	received bool // the status and the headers are here: the end of the request is not an error any more
++	err      error
++	done     chan struct{}
++}
++
++func (e *exchange) do(ctx context.Context, shared cronet.Engine, commands cronet.Executor, request *http.Request) (*Response, error) {
++	if err := ctx.Err(); err != nil {
++		return nil, err
++	}
++	params := cronet.NewURLRequestParams()
++	params.SetMethod(request.Method)
++	for key, values := range request.Header {
++		for _, value := range values {
++			header := cronet.NewHTTPHeader()
++			header.SetName(key)
++			header.SetValue(value)
++			params.AddHeader(header)
++			header.Destroy()
++		}
++	}
++	e.done = make(chan struct{})
++	e.callback = cronet.NewURLRequestCallback(e)
++	e.request = cronet.NewURLRequest()
++	result := e.request.InitWithParams(shared, request.URL.String(), params, e.callback, commands)
++	params.Destroy()
++	if result == cronet.ResultSuccess {
++		result = e.request.Start()
++	}
++	if result != cronet.ResultSuccess {
++		// Not started: no callback will come, the request is ours to destroy.
++		e.request.Destroy()
++		e.callback.Destroy()
++		return nil, &startError{result}
++	}
++	select {
++	case <-e.done:
++	case <-ctx.Done():
++		// The engine ends the request by itself; the caller does not wait for it and takes nothing out of it.
++		e.cancel()
++		return nil, ctx.Err()
++	}
++	if e.err != nil {
++		return nil, e.err
++	}
++	return &e.reply, nil
++}
++
++func (e *exchange) cancel() {
++	e.access.Lock()
++	defer e.access.Unlock()
++	if !e.finished {
++		e.request.Cancel()
++	}
++}
++
++// end is the last callback of the request: only here it is destroyed, once.
++func (e *exchange) end(err error) {
++	e.access.Lock()
++	e.finished = true
++	e.request.Destroy()
++	e.access.Unlock()
++	if !e.received {
++		e.err = err
++	}
++	close(e.done)
++}
++
++func (e *exchange) head(info cronet.URLResponseInfo) {
++	e.reply.Status = info.StatusCode()
++	for i := range info.HeaderSize() {
++		header := info.HeaderAt(i)
++		e.reply.Headers = append(e.reply.Headers, [2]string{http.CanonicalHeaderKey(header.Name()), header.Value()})
++	}
++}
++
++func (e *exchange) read(request cronet.URLRequest) {
++	buffer := cronet.NewBuffer()
++	buffer.InitWithAlloc(readChunk)
++	request.Read(buffer) // the engine owns the buffer until OnReadCompleted, and frees it itself when the request ends earlier
++}
++
++func (e *exchange) OnRedirectReceived(_ cronet.URLRequestCallback, request cronet.URLRequest, info cronet.URLResponseInfo, location string) {
++	if e.follow(location) {
++		request.FollowRedirect()
++		return
++	}
++	e.head(info)
++	e.received = true
++	request.Cancel()
++}
++
++func (e *exchange) OnResponseStarted(_ cronet.URLRequestCallback, request cronet.URLRequest, info cronet.URLResponseInfo) {
++	e.head(info)
++	e.read(request)
++}
++
++func (e *exchange) OnReadCompleted(_ cronet.URLRequestCallback, request cronet.URLRequest, _ cronet.URLResponseInfo, buffer cronet.Buffer, count int64) {
++	e.reply.Body = append(e.reply.Body, buffer.DataSlice()[:count]...)
++	buffer.Destroy()
++	if int64(len(e.reply.Body)) > e.limit {
++		e.reply.Body = e.reply.Body[:e.limit]
++		e.reply.Truncated = true
++		e.received = true
++		request.Cancel()
++		return
++	}
++	e.read(request)
++}
++
++func (e *exchange) OnSucceeded(cronet.URLRequestCallback, cronet.URLRequest, cronet.URLResponseInfo) {
++	e.received = true
++	e.end(nil)
++}
++
++func (e *exchange) OnFailed(_ cronet.URLRequestCallback, _ cronet.URLRequest, _ cronet.URLResponseInfo, failure cronet.Error) {
++	e.end(cronet.ErrorFromError(failure))
++}
++
++func (e *exchange) OnCanceled(cronet.URLRequestCallback, cronet.URLRequest, cronet.URLResponseInfo) {
++	e.end(context.Canceled)
++}
++
++type startError struct{ result cronet.Result }
++
++func (e *startError) Error() string {
++	return "browserfetch: request refused by the engine: " + strconv.Itoa(int(e.result))
++}
+diff --git a/common/browserfetch/zapret_exchange_test.go b/common/browserfetch/zapret_exchange_test.go
+new file mode 100644
+index 0000000..0d5ef05
+--- /dev/null
++++ b/common/browserfetch/zapret_exchange_test.go
+@@ -0,0 +1,129 @@
++//go:build with_naive_outbound
++
++package browserfetch
++
++import (
++	"context"
++	"math/rand"
++	"net/http"
++	"net/http/httptest"
++	"strconv"
++	"sync"
++	"sync/atomic"
++	"testing"
++	"time"
++)
++
++// A redirect the client refuses ended the whole process: the end of the request counted its WaitGroup down a second time.
++func TestZapretRefusedRedirectEndsOnce(t *testing.T) {
++	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
++		w.Header().Set("Location", "ftp://127.0.0.1/x")
++		w.WriteHeader(http.StatusFound)
++	}))
++	defer server.Close()
++	needEngine(t)
++	for range 20 {
++		reply, err := Fetch(context.Background(), Request{URL: server.URL, AllowCleartext: true, TimeoutMillis: 3000})
++		if err != nil || reply.Status != http.StatusFound || reply.RedirectRefused != "ftp://127.0.0.1/x" {
++			t.Fatalf("reply %+v, err %v", reply, err)
++		}
++	}
++	time.Sleep(300 * time.Millisecond) // the engine ends the requests after the replies
++}
++
++func needEngine(t *testing.T) {
++	t.Helper()
++	if _, _, unavailable := sharedEngine(); unavailable != nil {
++		t.Skip("no libcronet next to the test binary: ", unavailable)
++	}
++}
++
++func TestZapretBodiesAreWhole(t *testing.T) {
++	needEngine(t)
++	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
++		size, _ := strconv.Atoi(r.URL.Query().Get("n"))
++		body := make([]byte, size)
++		for i := range body {
++			body[i] = byte(i * 7)
++		}
++		w.Header().Add("X-Twice", "a")
++		w.Header().Add("X-Twice", "b")
++		_, _ = w.Write(body)
++	}))
++	defer server.Close()
++	var group sync.WaitGroup
++	for w := 0; w < 16; w++ {
++		group.Add(1)
++		go func() {
++			defer group.Done()
++			for i := 0; i < 60; i++ {
++				size := rand.Intn(300_000)
++				if i%10 == 0 {
++					size = 0
++				}
++				reply, err := Fetch(context.Background(), Request{URL: server.URL + "/?n=" + strconv.Itoa(size), AllowCleartext: true, TimeoutMillis: 30_000, MaxBytes: 200_000})
++				if err != nil {
++					t.Error(err)
++					return
++				}
++				want := min(size, 200_000)
++				if len(reply.Body) != want || reply.Truncated != (size > 200_000) || reply.Status != 200 {
++					t.Errorf("size %d: body %d truncated %v status %d", size, len(reply.Body), reply.Truncated, reply.Status)
++				}
++				for k, b := range reply.Body {
++					if b != byte(k*7) {
++						t.Errorf("byte %d is wrong", k)
++						break
++					}
++				}
++			}
++		}()
++	}
++	group.Wait()
++}
++
++// The time limit ends at any moment of the reply. With a goroutine per command of the engine this died within a second.
++func TestZapretCanceledAtAnyMoment(t *testing.T) {
++	needEngine(t)
++	const lasts = 5 * time.Second
++	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
++		time.Sleep(time.Duration(rand.Intn(20)) * time.Millisecond)
++		chunk := make([]byte, 16*1024)
++		for i := range chunk {
++			chunk[i] = 0xAB
++		}
++		for i := 0; i < rand.Intn(20); i++ {
++			if _, err := w.Write(chunk); err != nil {
++				return
++			}
++			w.(http.Flusher).Flush()
++			time.Sleep(time.Duration(rand.Intn(4)) * time.Millisecond)
++		}
++	}))
++	defer server.Close()
++	var ok, failed atomic.Int64
++	var group sync.WaitGroup
++	stop := time.Now().Add(lasts)
++	for w := 0; w < 24; w++ {
++		group.Add(1)
++		go func() {
++			defer group.Done()
++			for time.Now().Before(stop) {
++				_, err := Fetch(context.Background(), Request{URL: server.URL, AllowCleartext: true, TimeoutMillis: 1 + rand.Intn(60)})
++				if err != nil {
++					failed.Add(1)
++				} else {
++					ok.Add(1)
++				}
++			}
++		}()
++	}
++	done := make(chan struct{})
++	go func() { group.Wait(); close(done) }()
++	select {
++	case <-done:
++	case <-time.After(lasts + 60*time.Second):
++		t.Errorf("hung: %d ok, %d failed", ok.Load(), failed.Load())
++	}
++	t.Logf("%d ok, %d failed", ok.Load(), failed.Load())
++}

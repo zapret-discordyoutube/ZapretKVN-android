@@ -13,11 +13,12 @@ import org.junit.rules.TemporaryFolder
 
 /** The answer of the key service for an ended subscription, as agreed on 2026-12-26: 403 with `X-VPnBot-Outcome: access_lost`. */
 class AccessLostTest {
-    private fun answer(outcome: String?): String {
+    private fun answer(outcome: String?, status: Int = 403, body: String = ""): String {
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
         server.createContext("/") { exchange ->
             outcome?.let { exchange.responseHeaders.add("X-VPnBot-Outcome", it) }
-            exchange.sendResponseHeaders(403, -1)
+            exchange.sendResponseHeaders(status, if (body.isEmpty()) -1 else body.toByteArray().size.toLong())
+            if (body.isNotEmpty()) exchange.responseBody.write(body.toByteArray())
             exchange.close()
         }
         server.start()
@@ -32,6 +33,13 @@ class AccessLostTest {
     @Test
     fun `an ended subscription is said in plain words`() {
         assertEquals("Подписка закончилась. Продлите её в боте. Список серверов сохранён.", answer("access_lost"))
+    }
+
+    /** Agreed for other clients from 28.12.2026: 200 with rows that lead nowhere. Here they would replace the person's servers. */
+    @Test
+    fun `the end is the end with a good status too`() {
+        val dead = "vless://00000000-0000-0000-0000-000000000000@127.0.0.1:1?type=tcp#Подписка закончилась"
+        assertEquals(HttpSubscriptionFetcher.ACCESS_LOST_MESSAGE, answer("access_lost", 200, dead))
     }
 
     @Test

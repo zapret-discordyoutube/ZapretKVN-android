@@ -691,16 +691,19 @@ internal class ClientReporter(
     }
 
     /** Crashes and exits of an earlier run, turned into app errors once ([AppErrorStore.seenUntil]). */
-    fun onPreviousRun(crash: Pair<Long, AppError>?, exit: Pair<Long, AppError>?, native: io.github.zapretkvn.clientreports.NativeCrash? = null) {
+    fun onPreviousRun(crash: Pair<Long, AppError>?, exit: Pair<Long, AppError>?, native: io.github.zapretkvn.clientreports.NativeCrash? = null, go: io.github.zapretkvn.clientreports.GoPanic? = null) {
         val seen = appErrors.seenUntil()
-        listOfNotNull(crash, exit).filter { (at, _) -> at > seen }.sortedBy { it.first }.forEach { (at, error) ->
+        // The core's text is taken from the disk once, so it is new even when the bare exit of the same crash was told by the version before.
+        listOfNotNull(crash, exit).filter { it.first > seen || go != null && it === exit }.sortedBy { it.first }.forEach { (at, error) ->
             onAppError(error, at)
             val kind = if (error.code == "crash:anr") "stall" else if (error.code == "crash:native_crash") "core" else "exception"
-            val place = native?.takeIf { kind == "core" }
+            val place = if (kind == "core") go?.let { it.text to it.sample } ?: native?.let { it.text to it.sample } else null
             if (place != null) {
                 // Without the place every native crash ever was one signature (5 installs of 0.7.13-0.7.17 that nobody could tell apart, 2026-12-25).
-                log("прошлый запуск: ${place.sample}")
-                onProblem(kind, "app", "ERROR", error.code, error.frames, place.text, place.sample, at)
+                // The core's own words come first: the tombstone of a Go panic names only the place where the process is ended (2026-12-26).
+                val (text, sample) = place
+                log("прошлый запуск: $sample")
+                onProblem(kind, "app", "ERROR", error.code, error.frames, text, sample, at)
             } else onProblem(kind, "app", "ERROR", error.code, error.frames, error.code, error.code + " " + error.frames.take(ErrorSignatures.MAX_WHERE).joinToString(" < "), at)
         }
         listOfNotNull(crash?.first, exit?.first).maxOrNull()?.let {

@@ -1047,6 +1047,20 @@ Owner 2026-12-25 23:34: torrents stay past the VPN, one that got into it anyway 
 Honest limit, measured 2026-12-26 with two real aria2 clients through the core: an open handshake was refused 20 times of 20, and the client itself downloaded its file, because torrent clients encrypt the handshake by default and then nobody can recognise it. The handshake is the net under the list of programs, not the wall.
 The journal line is the core's: `torrent refused: N connections`, the first at once, then the sum at most once a minute.
 
+## A browser request ends once (core patch 0062, since 0.7.29)
+
+The app's own requests (subscription, its services) go through Chromium's network stack inside the core, `common/browserfetch`. Two faults of the
+`RoundTripper` of cronet-go ended the whole app, found from six field records of 2026-12-26 and repeated on Linux and on an emulator:
+
+- A refused redirect (https to http) counted a WaitGroup down twice: `panic: sync: negative WaitGroup counter`, every time. The tombstone says
+  only SIGABRT in `runtime.raise`.
+- Every command of the engine ran in a goroutine of its own, so «canceled» could overtake «response started»: the late one used a destroyed request,
+  `pthread_mutex_trylock called on a destroyed mutex` or SIGSEGV. A canceled read also left the engine writing into memory Go had given away.
+
+`exchange.go` replaces it: one queue runs the commands in the order the engine gave them, the last callback alone destroys the request, the buffer
+belongs to the engine and the bytes are copied out. Measured on Linux with the real engine: the old code died in 16 of 16 runs within a second or two,
+the new one took 150 000 requests canceled at any moment, 0 data races. Windows does not have this code.
+
 ## The server gate (core patches 0059 and 0060, since 0.7.25)
 
 Owner 2026-12-25: the app must not flood a server. Two cases of one evening: a PC without a network dialled its server 1610 times in 13 s, and

@@ -258,6 +258,13 @@ The signature takes the signal and the libraries, the addresses stand in the sam
 of that very build: `~/releases/zapret-kvn/android-native-symbols/<tag>-native-debug-symbols.zip` (kept by the publisher), for example
 `llvm-symbolizer -e arm64-v8a/libbox.so 0x1234`. By hand: `NativeCrashPlaceInstrumentedTest` after `kill -SEGV` on an emulator.
 
+When the core ends the process itself (a Go panic or a fatal error), that place is `runtime.raise` for every cause: 4 of the 5 installs of
+2026-12-26 said only that. The reason is in the text the core keeps in its working folder (`files/core/CrashReport-.log`, moved to
+`crash_reports/<time>/go.log` at the next setup), and since 0.7.29 it is read once at the next start (`GoPanicReader`, `GoPanic`): the first line,
+normalised like every other text, and the functions of the goroutine that fell with their source lines, never an argument or another goroutine.
+A text left by the version before the update is sent too, marked «before the update». The folder is emptied afterwards: the core puts a copy of its
+configuration, with keys, beside every text. By hand: `BrowserFetchInstrumentedTest` with the core of 0.7.27 ends the process, the next start reads why.
+
 ## The notice shows vpnbot's verdict
 
 The line under the error is vpnbot's `text` for this report, as is (the app keeps no rule and no verdict text): a

@@ -224,13 +224,15 @@ class HttpSubscriptionFetcher(
                 current = next
                 return@repeat
             }
+            // The service said it plainly: no talk of a refused client. The stored servers stay (owner 2026-12-26: a plain word, not an error).
+            // With 200 too: other clients get a list of dead rows with it, and that list must never replace the servers here.
+            if (reply.outcome.equals(OUTCOME_ACCESS_LOST, ignoreCase = true)) {
+                track.status = reply.status
+                runCatching { onAccessLost(source.url, reply.renewUrl, reply.renewWebUrl) }
+                throw ImportException(ACCESS_LOST_MESSAGE)
+            }
             if (reply.status !in 200..299) {
                 track.status = reply.status
-                // The service said it plainly: no talk of a refused client. The stored servers stay (owner 2026-12-26: a plain word, not an error).
-                if (reply.outcome.equals(OUTCOME_ACCESS_LOST, ignoreCase = true)) {
-                    runCatching { onAccessLost(source.url, reply.renewUrl, reply.renewWebUrl) }
-                    throw ImportException(ACCESS_LOST_MESSAGE)
-                }
                 throw ImportException(
                     FetchJudge.answeredMessage(
                         reply.status,

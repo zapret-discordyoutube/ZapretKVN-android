@@ -1,0 +1,113 @@
+panic: sync: negative WaitGroup counter
+
+goroutine 6 [running]:
+sync.(*WaitGroup).Add(0x171288f4c008, 0xffffffffffffffff)
+	/opt/toolchains/go-1.27.3/src/sync/waitgroup.go:118 +0x23a
+sync.(*WaitGroup).Done(...)
+	/opt/toolchains/go-1.27.3/src/sync/waitgroup.go:156
+sync.(*Once).doSlow(0x730793?, 0x900000079768f?)
+	/opt/toolchains/go-1.27.3/src/sync/once.go:78 +0xab
+sync.(*Once).Do(...)
+	/opt/toolchains/go-1.27.3/src/sync/once.go:69
+github.com/sagernet/cronet-go.(*urlResponse).close(0x171288f4c000, {0xa72300?}, {0x71a938, 0x1413230})
+	/root/go/pkg/mod/github.com/sagernet/cronet-go@v0.0.0-20261126083600-ccefd17767e7/transport.go:267 +0x112
+github.com/sagernet/cronet-go.(*urlResponse).OnCanceled(0x171288e1a501?, {0x171288e1a5e0?}, {0x77aa58?}, {0x171288e1a6a8?})
+	/root/go/pkg/mod/github.com/sagernet/cronet-go@v0.0.0-20261126083600-ccefd17767e7/transport.go:250 +0x27
+github.com/sagernet/cronet-go.cronetURLRequestCallbackOnCanceled(0x43147810, 0x43147860, 0x7d2eec011b28)
+	/root/go/pkg/mod/github.com/sagernet/cronet-go@v0.0.0-20261126083600-ccefd17767e7/url_request_callback_impl_cgo.go:130 +0x45
+github.com/sagernet/cronet-go._Cfunc_Cronet_Runnable_Run(0x7d2eec0f07b0)
+	_cgo_gotypes.go:2728 +0x3a
+github.com/sagernet/cronet-go.Runnable.Run.func1(...)
+	/root/go/pkg/mod/github.com/sagernet/cronet-go@v0.0.0-20261126083600-ccefd17767e7/runnable_cgo.go:13
+github.com/sagernet/cronet-go.Runnable.Run({0x0?})
+	/root/go/pkg/mod/github.com/sagernet/cronet-go@v0.0.0-20261126083600-ccefd17767e7/runnable_cgo.go:13 +0x3c
+crashrig/oldfetch.startEngine.func2.1()
+	/dev/shm/kvn-crash0726/h/oldfetch/browserfetch.go:79 +0x1c
+created by crashrig/oldfetch.startEngine.func2 in goroutine 34
+	/dev/shm/kvn-crash0726/h/oldfetch/browserfetch.go:78 +0x45
+
+goroutine 1 [chan receive]:
+testing.(*T).Run(0x171288ee0248, {0x207dd7?, 0x171288f05aa0?}, 0x720c50)
+	/opt/toolchains/go-1.27.3/src/testing/testing.go:2268 +0x4f2
+testing.runTests.func1(0x171288ee0248)
+	/opt/toolchains/go-1.27.3/src/testing/testing.go:2744 +0x37
+testing.tRunner(0x171288ee0248, 0x171288f05bc8)
+	/opt/toolchains/go-1.27.3/src/testing/testing.go:2195 +0xea
+testing.runTests({0x2083c6, 0x8}, {0x20cb27, 0x11}, 0x171288ea0198, {0x14148d8, 0x1, 0x1}, {0x0, 0x0, ...})
+	/opt/toolchains/go-1.27.3/src/testing/testing.go:2742 +0x510
+testing.(*M).Run(0x171288e9e460)
+	/opt/toolchains/go-1.27.3/src/testing/testing.go:2602 +0x6af
+main.main()
+	_testmain.go:46 +0x9b
+
+goroutine 17 [syscall, locked to thread]:
+runtime.goexit({})
+	/opt/toolchains/go-1.27.3/src/runtime/asm_amd64.s:1264 +0x1
+
+goroutine 21 [sleep]:
+time.Sleep(0x77359400)
+	/opt/toolchains/go-1.27.3/src/runtime/time.go:368 +0x165
+crashrig/oldfetch.TestOld(0x171288ee0488?)
+	/dev/shm/kvn-crash0726/h/oldfetch/old_test.go:24 +0xbe
+testing.tRunner(0x171288ee0488, 0x720c50)
+	/opt/toolchains/go-1.27.3/src/testing/testing.go:2195 +0xea
+created by testing.(*T).Run in goroutine 1
+	/opt/toolchains/go-1.27.3/src/testing/testing.go:2260 +0x4d4
+
+goroutine 22 [IO wait]:
+internal/poll.runtime_pollWait(0x7d2f18796400, 0x72)
+	/opt/toolchains/go-1.27.3/src/runtime/netpoll.go:351 +0x85
+internal/poll.(*pollDesc).wait(0x171288edc280?, 0x7b01b2?, 0x0)
+	/opt/toolchains/go-1.27.3/src/internal/poll/fd_poll_runtime.go:84 +0x27
+internal/poll.(*pollDesc).waitRead(...)
+	/opt/toolchains/go-1.27.3/src/internal/poll/fd_poll_runtime.go:89
+internal/poll.(*FD).Accept(0x171288edc280)
+	/opt/toolchains/go-1.27.3/src/internal/poll/fd_unix.go:618 +0x27d
+net.(*netFD).accept(0x171288edc280)
+	/opt/toolchains/go-1.27.3/src/net/fd_unix.go:149 +0x29
+net.(*TCPListener).accept(0x171288eb4b40)
+	/opt/toolchains/go-1.27.3/src/net/tcpsock_posix.go:159 +0x1b
+net.(*TCPListener).Accept(0x171288eb4b40)
+	/opt/toolchains/go-1.27.3/src/net/tcpsock.go:387 +0x30
+net/http.(*Server).Serve(0x171288f08280, {0x71d0a0, 0x171288eb4b40})
+	/opt/toolchains/go-1.27.3/src/net/http/server.go:3574 +0x379
+net/http/httptest.(*Server).goServe.func1()
+	/opt/toolchains/go-1.27.3/src/net/http/httptest/server.go:586 +0x55
+created by net/http/httptest.(*Server).goServe in goroutine 21
+	/opt/toolchains/go-1.27.3/src/net/http/httptest/server.go:584 +0x92
+
+goroutine 23 [chan receive]:
+github.com/sagernet/cronet-go.(*urlResponse).Close(0x171288f4c000)
+	/root/go/pkg/mod/github.com/sagernet/cronet-go@v0.0.0-20261126083600-ccefd17767e7/transport.go:219 +0x15a
+github.com/sagernet/cronet-go.(*urlResponse).monitorContext(0x171288f4c000, {0x71d4c0, 0x171288ede460})
+	/root/go/pkg/mod/github.com/sagernet/cronet-go@v0.0.0-20261126083600-ccefd17767e7/transport.go:136 +0x11e
+created by github.com/sagernet/cronet-go.(*RoundTripper).RoundTrip in goroutine 21
+	/root/go/pkg/mod/github.com/sagernet/cronet-go@v0.0.0-20261126083600-ccefd17767e7/transport.go:98 +0x7e5
+
+goroutine 34 [syscall, locked to thread]:
+runtime.goexit({})
+	/opt/toolchains/go-1.27.3/src/runtime/asm_amd64.s:1264 +0x1
+
+goroutine 35 [IO wait]:
+internal/poll.runtime_pollWait(0x7d2f18796000, 0x72)
+	/opt/toolchains/go-1.27.3/src/runtime/netpoll.go:351 +0x85
+internal/poll.(*pollDesc).wait(0x171288f92000?, 0x171288fa0000?, 0x0)
+	/opt/toolchains/go-1.27.3/src/internal/poll/fd_poll_runtime.go:84 +0x27
+internal/poll.(*pollDesc).waitRead(...)
+	/opt/toolchains/go-1.27.3/src/internal/poll/fd_poll_runtime.go:89
+internal/poll.(*FD).Read(0x171288f92000, {0x171288fa0000, 0x1000, 0x1000})
+	/opt/toolchains/go-1.27.3/src/internal/poll/fd_unix.go:170 +0x2a8
+net.(*netFD).Read(0x171288f92000, {0x171288fa0000?, 0x7eb460?, 0x171288f92000?})
+	/opt/toolchains/go-1.27.3/src/net/fd_posix.go:68 +0x25
+net.(*conn).Read(0x171288f8a008, {0x171288fa0000?, 0x0?, 0x72?})
+	/opt/toolchains/go-1.27.3/src/net/net.go:196 +0x45
+net/http.(*connReader).Read(0x171288f86040, {0x171288fa0000, 0x1000, 0x1000})
+	/opt/toolchains/go-1.27.3/src/net/http/server.go:856 +0x150
+bufio.(*Reader).fill(0x171288f9e000)
+	/opt/toolchains/go-1.27.3/src/bufio/bufio.go:113 +0x103
+bufio.(*Reader).Peek(0x171288f9e000, 0x4)
+	/opt/toolchains/go-1.27.3/src/bufio/bufio.go:152 +0x52
+net/http.(*conn).serve(0x171288f8e090, {0x71d418, 0x171288f82120})
+	/opt/toolchains/go-1.27.3/src/net/http/server.go:2193 +0x833
+created by net/http.(*Server).Serve in goroutine 22
+	/opt/toolchains/go-1.27.3/src/net/http/server.go:3604 +0x4fd

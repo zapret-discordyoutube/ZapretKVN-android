@@ -32,12 +32,26 @@ internal object AppErrorFacts {
         return record.occurredAtEpochMillis to AppError(AppErrors.STEP_CRASH, code, frames)
     }
 
-    /** A native crash or an ANR of an earlier run (a Java crash comes from [crash] with its frames). */
-    fun exit(record: AppProcessExitRecord?, native: io.github.zapretkvn.clientreports.NativeCrash? = null): Pair<Long, AppError>? {
+    /**
+     * A native crash or an ANR of an earlier run (a Java crash comes from [crash] with its frames). The core's own words [go] name the place
+     * better than the tombstone; they also stand alone, where Android keeps no exit record (before 11) or the app has ended once more since.
+     */
+    fun exit(
+        record: AppProcessExitRecord?,
+        native: io.github.zapretkvn.clientreports.NativeCrash? = null,
+        go: io.github.zapretkvn.android.diagnostics.GoPanicRecord? = null,
+    ): Pair<Long, AppError>? {
+        if (go != null) {
+            // The system writes the exit a moment after the text: one time for both, or the next start would tell the same crash again.
+            val same = record?.takeIf { it.reason == "native_crash" && it.occurredAtEpochMillis - go.atMillis in 0..SAME_CRASH_MILLIS }?.occurredAtEpochMillis
+            return (same ?: go.atMillis) to AppError(AppErrors.STEP_CRASH, "crash:native_crash", go.panic.where)
+        }
         record ?: return null
         val reason = record.reason.takeIf { it == "native_crash" || it == "anr" } ?: return null
         return record.occurredAtEpochMillis to AppError(AppErrors.STEP_CRASH, "crash:$reason", if (reason == "native_crash") native?.where.orEmpty() else emptyList())
     }
+
+    private const val SAME_CRASH_MILLIS = 60_000L
 
     /** A start that failed before any server was chosen: the app's own failure code (`VPN-120`, `DNS-110` …). */
     fun start(code: String): AppError? = AppErrors.code(if (code == "LOCAL_BIND_COLLISION") "port" else "start", if (code == "LOCAL_BIND_COLLISION") "bind" else code)
