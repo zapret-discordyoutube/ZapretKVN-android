@@ -1064,3 +1064,7 @@ has its own gate (0042, 0046).
   waited hear its outcome. A failure counts only when the server spoke to nobody since that connection started.
 - Another network, or a new start: one connection asks within a second, at a random moment, so that everybody who comes back does not dial at once.
 - The runtime log gets one line a minute at most, and only when somebody waited: `server gate <address>: …`.
+- Dead connections need no cleaner of our own, measured 2026-12-26 with the real Xray 26.12.22 and a real WebSocket line behind a relay that can freeze: the program closed its connection, 0 left at the server after 3 s;
+  the server vanished and the program left, 0 within 2 minutes;
+  the server vanished while the program waited for an answer, Xray closes them after 5 to 10 minutes (seen between 540 and 590 s: its idle timer looks once in 300 s), and the gate closes the longest quiet one earlier when all places are taken.
+  A shorter idle limit is refused on purpose: push channels stay quiet for minutes, closing them would make more connections, not fewer.
