@@ -206,6 +206,10 @@ data class ServerRowUi(
     val ours: Boolean = false,
     /** What the service itself says about the line; null = nothing (a foreign server, or no fresh answer). */
     val service: ServiceNoteUi? = null,
+    /** Where the line leads, in the words of the service: grey under the name, it is no trouble. */
+    val note: String? = null,
+    /** The same in full, for the page of the line. */
+    val noteFull: String? = null,
     /** «VLESS gRPC TLS»: the protocol with its transport (owner 2026-12-25: it has a place of its own and is not written into the name). [protocol] stays the short word the folders are made by. */
     val kind: String = protocol,
 )
@@ -247,6 +251,11 @@ fun List<ServerGroupUi>.withService(notes: Map<String, ServiceNoteUi?>): List<Se
             },
         )
     }
+}
+
+/** Rows with the words of the service about where the line leads ([notes]: tag → short and full words). */
+fun List<ServerGroupUi>.withNotes(notes: Map<String, Pair<String, String>>): List<ServerGroupUi> = if (notes.isEmpty()) this else map { group ->
+    group.copy(rows = group.rows.map { row -> notes[row.tag]?.let { (short, full) -> row.copy(note = short.ifEmpty { null }, noteFull = full, a11y = "${row.a11y}, $short") } ?: row })
 }
 
 /** Rows with the full kind of their line ([kinds]: tag → «VLESS gRPC TLS»), found by the search too. */
@@ -1367,6 +1376,8 @@ fun buildServersUi(
     provider: ProviderFacts? = null,
     /** Lines of our service → what it says about them ([withService]). */
     serviceNotes: Map<String, ServiceNoteUi?> = emptyMap(),
+    /** Where a line leads, in the words of the service ([withNotes]). */
+    lineNotes: Map<String, Pair<String, String>> = emptyMap(),
 ): ServersUi {
     if (profiles.isEmpty()) return ServersUi.Empty
     val profile = profiles.firstOrNull { it.id == activeProfileId } ?: return ServersUi.NoActive
@@ -1379,7 +1390,7 @@ fun buildServersUi(
                 summary, savedLatency[profile.id].orEmpty(), hideAddresses, nowEpochMillis, hostCountries,
             )
         else -> emptyList()
-    }.withFavorites(favorites).withSpeeds(speeds).withService(serviceNotes)
+    }.withFavorites(favorites).withSpeeds(speeds).withService(serviceNotes).withNotes(lineNotes)
         .withKinds(summary?.groups.orEmpty().flatMap { it.options }.associate { it.tag to it.kind })
     val autoUpdateLabel = autoUpdate?.takeIf { profile.id in subscriptionIds }
     if (groups.isEmpty()) {

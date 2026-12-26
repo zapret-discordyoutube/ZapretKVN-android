@@ -88,6 +88,7 @@ fun ServerLineSheet(
             Text(row.title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { heading() })
             Text(row.kind, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
+        row.noteFull?.let { Text(it, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("server-line-note-full")) }
         row.service?.let { ServiceState(it) }
         if (progress != null) {
             val answer = complaintAnswer(progress, row.service)

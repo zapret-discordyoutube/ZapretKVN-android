@@ -167,6 +167,16 @@ fun ServerRow(
                         }
                     }
                 }
+                row.note?.let {
+                    Text(
+                        it,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.testTag("server-line-note"),
+                    )
+                }
                 if (!compact) FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(Spacing.s),
                     itemVerticalAlignment = Alignment.CenterVertically,

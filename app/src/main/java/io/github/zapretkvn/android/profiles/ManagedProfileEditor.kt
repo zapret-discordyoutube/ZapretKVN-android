@@ -1,6 +1,7 @@
 package io.github.zapretkvn.android.profiles
 
 import io.github.zapretkvn.android.config.ConfigAnalyzer
+import io.github.zapretkvn.android.engines.failover.LineScopes
 import io.github.zapretkvn.android.config.JsonConfig
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -73,7 +74,7 @@ object ManagedProfileEditor {
         }
         // Тот же сервер под новым тегом — это не смена выбора: VPN не нужно предупреждать.
         val carried = oldSelected?.let { carrySelection(it, oldSelectedOutbound, servers, fresh) }
-        val selected = carried ?: freshTags.first()
+        val selected = carried ?: freshTags.firstOrNull { !LineScopes.onlyByHand(it) } ?: freshTags.first()
         val updatedSelector = selector.withValues(
             mapOf(
                 "outbounds" to JsonArray(freshTags.map(::JsonPrimitive)),

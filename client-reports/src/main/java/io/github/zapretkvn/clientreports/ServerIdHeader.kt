@@ -18,6 +18,13 @@ import kotlinx.serialization.json.intOrNull
  * строит тег сервера. Сервер без записи (или с записью вне контракта) в отчёты не попадает:
  * приёмник отклонил бы весь пакет, а угадывать id по имени нельзя.
  */
+/** [byHand]: the line has a Russian exit without any bypass, only the person may choose it. [short] stands under the name, [full] on the page of the line. */
+data class LineNote(val byHand: Boolean, val short: String, val full: String) {
+    companion object {
+        const val RUSSIA_ONLY = "ru_only"
+    }
+}
+
 object ServerIdHeader {
     const val NAME = "zapret-server-ids"
 
@@ -33,6 +40,23 @@ object ServerIdHeader {
         val weight = (fields["weight"] as? JsonPrimitive)?.takeIf { !it.isString }?.intOrNull ?: return@mapNotNull null
         if (name.isBlank() || weight !in 0..100 || entryRef(fields) == null) null else name to weight
     }.toMap()
+
+    /**
+     * What the service says about where a line leads (vpnbot 2026-12-27): `egress_scope` = "ru_only" is a line with a Russian exit, and
+     * `note` {code, short, full} are the words for the person. The app has no words of its own for it.
+     */
+    fun notes(value: String?): Map<String, LineNote> = root(value).orEmpty().mapNotNull { (name, entry) ->
+        val fields = entry as? JsonObject ?: return@mapNotNull null
+        if (name.isBlank() || entryRef(fields) == null) return@mapNotNull null
+        val said = fields["note"] as? JsonObject
+        val note = LineNote(fields.words("egress_scope", 40) == LineNote.RUSSIA_ONLY, said?.words("short", 120).orEmpty(), said?.words("full", 600).orEmpty())
+        if (note.byHand || note.short.isNotEmpty()) name to note else null
+    }.toMap()
+
+    private fun JsonObject.words(key: String, limit: Int): String {
+        val text = (this[key] as? JsonPrimitive)?.takeIf { it.isString }?.content.orEmpty().split(Regex("\\s+")).filter(String::isNotEmpty).joinToString(" ")
+        return if (text.length > limit) text.take(limit - 1).trimEnd() + "…" else text
+    }
 
     private fun root(value: String?): JsonObject? {
         val raw = value?.trim().orEmpty()

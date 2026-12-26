@@ -1,0 +1,19 @@
+package io.github.zapretkvn.android.engines.failover
+
+/**
+ * Lines only the person may choose (`egress_scope` = "ru_only" in `zapret-server-ids`, vpnbot 2026-12-27): a Russian exit without any bypass,
+ * where YouTube or ChatGPT do not open. For a person in Russia it is the fastest one by the ping, so the app must never take it by itself:
+ * not after a failure, not for speed, not for a service, even when nothing else answers. Once the person chose it, the app does not leave it
+ * for speed. The same rules as Windows `LineNote`.
+ */
+internal object LineScopes {
+    /** Set once by the app container: is this server tag such a line? */
+    @Volatile
+    var source: (String) -> Boolean = { false }
+
+    /** The words of the service about where the line leads: the short ones for the row, the full ones for the page of the line; null = none. */
+    @Volatile
+    var words: (String) -> Pair<String, String>? = { null }
+
+    fun onlyByHand(tag: String): Boolean = runCatching { source(tag) }.getOrDefault(false)
+}

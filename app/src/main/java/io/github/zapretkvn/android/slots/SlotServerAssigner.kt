@@ -9,6 +9,8 @@ internal data class SlotServer(
     val provenFor: Set<String> = emptySet(),
     /** The service keeps new people off this line ([io.github.zapretkvn.android.engines.failover.LineWeights]): only when nothing else is left. */
     val full: Boolean = false,
+    /** Only the person may choose it ([io.github.zapretkvn.android.engines.failover.LineScopes]): a pin on it holds, the app never gives it to a slot. */
+    val onlyByHand: Boolean = false,
 )
 
 internal enum class SlotChoice {
@@ -58,6 +60,7 @@ internal object SlotServerAssigner {
         val aliveIds = servers.filter { it.alive }.map { it.id }.toSet()
         val provenFor = servers.filter { it.provenFor.isNotEmpty() }.associate { it.id to it.provenFor }
         val full = servers.filter { it.full }.map { it.id }.toSet()
+        val byHand = servers.filter { it.onlyByHand }.map { it.id }.toSet()
         val order = servers.map { it.id }
         val taken = mutableMapOf<String, Int>()
         val result = mutableListOf<SlotAssignment>()
@@ -68,7 +71,7 @@ internal object SlotServerAssigner {
             val pin = slot.pinned
             when {
                 pin != null && pin in pool -> settled[slot.id] = SlotAssignment(slot.id, pin, SlotChoice.Pinned)
-                pin == null && previous[slot.id]?.let { it in pool } == true ->
+                pin == null && previous[slot.id]?.let { it in pool && (it !in byHand || slot.id == SlotIds.DEFAULT) } == true ->
                     settled[slot.id] = SlotAssignment(slot.id, previous.getValue(slot.id), SlotChoice.Kept)
             }
         }
@@ -79,7 +82,7 @@ internal object SlotServerAssigner {
                 result += ready
                 continue
             }
-            val pool = poolOf(slot, order).filter { it in usable }
+            val pool = poolOf(slot, order).filter { it in usable && it !in byHand }
             // Least used first, then proven alive, then profile order: servers are shared evenly when the pool is small.
             // A server proven for this slot goes before a merely alive one; a server proven only for ANOTHER slot is left
             // to that slot when an equal server exists (the YouTube slot does not lose its proven server to the AI slot).

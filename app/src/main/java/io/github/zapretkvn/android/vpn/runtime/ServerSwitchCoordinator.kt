@@ -9,6 +9,7 @@ import io.github.zapretkvn.android.diagnostics.VpnFailureStates
 import io.github.zapretkvn.android.diagnostics.VpnTestHooks
 import io.github.zapretkvn.android.engines.failover.FailbackPlan
 import io.github.zapretkvn.android.engines.failover.LatencyHint
+import io.github.zapretkvn.android.engines.failover.LineScopes
 import io.github.zapretkvn.android.engines.failover.SlowServerSwitchEngine
 import io.github.zapretkvn.android.engines.failover.SlowServerSwitchPolicy
 import io.github.zapretkvn.android.engines.failover.SlowSwitchGate
@@ -1167,6 +1168,7 @@ internal class ServerSwitchCoordinator(
         val onSlot = slots.serverOf(SlotIds.YOUTUBE) != null &&
             session.slotPlan?.specs?.any { it.slotId == SlotIds.YOUTUBE } == true
         val leftServerId = if (onSlot) slots.serverOf(SlotIds.YOUTUBE) else currentPlan(session)?.currentId
+        if (!onSlot && chosenByHandOnly(leftServerId)) return
         runOperation(Operation.Smart) { previous ->
             previous?.cancelAndJoin()
             RuntimeLog.resetVideoDetector()
@@ -1266,6 +1268,9 @@ internal class ServerSwitchCoordinator(
         }
     }
 
+    /** The person chose a line with a Russian exit ([LineScopes]): YouTube is silent there by its nature, and speed is no reason to take the person away. */
+    private fun chosenByHandOnly(serverId: String?): Boolean = serverId != null && LineScopes.onlyByHand(serverId)
+
     private fun onSpeedSample(session: CoreSession, total: Long, connections: Int) {
         if (!smartSwitchEnabled || !isCurrent(session)) return
         // Раздельные серверы: основной сервер судится только по своему трафику, без того, что несут слоты.
@@ -1273,6 +1278,7 @@ internal class ServerSwitchCoordinator(
         if (!session.onThroughputSample(clock(), own, ownConnections)) return
         if (smartPolicy.gate(enabled = true, busy = false) != SlowSwitchGate.Ready) return
         if (operationActive() || supervisor.busy) return
+        if (chosenByHandOnly(currentPlan(session)?.currentId)) return
         session.resetThroughputWindow()
         runOperation(Operation.Smart) { previous ->
             previous?.cancelAndJoin()

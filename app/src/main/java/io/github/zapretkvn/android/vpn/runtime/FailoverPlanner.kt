@@ -4,6 +4,7 @@ import io.github.zapretkvn.android.config.ConfigAnalyzer
 import io.github.zapretkvn.android.config.ParsedConfig
 import io.github.zapretkvn.android.engines.failover.FailoverTarget
 import io.github.zapretkvn.android.engines.failover.LatencyHint
+import io.github.zapretkvn.android.engines.failover.LineScopes
 import io.github.zapretkvn.android.engines.failover.LineWeights
 import io.github.zapretkvn.android.engines.hysteria.HysteriaCapabilityClassifier
 import io.github.zapretkvn.android.engines.hysteria.isFailoverEligible
@@ -76,7 +77,7 @@ internal object FailoverPlanner {
                 HysteriaCapabilityClassifier.classify(outbound.text("uri").orEmpty()).isFailoverEligible()
             } else {
                 true
-            } && (tag == current || tag !in RemovedLines.tags)   // a line the service deleted is never a replacement (RemovedLines)
+            } && (tag == current || tag !in RemovedLines.tags && !LineScopes.onlyByHand(tag))   // never a replacement: a line the service deleted (RemovedLines), a line only the person may choose (LineScopes)
             val maintenance = (listOf("name", "remarks", "group").mapNotNull { key -> outbound.text(key) } + tag)
                 .any { value -> value.lowercase(Locale.ROOT) in MAINTENANCE_MARKERS }
             FailoverTarget(tag, valid = valid, maintenance = maintenance, entry = EntryKey.of(outbound.text("server")), weight = LineWeights.of(tag))

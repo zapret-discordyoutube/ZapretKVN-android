@@ -20,7 +20,7 @@ object ProfileSkeleton {
     private val TUN_ADDRESSES = listOf("172.19.0.1/30", "fdfe:dcba:9876::1/126")
 
     /** Группа-selector, через которую идёт трафик профиля; первый участник выбран по умолчанию. */
-    data class Group(val tag: String, val members: List<String>) {
+    data class Group(val tag: String, val members: List<String>, val default: String? = null) {
         init {
             require(members.isNotEmpty()) { "Группа без участников." }
         }
@@ -81,7 +81,7 @@ object ProfileSkeleton {
         put("type", "selector")
         put("tag", group.tag)
         put("outbounds", JsonArray(group.members.map(::JsonPrimitive)))
-        put("default", group.members.first())
+        put("default", group.default ?: group.members.first())
         put("interrupt_exist_connections", true)
     }
 

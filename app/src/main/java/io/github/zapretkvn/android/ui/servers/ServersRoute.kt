@@ -41,6 +41,7 @@ import io.github.zapretkvn.core.designsystem.Tone
 import io.github.zapretkvn.core.uimodel.formatAge
 import io.github.zapretkvn.core.uimodel.formatMoment
 import kotlinx.coroutines.launch
+import io.github.zapretkvn.android.engines.failover.LineScopes
 import io.github.zapretkvn.android.ui.AppDependencies
 import io.github.zapretkvn.android.ui.AppNavigation
 import io.github.zapretkvn.android.ui.FavoriteServers
@@ -100,8 +101,10 @@ fun ServersRoute(deps: AppDependencies, nav: AppNavigation, padding: PaddingValu
         (saved + groupsForUi.flatMap { group -> group.items.map { it.tag to it.type } }).toMap()
     }
     val serviceNotes = remember(types, marksRevision, shownAgain, groupsForUi) { serviceNotes(types, lines, System.currentTimeMillis()) }
+    // The words come with the list itself (also with an unchanged one): read again when the profiles or the marks changed.
+    val lineNotes = remember(types, marksRevision, shownAgain, state.profiles) { types.keys.mapNotNull { tag -> LineScopes.words(tag)?.let { tag to it } }.toMap() }
     val ui = remember(
-        serviceNotes,
+        serviceNotes, lineNotes,
         state.profiles, activeId, state.serverSummaries, savedLatency,
         groupsForUi, live, state.hideActiveAddresses, hostCountries, favorites,
         state.refreshableProfileIds, state.settings.subscriptionAutoUpdateHours, state.serviceProfileIds, state.providerInfo,
@@ -129,6 +132,7 @@ fun ServersRoute(deps: AppDependencies, nav: AppNavigation, padding: PaddingValu
                 )
             },
             serviceNotes = serviceNotes,
+            lineNotes = lineNotes,
         )
     }
 

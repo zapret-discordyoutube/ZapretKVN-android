@@ -1,6 +1,7 @@
 package io.github.zapretkvn.android.profiles
 
 import io.github.zapretkvn.android.config.ConfigAnalyzer
+import io.github.zapretkvn.android.engines.failover.LineScopes
 import io.github.zapretkvn.android.config.JsonConfig
 import io.github.zapretkvn.android.diagnostics.SecretRedactor
 import java.security.MessageDigest
@@ -281,6 +282,8 @@ object ManagedProfileFactory {
                 group = ProfileSkeleton.Group(
                     tag = ConfigAnalyzer.MANAGED_SELECTOR_TAG,
                     members = taggedServers.map(TaggedServer::tag),
+                    // The first server of a new profile is the app's choice: never a line only the person may choose.
+                    default = taggedServers.map(TaggedServer::tag).firstOrNull { !LineScopes.onlyByHand(it) },
                 ),
             ),
         )

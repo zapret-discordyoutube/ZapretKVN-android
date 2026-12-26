@@ -1,5 +1,6 @@
 package io.github.zapretkvn.android.slots
 
+import io.github.zapretkvn.android.engines.failover.LineScopes
 import io.github.zapretkvn.android.engines.failover.LineWeights
 
 /** One slot leaving a failed server for another one (docs/SERVICE_SLOTS.md, phase 3). */
@@ -115,6 +116,7 @@ internal class SlotFailoverPolicy(
                     alive = server in provenAlive,
                     provenFor = provenFor.filterValues { server in it }.keys,
                     full = LineWeights.of(server) == 0,
+                    onlyByHand = LineScopes.onlyByHand(server),
                 )
             }
             val assignments = SlotServerAssigner.assign(slots, candidates, previous)

@@ -1082,3 +1082,10 @@ has its own gate (0042, 0046).
   the server vanished and the program left, 0 within 2 minutes;
   the server vanished while the program waited for an answer, Xray closes them after 5 to 10 minutes (seen between 540 and 590 s: its idle timer looks once in 300 s), and the gate closes the longest quiet one earlier when all places are taken.
   A shorter idle limit is refused on purpose: push channels stay quiet for minutes, closing them would make more connections, not fewer.
+
+## Lines only the person may choose
+
+The line «🇷🇺 Сайты РФ · <вход>» (owner 2026-12-27) has a Russian exit without any bypass: banks and state sites open there, YouTube and ChatGPT do not. For a person in Russia it is the fastest one by the ping, so the app never takes it by itself.
+In the line's entry of `zapret-server-ids` the service sends `egress_scope` = "ru_only" and `note` {code, short, full}; the app has no words of its own. `LineScopes` answers for a tag, `LineNoteStore` keeps the last reply (`subscriptions/line-notes.json`).
+Not taken: a replacement after a failure, a faster server, a server for a service (a pin of the person holds), the first server of a new profile and the one after the chosen server left the list. Once the person chose it, neither the speed check nor the YouTube check leaves it.
+The short words stand grey under the name, the full ones on the page of the line («⋮»). The Windows twin is `LineNote`.

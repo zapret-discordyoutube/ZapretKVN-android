@@ -192,7 +192,7 @@ class AppContainer(
             }
         },
         fallbacks = { url -> subscriptionSourceStore.fallbacks(url) },
-        onServerIds = { url, serviceReply, value -> runCatching { clientReporter.serverIds.update(url, serviceReply, value); lineWeights.update(url, serviceReply, value) } },
+        onServerIds = { url, serviceReply, value -> runCatching { clientReporter.serverIds.update(url, serviceReply, value); lineWeights.update(url, serviceReply, value); lineNotes.update(url, serviceReply, value) } },
         onRowCaps = { url, serviceReply, value -> runCatching { rowCaps.update(url, serviceReply, value) } },
         // Аккаунт WARP из подписки сервиса: заполняется только недостающий, сбой не роняет загрузку подписки, в журнал
         // идёт только итог.
@@ -350,6 +350,11 @@ class AppContainer(
     }
 
     /** How much of the load the service wants on each of its lines (`weight` in `zapret-server-ids`, 2026-12-25). */
+    internal val lineNotes = io.github.zapretkvn.android.clientreports.LineNoteStore(File(appContext.noBackupFilesDir, "subscriptions/line-notes.json"))
+        .also { store ->
+            io.github.zapretkvn.android.engines.failover.LineScopes.source = { tag -> store.of(tag)?.byHand == true }
+            io.github.zapretkvn.android.engines.failover.LineScopes.words = { tag -> store.of(tag)?.takeIf { it.short.isNotEmpty() || it.full.isNotEmpty() }?.let { it.short to it.full.ifEmpty { it.short } } }
+        }
     internal val lineWeights = io.github.zapretkvn.android.clientreports.LineWeightStore(File(appContext.noBackupFilesDir, "subscriptions/line-weights.json"))
         .also { store -> io.github.zapretkvn.android.engines.failover.LineWeights.source = store::of }
 
