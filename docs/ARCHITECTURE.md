@@ -907,7 +907,7 @@ Gate: Routing ADR matrix, RU/non-RU IPv4/IPv6, selected/unselected apps и block
 CAMERA только после явного действия. Ни updater, ни subscription refresh не имеют
 фонового scheduler.
 
-The subscription link follows the bot (owner 2026-12-21: «чтобы само KVN тоже обновляло все подписки, без участия человека», «речь ТОЛЬКО о наших подписках!»; off until the service opens its doors on 2026-12-30, `LinkDevices.LIVE`). A person who changed the link in the bot left the app with an address that answers 404. Now the app is bound to the person once, by the link that works at that moment, and asks for the working links before a refresh.
+The subscription link follows the bot (owner 2026-12-21: «чтобы само KVN тоже обновляло все подписки, без участия человека», «речь ТОЛЬКО о наших подписках!»; on since the doors of the service are public, 2026-12-26, `LinkDevices.LIVE`; the live run is `LinkDevicesLiveInstrumentedTest`: `bind`, a change of the links, `follow`). A person who changed the link in the bot left the app with an address that answers 404. Now the app is bound to the person once, by the link that works at that moment, and asks for the working links before a refresh.
 
 - Whose: only a link of our service, that is its address has the service's shape (`OurLink`) AND its last reply carried `zapret-vpn-service`. The doors are on the host of the link itself, a foreign subscription is never told to anyone.
 - Doors: `POST /devices/v1/bind` with the link and the platform, the answer is a key of this device; `GET /devices/v1/links` with the key, the answer is the person's working links. Neither an install id nor a KVN code nor the phone's model is sent. Through the VPN first, then directly, no redirects.

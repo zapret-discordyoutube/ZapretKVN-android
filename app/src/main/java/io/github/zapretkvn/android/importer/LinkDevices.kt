@@ -59,8 +59,8 @@ data class DevicesAnswer(val reply: DevicesReply, val links: List<DeviceLink> = 
  * `shared/link-devices-cases.json`. The doors: `docs/ARCHITECTURE.md`, «The subscription link follows the bot».
  */
 object LinkDevices {
-    /** The service opens the doors on 2026-12-30; until then nothing is sent and nothing is replaced. */
-    const val LIVE = false
+    /** The switch of the whole feature: false = nothing is sent and nothing is replaced. On since the doors of the service are public (2026-12-26). */
+    const val LIVE = true
 
     const val BIND_AGAIN =
         "Ссылка больше не действует, а это устройство отвязано. Откройте бота или личный кабинет, скопируйте новую ссылку и добавьте подписку заново"

@@ -39,8 +39,8 @@ import org.junit.rules.TemporaryFolder
 
 /**
  * The subscription link follows the bot. The rules are held to shared/link-devices-cases.json, the same file the Windows app is held to
- * (LinkDevicesTests). The doors of the service open on 2026-12-30: until then a stand-in on loopback answers as the contract says, with the
- * body of the real test subscription. What this does NOT prove is the live service; that run is on the test person of vpnbot.
+ * (LinkDevicesTests). A stand-in on loopback answers as the contract says, with the
+ * body of the real test subscription. The live service is asked by LinkDevicesLiveInstrumentedTest (the test person of vpnbot).
  */
 class LinkDevicesTest {
     @get:Rule
