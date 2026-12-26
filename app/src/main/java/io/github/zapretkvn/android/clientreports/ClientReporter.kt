@@ -432,6 +432,7 @@ internal class ClientReporter(
     private suspend fun recordFailure(pending: PendingFailure, complete: Boolean? = null, reportId: String = "", flushNow: Boolean = true): AttemptRecord? {
         val ref = pending.ref
         val foreign = if (ref == null) foreignOf(pending) ?: return null else null
+        if (foreign != null) foreignGate.failed(foreign.protocol)
         return record(
             ref, foreign, ReportOutcome.Failed, pending.elapsedMs, pending.attemptedAt, details(pending.target, pending.probedAddress, pending.warp),
             carrier = carrierOf(pending.target, pending.outboundType), coreCode = AttemptOutcome.coreCode(pending.facts),
@@ -787,6 +788,24 @@ internal class ClientReporter(
                 stoppedUntilNextAttempt = false
                 flush()
             }.onFailure { log("client-report: video_nodes не записан: ${it.javaClass.simpleName}") }
+        }
+    }
+
+    private val foreignGate = io.github.zapretkvn.clientreports.ForeignConnectedGate()
+
+    /** The server [tag] carried data: for one of the person's own, the protocol and the version of the app go out, nothing about the server ([io.github.zapretkvn.clientreports.ForeignConnectedRecord]). */
+    fun onServerCarries(tag: String, outboundType: String?, protocol: String) {
+        if (!enabled || !io.github.zapretkvn.clientreports.ReportChecks.foreignConnectedLive) return
+        scope.launch {
+            runCatching {
+                if (serverIds.lookup(tag, outboundType) != null) return@runCatching   // a server of our service has a report of every attempt
+                val record = io.github.zapretkvn.clientreports.ForeignConnectedRecord(ClientReportContract.newReportId(), protocol, now(), app.version)
+                if (!record.valid || !foreignGate.take(protocol, now())) return@runCatching
+                keepLineFact(record)
+                log("client-report: foreign_connected: $protocol, без адреса и имени")
+                stoppedUntilNextAttempt = false
+                flush()
+            }.onFailure { log("client-report: foreign_connected не записан: ${it.javaClass.simpleName}") }
         }
     }
 

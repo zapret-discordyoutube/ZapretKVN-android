@@ -432,6 +432,7 @@ internal class CoreSession(
         slotTraffic?.onSnapshot(sample.active, sample.closed)
         if (io.github.zapretkvn.clientreports.ReportChecks.zeroDownLive) runCatching { observeZeroDown(sample) }
         if (io.github.zapretkvn.clientreports.ReportChecks.videoNodesLive) runCatching { observeVideoNodes(sample) }
+        if (io.github.zapretkvn.clientreports.ReportChecks.foreignConnectedLive) runCatching { observeServerCarries(sample) }
         if (sample.stalledIds.isNotEmpty()) closeFlows(sample.stalledIds)
         return sample
     }
@@ -459,6 +460,23 @@ internal class CoreSession(
     private fun tellVideoNodes(window: io.github.zapretkvn.clientreports.VideoNodesWindow) {
         val keyFp = runCatching { io.github.zapretkvn.android.clientreports.KeyCredential.fingerprint(profileConfig, window.line) }.getOrDefault("")
         videoNodesSink?.invoke(window.line, FailoverPlanner.typeOf(profileConfig, window.line), keyFp, window)
+    }
+
+    /** Told once per server of this session when it has carried data; null = nowhere. */
+    var serverCarriesSink: ((tag: String, outboundType: String?, protocol: String) -> Unit)? = null
+    private var carriesTold = ""
+
+    /**
+     * The proof that the main server works: a flow of its own brought something back (the snapshot is already taken, I6-05). The check at the
+     * start proves less: with a list of networks in the AmneziaWG config it goes past the VPN. A flow of a service on another server does not count.
+     */
+    private fun observeServerCarries(sample: RuntimeLog.FlowSample) {
+        val (tag, type) = FailoverPlanner.reportedServer(profileConfig, runtimeSelections(), primaryGroupTag) ?: return
+        if (tag == carriesTold || (sample.active + sample.closed).none { it.outbound == tag && it.downlink > 0 }) return
+        carriesTold = tag
+        val protocol = io.github.zapretkvn.android.clientreports.ProbeTargets.of(profileConfig, tag)?.protocol ?: return
+        ServerCarriesLast.protocol = protocol
+        serverCarriesSink?.invoke(tag, type, protocol)
     }
 
     /** Where the facts of [observeZeroDown] go (the client reporter); null = nowhere. */
@@ -1202,6 +1220,12 @@ internal class GroupClientHandler(
         }
         controller.publishGroups(generation, onGroups(groups))
     }
+}
+
+/** The protocol of the last server this process saw carrying data (the instrumented test reads it; nothing else). */
+internal object ServerCarriesLast {
+    @Volatile
+    var protocol: String = ""
 }
 
 /** The last `zero_down` facts this process found (diagnostics and the instrumented test read it; nothing else). */

@@ -46,6 +46,9 @@ class ProbeTargetsTest {
             ProbeTarget("198.51.100.9", 51820, null, usesTls = false, udp = true, protocol = "wireguard", transport = "udp", security = "none"),
             ProbeTargets.of(config, "awg"),
         )
+        // the obfuscation of AmneziaWG makes it another protocol for the reports
+        val masked = ParsedConfig.parse("""{"endpoints":[{"type":"wireguard","tag":"a","amnezia":{"jc":4},"peers":[{"address":"198.51.100.9","port":51820}]}]}""")
+        assertEquals("awg", ProbeTargets.of(masked, "a")?.protocol)
     }
 
     @Test

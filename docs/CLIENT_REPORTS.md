@@ -108,6 +108,21 @@ minute: `{"kind":"video_nodes","schema":1, … ,"window_s":1800,"nodes":[{"node"
 Speed = `bytes / active_ms`. `unanswered`: not a byte for 3 s after a request, a greeting without an answer counts as one. The kinds
 `zero_down` and `video_nodes` share a queue (`LineFactRecord`) and never a batch: an unknown kind refuses the whole batch.
 
+## A server of the person's own that works: `foreign_connected` (owner 2026-12-26)
+
+Asked after a fix for AmneziaWG on a TV box: the person did not write back, and the intake could not answer either, because a server that
+is not ours was reported only when it failed. Owner: «Да, делай, только без адреса и имени сервера». A kind of its own, since `foreign`
+of an attempt needs a `host`: `{"kind":"foreign_connected","schema":1,"install_id","report_id","app","sent_via","observed_at","protocol"}`.
+There is no field for an address, a name, a key or the network; the intake refuses any other field and keeps neither the sender's IP nor its network.
+
+- **Proof.** «Connected» is not enough: the AmneziaWG core runs just as well when the server never answers, and with a list of networks in
+  the config the check at the start goes past the VPN. The record is written when a flow of the main server brought something back
+  (`CoreSession.observeServerCarries`, the snapshot of the flows that is taken anyway while the screen is on). A flow of a service on
+  another server does not count. Windows does the same with its list of connections (`ServerProof`).
+- **How often.** Once an hour per protocol, and at once after a failure of that protocol (`ForeignConnectedGate`). So installs are compared, never the number of records.
+- AmneziaWG is `awg` and plain WireGuard is `wireguard` in every record since this version, as on Windows; older Android versions said `wireguard` for both.
+- Live test: `ForeignConnectedLiveInstrumentedTest` (`-e kvnForeign 1`, the real server and the same one on a silent port).
+
 ## Marks of the servers and the person's complaint (owner 2026-12-25)
 
 `GET /v1/lines` says what the service knows about its own lines: `down` «Не работает», `slow` «Замедлен», `loses` «Теряет пакеты», an

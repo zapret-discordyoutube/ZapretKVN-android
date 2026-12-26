@@ -799,6 +799,7 @@ internal class SessionStarter(
             tailnetOn = tailnet != null,
         )
         session.zeroDownSink = container.clientReporter::onZeroDown   // destination networks the line cannot reach (zero_down, owner 2026-12-17)
+        session.serverCarriesSink = container.clientReporter::onServerCarries   // a server of the person's own that works, no address and no name (owner 2026-12-26)
         session.videoNodesSink = container.clientReporter::onVideoNodes   // speed and answers of the YouTube cache nodes (owner 2026-12-25)
         if (!sessions.registerPending(session, token)) {
             session.close()

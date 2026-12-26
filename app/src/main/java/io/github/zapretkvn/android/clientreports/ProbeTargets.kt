@@ -50,7 +50,8 @@ internal object ProbeTargets {
         val peer = (endpoint["peers"] as? JsonArray)?.firstOrNull() as? JsonObject ?: return null
         val host = peer.string("address")?.trim()?.takeIf(String::isNotEmpty) ?: return null
         val port = (peer["port"] as? JsonPrimitive)?.intOrNull?.takeIf { it in 1..65535 } ?: return null
-        val type = endpoint.string("type")?.lowercase().orEmpty()
+        // AmneziaWG and plain WireGuard fail for different reasons: named apart, as Windows does (2026-12-26)
+        val type = endpoint.string("type")?.lowercase().orEmpty().let { if (it == "wireguard" && (endpoint["amnezia"] as? JsonObject)?.isNotEmpty() == true) "awg" else it }
         return ProbeTarget(host = host, port = port, serverName = null, usesTls = false, udp = true, protocol = type, transport = "udp", security = "none", carrier = "udp")
     }
 

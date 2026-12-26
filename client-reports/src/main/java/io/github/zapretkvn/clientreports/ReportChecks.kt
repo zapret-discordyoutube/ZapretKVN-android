@@ -66,6 +66,10 @@ object ReportChecks {
     @Volatile
     var videoNodesLive = false
 
+    /** `foreign_connected` records (a server of the person's own that worked: protocol and version only, owner 2026-12-26). Off until the intake says it takes them. Same flag as Windows `ForeignConnectedLive`. */
+    @Volatile
+    var foreignConnectedLive = false
+
     /** `complaint` records and `GET /v1/lines` (owner 2026-12-25): the button, the marks and both requests stay out until the intake says both are live. Same flag as Windows `LineMarksLive`. */
     @Volatile
     var lineMarksLive = false
