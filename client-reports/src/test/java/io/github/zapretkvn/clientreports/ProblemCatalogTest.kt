@@ -22,6 +22,8 @@ class ProblemCatalogTest {
         assertEquals("window.stall" to "warning", of("WARN", "ui", "интерфейс не отвечал 1240 мс; занят: окно"))
         assertEquals("window.stall" to "error", of("WARN", "ui", "интерфейс не отвечал 6100 мс; занят: команда"))
         assertEquals("site" to "warning", of("ERROR", "sing-box", "connection: open connection to example.com:443 using outbound/direct[direct]: dial tcp: i/o timeout"))
+        // the door of the server gate on Windows leads to our server, not to a site (22 installs of 1.0.25 were counted as «site»)
+        assertEquals("server.silent" to "error", of("ERROR", "sing-box", "connection: open connection to 203.0.113.1:443 using outbound/direct[__app_server]: dial tcp 203.0.113.1:443: i/o timeout"))
         assertEquals("server.silent" to "error", of("ERROR", "sing-box", "connection: open connection to example.com:443 using outbound/vless[NL]: i/o timeout"))
         assertEquals("network.lost" to "warning", of("ERROR", "sing-box", "dial tcp: connect: network is unreachable"))
         assertEquals("subscription" to "error", of("ERROR", "app", "Ошибка подписки: сервер подписки не знает эту ссылку"))
@@ -35,7 +37,7 @@ class ProblemCatalogTest {
     fun theTypesAreTheSameFileOnBothPlatforms() {
         val bytes = checkNotNull(ProblemCatalog::class.java.getResourceAsStream("/problem-types.json")).use { it.readBytes() }
         val hash = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
-        assertEquals("2009aa022a64edc52aafc9d2be6dcf0f97d6bf7640a752a550fe8d630d628cd9", hash)
+        assertEquals("7293c3ef777815bd6e75d4c271ac0cea6c9d4e6a621adfa159419d5a4add94f7", hash)
     }
 
     @Test
