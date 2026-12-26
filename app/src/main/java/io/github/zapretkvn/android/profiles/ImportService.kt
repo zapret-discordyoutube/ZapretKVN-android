@@ -99,6 +99,13 @@ internal class ImportService(
         runCatching { SubscriptionIdentity.resolveSource(contents) }.isSuccess
     }
 
+    /** The profile that already has the subscription [url] points to. */
+    suspend fun storedProfile(url: String): ProfileMetadata? {
+        val address = withContext(defaultDispatcher) { runCatching { SubscriptionIdentity.resolveSource(url).url }.getOrNull() } ?: return null
+        val stored = subscriptionSourceStore.profileIds(address)
+        return store.profiles.value.firstOrNull { it.id in stored }
+    }
+
     fun qrRequest(contents: String, sourceDescription: String) = ImportRequest(
         raw = contents,
         source = ProfileSource.Qr,

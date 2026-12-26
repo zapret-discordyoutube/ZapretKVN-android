@@ -501,6 +501,12 @@ class SubscriptionSourceStore(
     /** The stored links, each once. Blocking (IO thread). */
     fun urls(): Set<String> = runBlocking { mutex.withLock { read().values.mapTo(linkedSetOf()) { it.source.url } } }
 
+    /** The profiles whose link is [url] (compared without the name after «#»). */
+    suspend fun profileIds(url: String): Set<String> = withContext(Dispatchers.IO) {
+        val address = runCatching { HttpSubscriptionFetcher.validatedUrl(url) }.getOrNull() ?: return@withContext emptySet()
+        mutex.withLock { read().filterValues { it.source.url == address }.keys }
+    }
+
     /**
      * The person changed the link in the bot ([LinkFollowingFetcher]): every profile bound to [old] gets [new] with the service mark, the
      * interval and the notes of the old one. The old link is dead by the person's own will, so it is no backup.

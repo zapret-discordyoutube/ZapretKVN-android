@@ -110,10 +110,10 @@ class Gate6EndToEndInstrumentedTest {
         openTab("Серверы")
         composeRule.onNodeWithText("Буфер").performClick()
         composeRule.waitUntil(20_000) {
-            runCatching { composeRule.onNodeWithText("Предпросмотр импорта").fetchSemanticsNode() }.isSuccess
+            runCatching { composeRule.onNodeWithTag("import-confirm").fetchSemanticsNode() }.isSuccess
         }
         composeRule.onNodeWithText("Серверов: 1").assertExists()
-        composeRule.onNodeWithText("Новый профиль").performClick()
+        composeRule.onNodeWithTag("import-confirm").performClick()
         composeRule.waitUntil(20_000) { container.profileStore.profiles.value.size == 1 }
         composeRule.onNodeWithText("Профиль готов").assertExists()
         composeRule.onNodeWithText("Выбрать приложения").performClick()

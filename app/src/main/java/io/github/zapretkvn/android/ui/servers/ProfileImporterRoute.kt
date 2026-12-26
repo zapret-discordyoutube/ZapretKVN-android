@@ -16,12 +16,13 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.journeyapps.barcodescanner.ScanContract
 import io.github.zapretkvn.android.importer.QR_PROMPT_IMPORT
+import io.github.zapretkvn.android.importer.QuickLink
 import io.github.zapretkvn.android.importer.qrScanOptions
 import io.github.zapretkvn.android.profiles.ProfilesViewModel
-import io.github.zapretkvn.android.profiles.SubscriptionLinkPrompt
+import io.github.zapretkvn.android.profiles.ProfilesUiState
+import io.github.zapretkvn.android.profiles.SubscriptionLinkOrigin
 
 private val IMPORT_MIME_TYPES = arrayOf(
     "application/json",
@@ -33,12 +34,11 @@ private val IMPORT_MIME_TYPES = arrayOf(
 
 /**
  * Возвращает действия импорта и сама рисует связанные с ними диалоги
- * (ссылка, выбор QR-источника, отказ в камере, подписка из QR).
+ * (ссылка, выбор QR-источника, отказ в камере). Подписку из QR, буфера или по нажатию спрашивает корень ([SubscriptionPromptHost]).
  */
 @Composable
 internal fun rememberProfileImporter(
     viewModel: ProfilesViewModel,
-    subscriptionLinkPrompt: SubscriptionLinkPrompt?,
     hideServerAddresses: Boolean,
 ): ProfileImporter {
     var urlDialogOpen by rememberSaveable { mutableStateOf(false) }
@@ -86,13 +86,13 @@ internal fun rememberProfileImporter(
             initialUrl = "",
             hideServerAddresses = hideServerAddresses,
             onDismiss = { urlDialogOpen = false },
-            onImport = { url, identity ->
+            site = QuickLink::site,
+            onImport = { url, identity, review ->
                 urlDialogOpen = false
-                viewModel.importUrl(url, identity)
+                viewModel.importUrl(url, identity, review)
             },
         )
     }
-    subscriptionLinkPrompt?.let { SubscriptionPromptDialog(viewModel, it, hideServerAddresses) }
     if (qrSourceDialogOpen) {
         AlertDialog(
             onDismissRequest = { qrSourceDialogOpen = false },
@@ -156,20 +156,18 @@ internal fun rememberProfileImporter(
     }
 }
 
-/** The form for a subscription link read from a code, on a page that has no importer of its own («Устройства»). */
+/** The form for a subscription link from a code, the clipboard or another app. It lives at the root: a tapped link opens the app on any page. */
 @Composable
-internal fun SubscriptionPromptHost(viewModel: ProfilesViewModel) {
-    val state by viewModel.state.collectAsStateWithLifecycle()
-    state.subscriptionLinkPrompt?.let { SubscriptionPromptDialog(viewModel, it, state.settings.hideServerAddresses) }
-}
-
-@Composable
-private fun SubscriptionPromptDialog(viewModel: ProfilesViewModel, prompt: SubscriptionLinkPrompt, hideServerAddresses: Boolean) {
-    UrlImportDialog(
-        initialUrl = prompt.url,
-        title = prompt.origin.title,
-        hideServerAddresses = hideServerAddresses,
-        onDismiss = viewModel::closeSubscriptionLinkPrompt,
-        onImport = viewModel::importPromptedSubscription,
-    )
+internal fun SubscriptionPromptHost(state: ProfilesUiState, viewModel: ProfilesViewModel) {
+    state.subscriptionLinkPrompt?.let { prompt ->
+        UrlImportDialog(
+            initialUrl = prompt.url,
+            hideServerAddresses = state.settings.hideServerAddresses,
+            onDismiss = viewModel::closeSubscriptionLinkPrompt,
+            site = QuickLink::site,
+            fromOutside = prompt.origin == SubscriptionLinkOrigin.Link,
+            onImport = { url, identity, review -> viewModel.importPromptedSubscription(url, identity, review, prompt.name) },
+        )
+    }
+    if (state.addingSubscription) AddingSubscriptionDialog()
 }

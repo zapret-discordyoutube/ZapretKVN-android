@@ -58,10 +58,14 @@ class ProfilesViewModel internal constructor(
     fun importQrImage(uri: Uri) = imports.importQrImage(uri)
     fun importFromPhone(contents: String) = imports.importFromPhone(contents)
     fun closeSubscriptionLinkPrompt() = imports.closeSubscriptionLinkPrompt()
-    fun importPromptedSubscription(url: String, identity: SubscriptionIdentityInput) =
-        imports.importPromptedSubscription(url, identity)
-    fun importUrl(url: String, identity: SubscriptionIdentityInput = SubscriptionIdentityInput()) =
-        imports.importUrl(url, identity)
+    fun importPromptedSubscription(url: String, identity: SubscriptionIdentityInput, review: Boolean = false, name: String? = null) =
+        imports.importPromptedSubscription(url, identity, review, name)
+    fun importUrl(url: String, identity: SubscriptionIdentityInput = SubscriptionIdentityInput(), review: Boolean = false) =
+        imports.importUrl(url, identity, review)
+
+    /** A link tapped in another app. */
+    fun importTapped(contents: String, name: String? = null) = imports.importTapped(contents, name)
+    fun showMessage(text: String) = module.operations.showMessage(text)
     fun refreshSubscription(profileId: String) = imports.refreshSubscription(profileId)
     fun refreshNow(profileId: String) = imports.refreshNow(profileId)
     fun confirmImport(name: String) = imports.confirmImport(name)

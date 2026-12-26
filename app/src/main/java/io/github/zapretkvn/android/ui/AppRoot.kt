@@ -64,6 +64,7 @@ import io.github.zapretkvn.android.ui.nav.Route
 import io.github.zapretkvn.android.ui.nav.rememberNavigator
 import io.github.zapretkvn.android.ui.routing.RoutingRoute
 import io.github.zapretkvn.android.ui.servers.ImportPreviewDialog
+import io.github.zapretkvn.android.ui.servers.SubscriptionPromptHost
 import io.github.zapretkvn.android.ui.servers.SubscriptionsRoute
 import io.github.zapretkvn.android.ui.servers.ServersRoute
 import io.github.zapretkvn.android.ui.services.ServiceAppPicker
@@ -131,7 +132,12 @@ class AppDependencies(
     val serviceLines: io.github.zapretkvn.android.clientreports.ServiceLines,
     /** «Устройства»: the paired PC of the home network. */
     val deviceLink: io.github.zapretkvn.android.link.DeviceLinkController,
+    /** A quick link asked to disconnect: the question is on the screen. */
+    val disconnectAsked: kotlinx.coroutines.flow.MutableStateFlow<Boolean> = kotlinx.coroutines.flow.MutableStateFlow(false),
 )
+
+/** Prefix of a page request that names a tab ([AppTab]) and not a page of the settings. */
+internal const val TAB_REQUEST = "tab:"
 
 /** Действия навигации, общие для экранов. */
 class AppNavigation(
@@ -210,12 +216,18 @@ fun ZapretRoot(deps: AppDependencies) {
         deps.vpn.pageRequest.collect { id ->
             if (id == null) return@collect
             deps.vpn.requestPage(null)
+            val tab = AppTab.entries.firstOrNull { id == TAB_REQUEST + it.name }
+            if (tab != null) {
+                navigator.switchTab(tab)
+                return@collect
+            }
             val page = Route.SettingsPage(id)
             if (navigator.top != page) navigator.push(page)
         }
     }
 
     MessagesHost(deps, snackbarHostState)
+    DisconnectQuestion(deps)
 
     Box(Modifier.fillMaxSize()) {
         if (editorOpen) {
@@ -355,6 +367,27 @@ private fun TitledTab(
     }
 }
 
+/** `zapretkvn://disconnect`: any page can hold such a link, so the person says the word. */
+@Composable
+private fun DisconnectQuestion(deps: AppDependencies) {
+    val asked by deps.disconnectAsked.collectAsStateWithLifecycle()
+    if (!asked) return
+    AlertDialog(
+        onDismissRequest = { deps.disconnectAsked.value = false },
+        title = { Text("Отключить VPN?") },
+        text = { Text("Об этом просит ссылка из другого приложения или с сайта.") },
+        confirmButton = {
+            Button(
+                onClick = {
+                    deps.disconnectAsked.value = false
+                    deps.vpn.stop()
+                },
+            ) { Text("Отключить") }
+        },
+        dismissButton = { TextButton(onClick = { deps.disconnectAsked.value = false }) { Text("Оставить") } },
+    )
+}
+
 /** Одна очередь сообщений вместо трёх: профили, VPN и маршруты. */
 @Composable
 private fun MessagesHost(deps: AppDependencies, snackbarHostState: SnackbarHostState) {
@@ -392,6 +425,8 @@ private fun MessagesHost(deps: AppDependencies, snackbarHostState: SnackbarHostS
 private fun ImportHost(deps: AppDependencies, nav: AppNavigation) {
     val state by deps.profiles.state.collectAsStateWithLifecycle()
     val appsState by deps.apps.state.collectAsStateWithLifecycle()
+    LaunchedEffect(state.importCompletion) { if (state.importCompletion?.openHome == true) nav.switchTab(AppTab.Home) }
+    SubscriptionPromptHost(state, deps.profiles)
     LaunchedEffect(state.importCompletion, appsState.initialized, appsState.needsAppSelection) {
         if (state.importCompletion != null && appsState.initialized && !appsState.needsAppSelection) {
             deps.profiles.consumeImportCompletion()

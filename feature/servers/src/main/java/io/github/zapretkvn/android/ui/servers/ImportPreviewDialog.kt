@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -21,7 +22,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import io.github.zapretkvn.android.profiles.ImportPreview
-import io.github.zapretkvn.android.profiles.MAX_SPLIT_PROFILES
 import io.github.zapretkvn.core.uimodel.ScreenshotPrivacy
 
 @Composable
@@ -38,7 +38,17 @@ fun ImportPreviewDialog(
     var name by remember(preview) { mutableStateOf(preview.suggestedName) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (preview.isRefresh) "Обновление подписки" else "Предпросмотр импорта") },
+        title = {
+            Text(
+                when {
+                    preview.isRefresh -> "Обновление подписки"
+                    preview.hasSubscriptionUrl -> "Новая подписка"
+                    preview.splittableServerCount > 1 -> "Новые серверы"
+                    preview.serverCount > 0 -> "Новый сервер"
+                    else -> "Новый профиль"
+                },
+            )
+        },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
@@ -56,7 +66,7 @@ fun ImportPreviewDialog(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Text(
-                    if (preview.serverCount > 0) "Серверов: ${preview.serverCount}" else "Готовый sing-box JSON",
+                    if (preview.serverCount > 0) "Серверов: ${preview.serverCount}" else "Готовый файл настроек sing-box",
                 )
                 if (preview.serverLabels.isNotEmpty()) {
                     Text(
@@ -75,7 +85,7 @@ fun ImportPreviewDialog(
                     OutlinedTextField(
                         value = name,
                         onValueChange = { name = it.take(80) },
-                        label = { Text("Название профиля") },
+                        label = { Text("Название") },
                         singleLine = true,
                     )
                 }
@@ -110,7 +120,7 @@ fun ImportPreviewDialog(
                 }
                 if (preview.selectionChanged) {
                     Text(
-                        "Текущий server tag исчез: будет выбран первый доступный сервер.",
+                        "Выбранного сервера больше нет в подписке: будет выбран первый доступный.",
                         color = MaterialTheme.colorScheme.error,
                     )
                 }
@@ -141,26 +151,29 @@ fun ImportPreviewDialog(
                     HorizontalDivider()
                     Text(
                         if (preview.splitSupported) {
-                            "Один профиль-группа даёт переключение сервера прямо в приложении. " +
-                                "Отдельные профили удобны, когда у серверов разные маршруты и настройки" +
-                                if (preview.hasSubscriptionUrl) {
-                                    "; они сохранят индивидуальные маршруты и будут синхронизироваться " +
-                                        "вместе по ссылке подписки."
-                                } else {
-                                    "."
-                                }
+                            "Серверы будут в одном списке, переключаться между ними можно одним нажатием. " +
+                                "По отдельности их добавляют, когда каждому нужны свои маршруты и настройки" +
+                                if (preview.hasSubscriptionUrl) "; обновляться они всё равно будут вместе." else "."
                         } else {
-                            "Серверов больше $MAX_SPLIT_PROFILES: разложить их по отдельным " +
-                                "профилям нельзя. Сохраните профиль-группу и переключайте сервер " +
-                                "в приложении."
+                            "Серверы будут в одном списке, переключаться между ними можно одним нажатием."
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    // In the text and not beside «Добавить»: three buttons in the button row ran into each other on a phone.
+                    if (preview.splitSupported) {
+                        TextButton(
+                            onClick = { onSplit(name) },
+                            enabled = name.isNotBlank() && !busy,
+                            modifier = Modifier.testTag("import-split-profiles"),
+                        ) {
+                            Text("Каждый сервер отдельно: ${preview.splittableServerCount}")
+                        }
+                    }
                 }
                 if (!preview.isRefresh && preview.isSingleManaged && preview.appendTargets.isNotEmpty()) {
                     HorizontalDivider()
-                    Text("Или добавить сервер в managed-группу:")
+                    Text("Или добавить сервер в список:")
                     preview.appendTargets.take(4).forEach { profile ->
                         TextButton(onClick = { onAppend(profile.id) }, enabled = !busy) {
                             Text(profile.name)
@@ -190,25 +203,12 @@ fun ImportPreviewDialog(
                     }
                 }
             } else {
-                Column(horizontalAlignment = Alignment.End) {
-                    TextButton(onClick = { onCreate(name) }, enabled = name.isNotBlank() && !busy) {
-                        Text(
-                            if (preview.splittableServerCount > 1) {
-                                "Один профиль-группа"
-                            } else {
-                                "Новый профиль"
-                            },
-                        )
-                    }
-                    if (preview.splitSupported) {
-                        TextButton(
-                            onClick = { onSplit(name) },
-                            enabled = name.isNotBlank() && !busy,
-                            modifier = Modifier.testTag("import-split-profiles"),
-                        ) {
-                            Text("Отдельные профили: ${preview.splittableServerCount}")
-                        }
-                    }
+                Button(
+                    onClick = { onCreate(name) },
+                    enabled = name.isNotBlank() && !busy,
+                    modifier = Modifier.testTag("import-confirm"),
+                ) {
+                    Text("Добавить")
                 }
             }
         },

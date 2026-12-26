@@ -139,8 +139,8 @@ journey_import_servers() {
     adb_dev shell chmod 644 "$remote"
     adb_dev shell am start -a android.intent.action.VIEW -d "file://$remote" -t text/plain \
         -n "$PACKAGE/io.github.zapretkvn.android.MainActivity" >/dev/null
-    ui_wait "Предпросмотр импорта" 20
-    ui_tap "Один профиль-группа"
+    ui_wait "Каждый сервер отдельно" 20
+    ui_tap "Добавить"
     ui_wait "Подключить" 20
     adb_dev shell rm -f "$remote"
 }

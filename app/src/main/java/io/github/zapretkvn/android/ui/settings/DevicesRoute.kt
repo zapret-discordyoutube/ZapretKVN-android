@@ -26,7 +26,6 @@ import io.github.zapretkvn.android.link.DeviceLinkState
 import io.github.zapretkvn.android.ui.AppDependencies
 import io.github.zapretkvn.android.ui.AppNavigation
 import io.github.zapretkvn.android.ui.UiSettings
-import io.github.zapretkvn.android.ui.servers.SubscriptionPromptHost
 import io.github.zapretkvn.android.vpn.VpnConnectionState
 import java.util.Locale
 import kotlinx.serialization.json.JsonObject
@@ -54,7 +53,6 @@ internal fun DevicesRoute(deps: AppDependencies, nav: AppNavigation, padding: Pa
         // one door for every code: an invitation of a PC and its Wi-Fi come back to this page, a share of another phone or a key goes to the import
         result.contents?.takeIf(String::isNotBlank)?.let(deps.profiles::importQr)
     }
-    SubscriptionPromptHost(deps.profiles)
     val scan = { scanner.launch(qrScanOptions(QR_PROMPT_COMPUTER)) }
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) scan() else notice = "Без камеры код не прочитать. Найдите компьютер в сети: кнопка «Найти в сети»"

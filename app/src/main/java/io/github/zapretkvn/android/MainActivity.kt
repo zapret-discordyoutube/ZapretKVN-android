@@ -29,7 +29,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import io.github.zapretkvn.android.ui.AppDependencies
+import io.github.zapretkvn.android.importer.QuickLink
+import io.github.zapretkvn.android.ui.TAB_REQUEST
 import io.github.zapretkvn.android.ui.ZapretRoot
+import io.github.zapretkvn.android.ui.nav.AppTab
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
@@ -101,6 +104,8 @@ class MainActivity : ComponentActivity() {
         (application as ZapretApplication).container.routingViewModelFactory
     }
 
+    private val disconnectAsked = kotlinx.coroutines.flow.MutableStateFlow(false)
+
     override fun onStart() {
         super.onStart()
         // Opening the app refetches our own service's list once it is an hour old (a server-side change reaches people at once, s5x6 2026-12-07).
@@ -146,6 +151,7 @@ class MainActivity : ComponentActivity() {
             sendFailureReport = container.clientReporter::forceReport,
             serviceLines = container.clientReporter,
             deviceLink = container.deviceLink,
+            disconnectAsked = disconnectAsked,
         )
         observeUpdates()
         syncExternalControlComponent(container)
@@ -271,8 +277,82 @@ class MainActivity : ComponentActivity() {
             if (profileId.isNotBlank()) requestVpnStart(profileId)
             return
         }
+        intent.quickLink()?.let { link ->
+            intent.action = null
+            intent.data = null
+            openQuickLink(link)
+            return
+        }
         val uri = intent.externalImportUri() ?: return
         profilesViewModel.importDocument(uri)
+    }
+
+    /** A tapped link ([QuickLink]). Nothing is added and the VPN is not stopped without the person's word on the screen. */
+    private fun openQuickLink(text: String) {
+        val container = (application as ZapretApplication).container
+        when (val link = QuickLink.parse(text)) {
+            is QuickLink.Import -> profilesViewModel.importTapped(link.url, link.name)
+            is QuickLink.Raw -> profilesViewModel.importTapped(link.text)
+            QuickLink.Connect -> connectByLink(container)
+            QuickLink.Disconnect -> askDisconnect()
+            QuickLink.Toggle -> if (vpnIsOff()) connectByLink(container) else askDisconnect()
+            QuickLink.Update -> updateByLink(container)
+            is QuickLink.Open -> vpnController.requestPage(pageOf(link.page))
+            // An ordinary address shared as text is a subscription; anything else has no meaning here.
+            QuickLink.Unknown ->
+                if (text.startsWith("https://", ignoreCase = true)) profilesViewModel.importTapped(text)
+                else profilesViewModel.showMessage("Эту ссылку приложение не понимает.")
+        }
+    }
+
+    private fun vpnIsOff(): Boolean = vpnController.state.value.let { it is VpnConnectionState.Stopped || it is VpnConnectionState.Paused || it is VpnConnectionState.Error }
+
+    private fun askDisconnect() {
+        if (vpnIsOff()) vpnController.publishMessage("VPN уже отключён.") else disconnectAsked.value = true
+    }
+
+    private fun connectByLink(container: AppContainer) {
+        if (vpnController.state.value is VpnConnectionState.Paused) {
+            vpnController.resumePaused()
+            return
+        }
+        if (!vpnIsOff()) {
+            vpnController.publishMessage("VPN уже включён.")
+            return
+        }
+        lifecycleScope.launch {
+            val profileId = container.uiSettingsStore.settings.first().activeProfileId
+            if (profileId == null) {
+                vpnController.requestPage(TAB_REQUEST + AppTab.Subscriptions.name)
+                profilesViewModel.showMessage("Сначала добавьте подписку или сервер.")
+            } else {
+                requestVpnStart(profileId)
+            }
+        }
+    }
+
+    private fun updateByLink(container: AppContainer) {
+        lifecycleScope.launch {
+            profilesViewModel.showMessage("Обновляю подписки…")
+            val report = withContext(Dispatchers.IO) { container.subscriptionAutoRefresher.refreshAll() }
+            profilesViewModel.showMessage(
+                when {
+                    report.updated == 0 && report.skipped == 0 -> "Подписок для обновления нет."
+                    report.skipped == 0 -> "Подписки обновлены."
+                    else -> "Обновлено подписок: ${report.updated}, не обновилось: ${report.skipped}."
+                },
+            )
+        }
+    }
+
+    private fun pageOf(page: String): String = when (page) {
+        "home" -> TAB_REQUEST + AppTab.Home.name
+        "subscriptions" -> TAB_REQUEST + AppTab.Subscriptions.name
+        "servers" -> TAB_REQUEST + AppTab.Servers.name
+        "services" -> TAB_REQUEST + AppTab.Services.name
+        "routing" -> TAB_REQUEST + AppTab.Routing.name
+        "settings" -> TAB_REQUEST + AppTab.Settings.name
+        else -> page // the same ids as the pages of the settings: devices, masking, diagnostics, updates
     }
 
     /** Действие «Сохранить в Загрузки» окна отправки диагностики: копия последнего архива, итог показывает тост. */
@@ -382,6 +462,15 @@ class MainActivity : ComponentActivity() {
         /** Действие окна отправки диагностики «Сохранить в Загрузки» (Android 14+), см. [DiagnosticDownloadsSaver]. */
         const val ACTION_SAVE_DIAGNOSTIC = "io.github.zapretkvn.android.action.SAVE_DIAGNOSTIC"
     }
+}
+
+/** The link of a tapped address, or the one inside a text another app shared; null = this is a file or nothing of ours. */
+private fun Intent.quickLink(): String? = when (action) {
+    Intent.ACTION_VIEW -> dataString?.takeIf(QuickLink::handles)
+    Intent.ACTION_SEND -> getStringExtra(Intent.EXTRA_TEXT)
+        ?.takeIf { IntentCompat.getParcelableExtra(this, Intent.EXTRA_STREAM, Uri::class.java) == null }
+        ?.let(QuickLink::inText)
+    else -> null
 }
 
 private fun Intent.externalImportUri(): Uri? {

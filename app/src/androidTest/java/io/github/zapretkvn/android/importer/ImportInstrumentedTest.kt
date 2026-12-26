@@ -275,7 +275,7 @@ class ImportInstrumentedTest {
                 ),
             )[ProfilesViewModel::class.java]
 
-            if ('\n' in text) viewModel.importUrl("https://sub.example/list") else viewModel.importQr(text)
+            if ('\n' in text) viewModel.importUrl("https://sub.example/list", review = true) else viewModel.importQr(text)
             val deadline = SystemClock.uptimeMillis() + 10_000
             while (
                 viewModel.state.value.importPreview == null &&
@@ -324,7 +324,7 @@ class ImportInstrumentedTest {
                 ),
             )[ProfilesViewModel::class.java]
 
-            viewModel.importUrl("https://subscription.example/profile?token=secret#client-label")
+            viewModel.importUrl("https://subscription.example/profile?token=secret#client-label", review = true)
             val deadline = SystemClock.uptimeMillis() + 10_000
             while (
                 viewModel.state.value.importPreview == null &&
@@ -387,7 +387,7 @@ class ImportInstrumentedTest {
             assertEquals(0, fetchCount)
             assertEquals(null, viewModel.state.value.importPreview)
 
-            viewModel.importPromptedSubscription(source, SubscriptionIdentityInput())
+            viewModel.importPromptedSubscription(source, SubscriptionIdentityInput(), review = true)
             val previewDeadline = SystemClock.uptimeMillis() + 10_000
             while (viewModel.state.value.importPreview == null && SystemClock.uptimeMillis() < previewDeadline) {
                 SystemClock.sleep(25)

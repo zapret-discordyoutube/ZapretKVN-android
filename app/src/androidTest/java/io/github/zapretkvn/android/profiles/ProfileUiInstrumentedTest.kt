@@ -99,11 +99,11 @@ class ProfileUiInstrumentedTest {
         composeRule.onNodeWithText("Буфер").performClick()
         composeRule.waitUntil(timeoutMillis = UI_TIMEOUT_MILLIS) {
             runCatching {
-                composeRule.onNodeWithText("Предпросмотр импорта").fetchSemanticsNode()
+                composeRule.onNodeWithTag("import-confirm").fetchSemanticsNode()
             }.isSuccess
         }
-        composeRule.onNodeWithText("Предпросмотр импорта").assertExists()
-        composeRule.onNodeWithText("Новый профиль").performClick()
+        composeRule.onNodeWithTag("import-confirm").assertExists()
+        composeRule.onNodeWithTag("import-confirm").performClick()
         composeRule.waitUntil(timeoutMillis = UI_TIMEOUT_MILLIS) {
             container.profileStore.profiles.value.isNotEmpty()
         }
@@ -163,10 +163,10 @@ class ProfileUiInstrumentedTest {
         composeRule.onNodeWithText("Буфер").performClick()
         composeRule.waitUntil(timeoutMillis = UI_TIMEOUT_MILLIS) {
             runCatching {
-                composeRule.onNodeWithText("Предпросмотр импорта").fetchSemanticsNode()
+                composeRule.onNodeWithTag("import-confirm").fetchSemanticsNode()
             }.isSuccess
         }
-        composeRule.onNodeWithText("Один профиль-группа").performClick()
+        composeRule.onNodeWithTag("import-confirm").performClick()
         composeRule.waitUntil(timeoutMillis = UI_TIMEOUT_MILLIS) {
             container.profileStore.profiles.value.isNotEmpty()
         }
@@ -201,7 +201,7 @@ class ProfileUiInstrumentedTest {
         composeRule.onNodeWithText("Буфер").performClick()
         composeRule.waitUntil(timeoutMillis = UI_TIMEOUT_MILLIS) {
             runCatching {
-                composeRule.onNodeWithText("Предпросмотр импорта").fetchSemanticsNode()
+                composeRule.onNodeWithTag("import-confirm").fetchSemanticsNode()
             }.isSuccess
         }
         composeRule.onNodeWithTag("import-split-profiles").performClick()

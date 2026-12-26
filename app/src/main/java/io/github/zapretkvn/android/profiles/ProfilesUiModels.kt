@@ -40,6 +40,8 @@ data class ProfilesUiState(
     val serverPicker: ProfileServerPickerState? = null,
     val subscriptionSettings: SubscriptionSettingsState? = null,
     val subscriptionLinkPrompt: SubscriptionLinkPrompt? = null,
+    /** A subscription the person has just confirmed is being fetched and checked. */
+    val addingSubscription: Boolean = false,
     val initialized: Boolean = false,
     /** Профили подписки сервиса Zapret VPN: адрес сервера не показывается, страна только по флагу имени. */
     val serviceProfileIds: Set<String> = emptySet(),
@@ -62,15 +64,18 @@ data class ProfilesUiState(
 
 /** Откуда пришла ссылка подписки, которую надо подтвердить в форме импорта по URL. */
 enum class SubscriptionLinkOrigin(val title: String) {
-    Qr("Подписка из QR"),
-    Clipboard("Подписка из буфера"),
+    Qr("QR-код"),
+    Clipboard("Буфер обмена"),
+
+    /** Tapped in another app or on a page (`zapretkvn://import`, `happ://add` and the like): the form says so. */
+    Link("Ссылка из другого приложения"),
 }
 
 /**
  * Ссылка подписки из QR-кода или буфера обмена ждёт формы импорта по URL: там выбирается
  * профиль клиента и HWID. Без формы «Буфер» с `https://…` отвечал ошибкой формата (15.10.2026).
  */
-data class SubscriptionLinkPrompt(val url: String, val origin: SubscriptionLinkOrigin)
+data class SubscriptionLinkPrompt(val url: String, val origin: SubscriptionLinkOrigin, val name: String? = null)
 
 data class ProfileServerPickerState(
     val profileId: String,
@@ -84,7 +89,13 @@ data class ProfileServerPickerState(
 data class ImportCompletion(
     val profileId: String,
     val profileName: String,
+    /** The first subscription of a fresh app, added by its link: the next step is «Подключить» on Home. */
+    val openHome: Boolean = false,
 )
+
+/** Does the person have to look before this is added? A plain list of servers without remarks is added at once (owner 2026-12-27: one «Добавить» instead of two windows). */
+internal fun needsImportDecision(preview: ImportPreviewState): Boolean =
+    preview.candidate !is ImportCandidate.Managed || preview.activityWarning != null || preview.importWarnings.isNotEmpty()
 
 data class SplitRefreshAddition(
     val name: String,

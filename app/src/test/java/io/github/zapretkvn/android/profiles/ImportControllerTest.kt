@@ -368,7 +368,7 @@ class ImportControllerTest {
     fun `subscription is split into one profile per server`() = runBlocking {
         setUp()
         feed = "$one\n$two"
-        controller.importUrl("https://sub.example/list")
+        controller.importUrl("https://sub.example/list", review = true)
         awaitCondition { state.value.importPreview != null }
         idle()
         val preview = checkNotNull(state.value.importPreview)
@@ -385,6 +385,58 @@ class ImportControllerTest {
         val bindings = store.profiles.value.map { checkNotNull(sources.binding(it.id)) }
         assertEquals(1, bindings.map { it.splitGroupId }.distinct().size)
         assertTrue(bindings.all { it.isSplit })
+    }
+
+    @Test
+    fun `a subscription is added by one confirmation and the first one leads to the home page`() = runBlocking {
+        setUp()
+        feed = "$one\n$two"
+        controller.importUrl("https://sub.example/list#Name", name = "Мой VPN")
+        awaitCondition { state.value.importCompletion != null }
+        idle()
+
+        val profile = store.profiles.value.single()
+        assertEquals("Мой VPN", profile.name)
+        assertEquals("https://sub.example/list", sources.get(profile.id)?.url)
+        assertTrue(checkNotNull(state.value.importCompletion).openHome)
+        assertNull(state.value.importPreview)
+        assertFalse(state.value.addingSubscription)
+        assertEquals("Подписка «Мой VPN» добавлена, серверов: 2. Нажмите «Подключить».", state.value.message)
+
+        // The button pressed a second time: nothing is added twice, the name after «#» makes no other link of it.
+        controller.consumeCompletion()
+        controller.importUrl("https://sub.example/list")
+        awaitCondition { state.value.message == "Эта подписка уже добавлена: «Мой VPN»." }
+        idle()
+        assertEquals(1, store.profiles.value.size)
+    }
+
+    @Test
+    fun `a subscription with remarks is shown before it is added`() = runBlocking {
+        setUp()
+        coreRefusesBrokenKeys = true
+        feed = listOf(one, brokenKey("Bad")).joinToString("\n")
+        controller.importUrl("https://sub.example/list")
+        awaitCondition { state.value.importPreview != null }
+        idle()
+
+        assertTrue(store.profiles.value.isEmpty())
+        assertFalse(state.value.addingSubscription)
+    }
+
+    @Test
+    fun `a tapped link waits for the word of the person and a pasted one is unwrapped`() = runBlocking {
+        setUp()
+        controller.importTapped("happ://add/https://sub.example/list", "Имя")
+        awaitCondition { state.value.subscriptionLinkPrompt != null }
+        idle()
+        assertEquals(SubscriptionLinkPrompt("happ://add/https://sub.example/list", SubscriptionLinkOrigin.Link, "Имя"), state.value.subscriptionLinkPrompt)
+        assertTrue(store.profiles.value.isEmpty())
+
+        controller.closeSubscriptionLinkPrompt()
+        controller.importLink("zapretkvn://import?url=https%3A%2F%2Fsub.example%2Flist")
+        awaitCondition { state.value.subscriptionLinkPrompt != null }
+        assertEquals("https://sub.example/list", state.value.subscriptionLinkPrompt?.url)
     }
 
     @Test

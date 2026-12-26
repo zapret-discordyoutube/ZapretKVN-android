@@ -6,9 +6,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -37,11 +40,16 @@ import io.github.zapretkvn.core.uimodel.ScreenshotPrivacy
 @Composable
 fun UrlImportDialog(
     initialUrl: String,
-    title: String = "Импорт по URL",
     hideServerAddresses: Boolean,
     onDismiss: () -> Unit,
-    onImport: (String, SubscriptionIdentityInput) -> Unit,
+    /** The site of the typed address, shown even while the address itself is hidden: the person has to know whom they trust. */
+    site: (String) -> String = { "" },
+    /** The link came from another app or a page, not from the person's own hands. */
+    fromOutside: Boolean = false,
+    onImport: (url: String, identity: SubscriptionIdentityInput, review: Boolean) -> Unit,
 ) {
+    var more by rememberSaveable { mutableStateOf(false) }
+    var review by rememberSaveable { mutableStateOf(false) }
     var url by rememberSaveable(initialUrl) { mutableStateOf(initialUrl) }
     var revealed by rememberSaveable { mutableStateOf(false) }
     // null — профиль ещё не выбран: его подскажет сама ссылка (happ://add и подобные).
@@ -50,61 +58,104 @@ fun UrlImportDialog(
     var hwid by rememberSaveable { mutableStateOf("") }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(title) },
+        title = { Text("Добавить подписку") },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
+                if (fromOutside) {
+                    Text(
+                        "Ссылку открыло другое приложение или сайт. Добавляйте, если вы её ждали.",
+                        modifier = Modifier.padding(bottom = 8.dp),
+                    )
+                }
                 OutlinedTextField(
                     value = url,
                     onValueChange = { url = it.take(4096) },
-                    label = { Text("HTTPS URL подписки") },
+                    label = { Text("Ссылка подписки") },
+                    placeholder = { Text("https://…") },
                     singleLine = true,
                     visualTransformation = if (hideServerAddresses && !revealed) {
                         PasswordVisualTransformation(mask = '*')
                     } else {
                         VisualTransformation.None
                     },
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().testTag("subscription-add-url"),
                 )
-                if (hideServerAddresses) {
-                    TextButton(onClick = { revealed = !revealed }) {
-                        Text(if (revealed) "Скрыть URL" else "Показать URL")
-                    }
+                val from = remember(url) { site(url) }
+                TextWithSide(
+                    gap = 0.dp,
+                    lineGap = 0.dp,
+                    side = {
+                        if (hideServerAddresses) {
+                            TextButton(onClick = { revealed = !revealed }) { Text(if (revealed) "Скрыть" else "Показать") }
+                        }
+                    },
+                ) {
+                    Text(
+                        if (from.isEmpty()) "Ссылку даёт бот или сайт вашего VPN. Подойдут и ссылки Happ, INCY и v2RayTun." else "Сайт: $from",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
-                Text(
-                    "Открытые add/import-ссылки Happ, INCY и v2RayTun разворачиваются " +
-                        "в адрес подписки автоматически.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                SubscriptionIdentityFields(
-                    clientProfile = clientProfile,
-                    onClientProfile = { clientProfile = it },
-                    sendHwid = sendHwid,
-                    onSendHwid = { sendHwid = it },
-                    hwid = hwid,
-                    onHwid = { hwid = it },
-                    hideSecrets = hideServerAddresses,
-                    autoOption = true,
-                )
+                TextButton(onClick = { more = !more }, modifier = Modifier.testTag("subscription-add-more")) {
+                    Text(if (more) "Скрыть дополнительное" else "Дополнительно")
+                }
+                if (more) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("Сначала показать серверы", modifier = Modifier.weight(1f))
+                        Switch(checked = review, onCheckedChange = { review = it }, modifier = Modifier.testTag("subscription-add-review"))
+                    }
+                    SubscriptionIdentityFields(
+                        clientProfile = clientProfile,
+                        onClientProfile = { clientProfile = it },
+                        sendHwid = sendHwid,
+                        onSendHwid = { sendHwid = it },
+                        hwid = hwid,
+                        onHwid = { hwid = it },
+                        hideSecrets = hideServerAddresses,
+                        autoOption = true,
+                    )
+                }
             }
         },
         confirmButton = {
-            TextButton(
+            Button(
                 onClick = {
                     onImport(
                         url,
                         SubscriptionIdentityInput(clientProfile, sendHwid, hwid.trim()),
+                        review,
                     )
                 },
                 enabled = url.isNotBlank(),
+                modifier = Modifier.testTag("subscription-add-confirm"),
             ) {
-                Text("Загрузить preview")
+                Text("Добавить")
             }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } },
+    )
+}
+
+/** A confirmed subscription is on its way: a big list takes a while on an old phone. */
+@Composable
+fun AddingSubscriptionDialog() {
+    AlertDialog(
+        onDismissRequest = {},
+        title = { Text("Добавляю подписку") },
+        text = {
+            Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                CircularProgressIndicator()
+                Text("Загружаю и проверяю серверы…")
+            }
+        },
+        confirmButton = {},
     )
 }
 

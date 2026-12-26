@@ -97,6 +97,34 @@
                 <data android:mimeType="application/octet-stream" />
             </intent-filter>
 
+            <!-- Quick links (docs/QUICK_LINKS.md): our own commands, the add links of other clients and server links. The same list as QuickLink. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+
+                <data android:scheme="zapretkvn" />
+                <data android:scheme="happ" />
+                <data android:scheme="incy" />
+                <data android:scheme="v2raytun" />
+                <data android:scheme="v2rayng" />
+                <data android:scheme="v2box" />
+                <data android:scheme="hiddify" />
+                <data android:scheme="sing-box" />
+                <data android:scheme="streisand" />
+                <data android:scheme="karing" />
+                <data android:scheme="vless" />
+                <data android:scheme="vmess" />
+                <data android:scheme="trojan" />
+                <data android:scheme="ss" />
+                <data android:scheme="hysteria" />
+                <data android:scheme="hysteria2" />
+                <data android:scheme="hy2" />
+                <data android:scheme="tuic" />
+                <data android:scheme="naive+https" />
+            </intent-filter>
+
             <!-- Messengers may share an unopened attachment as EXTRA_STREAM instead of VIEW data. -->
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />

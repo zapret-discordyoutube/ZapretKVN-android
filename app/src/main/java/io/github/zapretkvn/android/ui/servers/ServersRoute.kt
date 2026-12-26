@@ -180,7 +180,6 @@ fun ServersRoute(deps: AppDependencies, nav: AppNavigation, padding: PaddingValu
 
     val importer = rememberProfileImporter(
         viewModel = deps.profiles,
-        subscriptionLinkPrompt = state.subscriptionLinkPrompt,
         hideServerAddresses = state.settings.hideServerAddresses,
     )
     val uriHandler = LocalUriHandler.current
@@ -337,7 +336,6 @@ fun SubscriptionsRoute(deps: AppDependencies, nav: AppNavigation, padding: Paddi
     val state by deps.profiles.state.collectAsStateWithLifecycle()
     val importer = rememberProfileImporter(
         viewModel = deps.profiles,
-        subscriptionLinkPrompt = state.subscriptionLinkPrompt,
         hideServerAddresses = state.settings.hideServerAddresses,
     )
     var deleteTarget by remember { mutableStateOf<ProfileCardUi?>(null) }

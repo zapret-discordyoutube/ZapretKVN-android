@@ -62,7 +62,7 @@ class LinkDevicesLiveInstrumentedTest {
         val model = container.profilesViewModelFactory.create(io.github.zapretkvn.android.profiles.ProfilesViewModel::class.java)
         for ((product, url) in links()) {
             model.consumeMessage()
-            model.importUrl(url)
+            model.importUrl(url, review = true)
             until("the preview of $product", 90) { model.state.value.importPreview != null || model.state.value.message != null }
             assertTrue("$product: no preview, ${model.state.value.message}", model.state.value.importPreview != null)
             model.confirmImport(product)

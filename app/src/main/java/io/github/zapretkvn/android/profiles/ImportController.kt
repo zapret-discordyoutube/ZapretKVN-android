@@ -2,6 +2,7 @@ package io.github.zapretkvn.android.profiles
 
 import android.net.Uri
 import io.github.zapretkvn.android.importer.ImportException
+import io.github.zapretkvn.android.importer.QuickLink
 import io.github.zapretkvn.android.importer.SubscriptionUnreachableException
 import java.io.IOException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -36,7 +37,7 @@ internal class ImportController(
 
     fun importClipboard() = operations.run {
         val request = service.clipboardRequest()
-        val value = request.raw.trim()
+        val value = plain(request.raw)
         if (service.isSubscriptionLink(value)) {
             promptSubscriptionLink(value, SubscriptionLinkOrigin.Clipboard)
         } else {
@@ -46,9 +47,19 @@ internal class ImportController(
 
     /** Текст из карточки протокола: подписка по ссылке всё так же идёт через форму, остальное — в предпросмотр. */
     fun importLink(contents: String) = operations.run {
-        val value = contents.trim()
+        val value = plain(contents)
         if (service.isSubscriptionLink(value)) {
             promptSubscriptionLink(value, SubscriptionLinkOrigin.Clipboard)
+        } else {
+            preview(service.linkRequest(value))
+        }
+    }
+
+    /** A link tapped in another app: a subscription waits in the form for the person's word, a server in the preview. */
+    fun importTapped(contents: String, name: String? = null) = operations.run {
+        val value = plain(contents)
+        if (service.isSubscriptionLink(value)) {
+            promptSubscriptionLink(value, SubscriptionLinkOrigin.Link, name)
         } else {
             preview(service.linkRequest(value))
         }
@@ -71,15 +82,35 @@ internal class ImportController(
         state.update { it.copy(subscriptionLinkPrompt = null) }
     }
 
-    fun importPromptedSubscription(url: String, identity: SubscriptionIdentityInput) {
+    fun importPromptedSubscription(url: String, identity: SubscriptionIdentityInput, review: Boolean = false, name: String? = null) {
         closeSubscriptionLinkPrompt()
-        importUrl(url, identity)
+        importUrl(url, identity, review, name)
     }
 
-    fun importUrl(url: String, identity: SubscriptionIdentityInput = SubscriptionIdentityInput()) =
+    /**
+     * Adds a subscription by its link: one confirmation in the form, then the profile is there. The preview opens only when the person asked
+     * for it ([review]) or has something to decide ([needsImportDecision]). A link that is stored already is not added a second time.
+     */
+    fun importUrl(
+        url: String,
+        identity: SubscriptionIdentityInput = SubscriptionIdentityInput(),
+        review: Boolean = false,
+        name: String? = null,
+    ) =
         operations.run {
+            service.storedProfile(url)?.let { stored ->
+                operations.showMessage("Эта подписка уже добавлена: «${stored.name}».")
+                return@run
+            }
+            state.update { it.copy(addingSubscription = true) }
             try {
-                preview(service.urlRequest(url, identity))
+                val preview = service.preview(service.urlRequest(url, identity), state.value.profiles)
+                    .let { if (name == null) it else it.copy(suggestedName = name) }
+                if (review || needsImportDecision(preview)) {
+                    state.update { it.copy(importPreview = preview, message = null) }
+                } else {
+                    addAtOnce(preview)
+                }
             } catch (error: SubscriptionUnreachableException) {
                 // До сервера подписки не дойти без VPN, а VPN ещё нет: ссылка не теряется, она повторится
                 // сама, когда VPN подключится (retryPendingSubscriptions). Отказ при этом показывается как есть.
@@ -93,8 +124,24 @@ internal class ImportController(
                     )
                 }
                 throw error
+            } finally {
+                state.update { it.copy(addingSubscription = false) }
             }
         }
+
+    private suspend fun addAtOnce(preview: ImportPreviewState) {
+        val first = !hasActiveProfile()
+        val metadata = committer.create(preview.suggestedName, preview, hasActiveProfile = !first)
+        state.update {
+            it.copy(
+                importCompletion = ImportCompletion(metadata.id, metadata.name, openHome = first),
+                refreshableProfileIds = it.refreshableProfileIds + metadata.id,
+            )
+        }
+        operations.showMessage(
+            "Подписка «${metadata.name}» добавлена, серверов: ${preview.serverCount}." + if (first) " Нажмите «Подключить»." else "",
+        )
+    }
 
     /**
      * Повторяет подписки, запомненные при отказе без VPN: вызывается, когда VPN подключился. Загрузка идёт
@@ -230,7 +277,7 @@ internal class ImportController(
     }
 
     private suspend fun handleQrContents(contents: String, sourceDescription: String) {
-        val value = contents.trim()
+        val value = plain(contents)
         if (deviceCode(value)) return
         if (service.isSubscriptionLink(value)) {
             promptSubscriptionLink(value, SubscriptionLinkOrigin.Qr)
@@ -239,8 +286,17 @@ internal class ImportController(
         }
     }
 
-    private fun promptSubscriptionLink(url: String, origin: SubscriptionLinkOrigin) {
-        state.update { it.copy(subscriptionLinkPrompt = SubscriptionLinkPrompt(url, origin), message = null) }
+    private fun promptSubscriptionLink(url: String, origin: SubscriptionLinkOrigin, name: String? = null) {
+        state.update { it.copy(subscriptionLinkPrompt = SubscriptionLinkPrompt(url, origin, name), message = null) }
+    }
+
+    /** `zapretkvn://import?url=…` and the links of other clients, pasted or scanned: the address inside. */
+    private fun plain(contents: String): String = contents.trim().let { text ->
+        when (val link = QuickLink.parse(text)) {
+            is QuickLink.Import -> link.url
+            is QuickLink.Raw -> link.text
+            else -> text
+        }
     }
 
     private suspend fun preview(request: ImportRequest) {
