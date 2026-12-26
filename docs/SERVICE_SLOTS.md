@@ -158,6 +158,21 @@ The list is built from the stored profiles, so it works with the VPN off too. Ho
 and its server, a tap opens the tab) and the «Переключать при низкой скорости» switch. Presenter: `buildServicesUi`
 (pure, tested), screen: `ServicesScreen` (module `feature:servers`), adapter: `ServicesRoute` in `:app`.
 
+## The person's own apps on the tab (owner 2026-12-25: «добавим эту опцию»)
+
+«Мои приложения» → «Добавить приложение»: any app of the phone becomes a service (`slots/OwnApps.kt`, the twin of Windows `Kvn.Slots.OwnApps`).
+
+- The id is `own-<package>`; the names are stored in `own_apps` (package → name), the mode, the pin and the country beside those of the ready
+  services. An app taken away and added again finds its pin.
+- It matches its package and nothing else. All rules of the ready services (slots and plain routes) stand before the own ones, in the route
+  rules, in the DNS rules and in `ServiceSlotRouter`: YouTube in an added browser goes the way of the YouTube service.
+- On Android a rule matches only inside the TUN. So adding an app, or switching it on, also brings it into the VPN's choice of apps
+  (`AppSelectionStore.bringIntoVpn`); when it was taken out there later, the card says so and offers «Вернуть в VPN». Taking the app off the
+  tab leaves that choice alone.
+- Apps with a ready service are not offered. The routing facts of the diagnostics count own apps by mode and never name them.
+- Proof: `OwnAppsTest` (the real builder on the real profile), `OwnAppRealInstrumentedTest` (added with the finger, real servers, the exit
+  address compared for own server / past the VPN / main server).
+
 ## Settled by the agent (owner: "settle the remaining questions, then implement", 2026-11-14)
 
 - **AI slot catalogue:** ChatGPT, Claude, Gemini, the Google app (Gemini runs inside it), Perplexity, Copilot, DeepSeek,

@@ -102,7 +102,7 @@ fun ServicesScreen(
             item(key = "own-add") {
                 ZapretCard(verticalSpacing = Spacing.s) {
                     Text(
-                        "Любое приложение телефона может идти через выбранный вами сервер, например банк через одну страну, а игра через другую.",
+                        "Любое приложение телефона может идти через выбранный вами сервер, например игра через одну страну, а браузер через другую.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -182,9 +182,11 @@ private fun ServiceCard(
                     Text("Сейчас это приложение не идёт через VPN", style = MaterialTheme.typography.bodySmall, color = toneColor(Tone.Warning))
                 }
             }
-            androidx.compose.material3.TextButton(onClick = onRemove, modifier = Modifier.testTag("service-remove-${service.id}")) { Text("Убрать") }
         }
-        if (!on) return@ZapretCard
+        if (!on) {
+            RemoveOwnApp(service, onRemove)
+            return@ZapretCard
+        }
         androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
             MODES.forEach { (id, label) ->
                 androidx.compose.material3.FilterChip(
@@ -198,7 +200,10 @@ private fun ServiceCard(
         if (service.note.isNotEmpty()) {
             Text(service.note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        if (service.mode != "own") return@ZapretCard
+        if (service.mode != "own") {
+            RemoveOwnApp(service, onRemove)
+            return@ZapretCard
+        }
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -251,7 +256,19 @@ private fun ServiceCard(
         if (expanded) {
             Chooser(service, onPin)
         }
+        RemoveOwnApp(service, onRemove)
     }
+}
+
+/** The last line of the card of an app the person added; a ready service has none. */
+@Composable
+private fun RemoveOwnApp(service: ServiceUi, onRemove: () -> Unit) {
+    if (!service.ownApp) return
+    androidx.compose.material3.TextButton(
+        onClick = onRemove,
+        contentPadding = PaddingValues(0.dp),
+        modifier = Modifier.testTag("service-remove-${service.id}"),
+    ) { Text("Убрать") }
 }
 
 @Composable
