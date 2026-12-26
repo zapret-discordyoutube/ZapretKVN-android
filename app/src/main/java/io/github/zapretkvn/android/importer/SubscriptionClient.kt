@@ -226,7 +226,9 @@ class HttpSubscriptionFetcher(
             }
             // The service said it plainly: no talk of a refused client. The stored servers stay (owner 2026-12-26: a plain word, not an error).
             // With 200 too: other clients get a list of dead rows with it, and that list must never replace the servers here.
-            if (reply.outcome.equals(OUTCOME_ACCESS_LOST, ignoreCase = true)) {
+            // The entrance of the service may take the word off, the page of the payment stays: a 403 that names it says the same.
+            val namesPayment = !reply.renewUrl.isNullOrBlank() || !reply.renewWebUrl.isNullOrBlank()
+            if (reply.outcome.equals(OUTCOME_ACCESS_LOST, ignoreCase = true) || reply.status == 403 && namesPayment) {
                 track.status = reply.status
                 runCatching { onAccessLost(source.url, reply.renewUrl, reply.renewWebUrl) }
                 throw ImportException(ACCESS_LOST_MESSAGE)

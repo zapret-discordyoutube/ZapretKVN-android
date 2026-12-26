@@ -42,6 +42,14 @@ class ImportParserTest {
             error.message,
         )
 
+        // Our own key service: a replaced link is one row at port 1 of this device. Any other port is a program of the person's own.
+        val own = stub.replace("0.0.0.0:1", "127.0.0.1:1")
+        val replaced = assertThrows(ImportException::class.java) { ImportParser.parse(own + "Replaced", ProfileSource.Url) }
+        assertEquals("Провайдер сообщает: Replaced", replaced.message)
+        assertThrows(ImportException::class.java) { ImportParser.parse(own.replace("127.0.0.1:1", "notice.invalid:443") + "Replaced", ProfileSource.Url) }
+        val local = ImportParser.parse(own.replace("127.0.0.1:1", "127.0.0.1:1080") + "Mine", ProfileSource.Url) as ImportCandidate.Managed
+        assertEquals(1, local.servers.size)
+
         // Информационный узел рядом с настоящими серверами — не заглушка.
         val mixed = ImportParser.parse(
             "vless://11111111-1111-4111-8111-111111111111@one.example:443?security=tls#One\n" +

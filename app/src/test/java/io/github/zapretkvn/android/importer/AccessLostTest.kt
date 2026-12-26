@@ -13,10 +13,11 @@ import org.junit.rules.TemporaryFolder
 
 /** The answer of the key service for an ended subscription, as agreed on 2026-12-26: 403 with `X-VPnBot-Outcome: access_lost`. */
 class AccessLostTest {
-    private fun answer(outcome: String?, status: Int = 403, body: String = ""): String {
+    private fun answer(outcome: String?, status: Int = 403, body: String = "", renew: String? = null): String {
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
         server.createContext("/") { exchange ->
             outcome?.let { exchange.responseHeaders.add("X-VPnBot-Outcome", it) }
+            renew?.let { exchange.responseHeaders.add("X-VPnBot-Renew", it) }
             exchange.sendResponseHeaders(status, if (body.isEmpty()) -1 else body.toByteArray().size.toLong())
             if (body.isNotEmpty()) exchange.responseBody.write(body.toByteArray())
             exchange.close()
@@ -40,6 +41,12 @@ class AccessLostTest {
     fun `the end is the end with a good status too`() {
         val dead = "vless://00000000-0000-0000-0000-000000000000@127.0.0.1:1?type=tcp#Подписка закончилась"
         assertEquals(HttpSubscriptionFetcher.ACCESS_LOST_MESSAGE, answer("access_lost", 200, dead))
+    }
+
+    /** Found 2026-12-26: nginx of the service takes the word off the reply, the page of the payment is left. */
+    @Test
+    fun `a refusal that names the page of the payment is the end too`() {
+        assertEquals(HttpSubscriptionFetcher.ACCESS_LOST_MESSAGE, answer(null, renew = "https://bot.example/renew-vless"))
     }
 
     @Test

@@ -248,11 +248,17 @@ object ImportParser {
      * `0.0.0.0`, а текст для пользователя разбит по их именам. Такой ответ не
      * должен затирать рабочий список серверов. Одиночный информационный узел
      * рядом с настоящими серверами не мешает.
+     *
+     * Our own key service puts such rows at 127.0.0.1:1 or at a name in `.invalid` (a replaced link, no keys yet).
+     * Port 1 only: a program of the person's own on this device is a real server.
      */
     private fun rejectProviderNotice(servers: List<ManagedServer>) {
         if (servers.isEmpty()) return
         val allStubs = servers.all { server ->
-            (server.outbound["server"] as? JsonPrimitive)?.contentOrNull?.trim() == UNROUTABLE_SERVER
+            val host = (server.outbound["server"] as? JsonPrimitive)?.contentOrNull?.trim()
+            host == UNROUTABLE_SERVER ||
+                host == "127.0.0.1" && (server.outbound["server_port"] as? JsonPrimitive)?.contentOrNull == "1" ||
+                host?.endsWith(".invalid", ignoreCase = true) == true
         }
         if (!allStubs) return
         val text = servers

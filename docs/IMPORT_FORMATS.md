@@ -133,6 +133,9 @@ servers, the choice and the favourites are not touched. Home (for the chosen sub
 cabinet when no app takes `tg:` links; on return the app asks once. A payment made elsewhere is found when the app is opened, the VPN connects or
 the scheduled refresh runs: `refreshServiceIfStale` asks an ended subscription every time, without the hour of rest. No timer. Both transports read
 the headers in one place, `HttpSubscriptionFetcher.Reply.of` (the browser transport once dropped the outcome).
+A 403 that names a page of the payment counts without the word too: nginx of the service took the word off (found 2026-12-26). A list made only
+of dead rows (0.0.0.0, port 1 of 127.0.0.1, a name in `.invalid`: a replaced link, no keys yet) is the message of the service and never the new
+list (`ImportParser.rejectProviderNotice`).
 
 The manual "IP выхода" check shows «скрыт сервером» when api64.ipify.org does not answer
 but the same tunnel answers `generate_204`: Zapret VPN nodes close IP-lookup services on
