@@ -32,6 +32,7 @@ class OwnAppsTest {
         assertEquals("Chrome", SlotCatalog.forServices(listOf(chrome), emptyMap(), ownApps = names).first().title)
         assertEquals(listOf("Chrome", "Карты"), OwnApps.catalog(names).takeLast(2).map { it.title })
         assertEquals(setOf("org.telegram.messenger", "org.zastogram.messenger.dev"), OwnApps.ready(listOf("org.telegram.messenger", "org.zastogram.messenger.dev", "com.android.chrome")))
+        assertEquals("a torrent program never gets a server", setOf("com.utorrent.client"), OwnApps.ready(listOf("com.utorrent.client", "com.android.chrome")))
     }
 
     @Test

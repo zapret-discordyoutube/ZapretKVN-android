@@ -1,5 +1,5 @@
 # ADB/device checks actually run for one release (create-release-bundle.sh).
 # The first non-comment line must be "tag: vMAJOR.MINOR.PATCH"; for any other tag the default attestation is used.
-tag: v0.7.29
-Release attestation: host-verified; phone emulator (API 36, x86_64) ADB-verified on a debug build of the same sources: the core crashes repeated with the core of 0.7.27 and gone with this one, 114 real servers started; physical device not tested for this tag.
-Эмулятор телефона, API 36 (26.12.2026): два падения, о которых сообщали телефоны, повторены со старым ядром и не повторяются с новым. Из 114 настоящих серверов 113 подключились с первого раза, один со второго. После обновления приложение само записывает причину прошлого падения. Отказ торрентам проверен на компьютере с тем же ядром и двумя настоящими торрент-клиентами, на телефоне не проверялся. На настоящем телефоне эта версия до выпуска не проверялась.
+tag: v0.7.30
+Release attestation: host-verified; phone emulator (API 36, x86_64) ADB-verified on a debug build of the same sources: an app added on the «Сервисы» tab leaves through its own server, past the VPN and through the main server, with real servers; physical device not tested for this tag.
+Эмулятор телефона, API 36 (26.12.2026): приложение добавлено на вкладке «Сервисы» нажатием, само вошло в список VPN и вышло в интернет через выбранный для него сервер в Нидерландах. В режиме «Напрямую» оно вышло мимо VPN, с выключенным сервисом через основной сервер в Финляндии. Кнопки «Вернуть в VPN» и «Убрать» работают, экраны просмотрены в обеих темах. YouTube внутри добавленного браузера проверен только по готовым настройкам ядра, не вживую. На настоящем телефоне эта версия до выпуска не проверялась.

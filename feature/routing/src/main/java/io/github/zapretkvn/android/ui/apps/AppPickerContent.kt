@@ -274,7 +274,7 @@ private fun ModeHint(mode: AppPickerMode, scopeMode: AppScopeMode) {
                 "Приложения, которые идут через VPN, видят домашние устройства и так: здесь их нет." to Tone.Neutral
         mode == AppPickerMode.Service ->
             "Нажмите на приложение: оно получит свой сервер на вкладке «Сервисы» и пойдёт через VPN. " +
-                "Приложений, для которых уже есть готовый сервис (YouTube, Telegram, ChatGPT и другие), здесь нет." to Tone.Neutral
+                "Приложений, для которых уже есть готовый сервис (YouTube, Telegram, ChatGPT и другие), здесь нет. Торрент-программ тоже: они всегда идут мимо VPN." to Tone.Neutral
         scopeMode == AppScopeMode.Exclude ->
             "Отмеченные приложения используют обычную сеть Android вне VPN, все остальные идут " +
                 "через VPN. Пустой список заблокирован." to Tone.Warning

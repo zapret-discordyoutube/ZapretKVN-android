@@ -1,5 +1,7 @@
 package io.github.zapretkvn.android.slots
 
+import io.github.zapretkvn.android.config.TorrentRefusal
+
 /**
  * Apps the person added on the «Сервисы» tab (owner 2026-12-25: «добавим эту опцию», Windows `Kvn.Slots.OwnApps`): any app through a server
  * of its own. Each becomes a service like the ready ones, with its package and nothing else to match. The ready services stand before
@@ -24,7 +26,7 @@ object OwnApps {
     fun catalog(apps: Map<String, String>): List<ServiceSpec> =
         ServiceCatalog.all + apps.entries.sortedBy { it.value.lowercase() }.map { (name, title) -> spec(idOf(name), title) }
 
-    /** Which of [installed] have a ready service: they are not offered here. */
+    /** Which of [installed] are not offered here: they have a ready service, or are torrent programs, which never go through a server ([TorrentRefusal]). */
     fun ready(installed: Collection<String>): Set<String> =
-        installed.filterTo(mutableSetOf()) { name -> ServiceCatalog.all.any { name in it.packages || it.packagePrefixes.any(name::startsWith) } }
+        installed.filterTo(mutableSetOf()) { name -> name in TorrentRefusal.PROGRAMS || ServiceCatalog.all.any { name in it.packages || it.packagePrefixes.any(name::startsWith) } }
 }

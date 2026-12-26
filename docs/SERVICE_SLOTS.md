@@ -169,7 +169,7 @@ and its server, a tap opens the tab) and the «Переключать при н�
 - On Android a rule matches only inside the TUN. So adding an app, or switching it on, also brings it into the VPN's choice of apps
   (`AppSelectionStore.bringIntoVpn`); when it was taken out there later, the card says so and offers «Вернуть в VPN». Taking the app off the
   tab leaves that choice alone.
-- Apps with a ready service are not offered. The routing facts of the diagnostics count own apps by mode and never name them.
+- Apps with a ready service are not offered, nor are torrent programs (`TorrentRefusal.PROGRAMS`): their direct rule stands before every road to a server. The routing facts of the diagnostics count own apps by mode and never name them.
 - Proof: `OwnAppsTest` (the real builder on the real profile), `OwnAppRealInstrumentedTest` (added with the finger, real servers, the exit
   address compared for own server / past the VPN / main server).
 
