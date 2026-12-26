@@ -35,6 +35,8 @@ internal object RestartTriggers {
         "Раздача VPN в домашнюю сеть" to "lan_share_change",
         "Смена режима сервиса" to "service_mode_change",
         "Смена страны сервиса" to "service_country_change",
+        "Своё приложение на вкладке «Сервисы»" to "own_app_added",
+        "Приложение убрано с вкладки «Сервисы»" to "own_app_removed",
         "Новый логин раздачи VPN" to "lan_share_login",
         "Раздача без пароля в домашней сети" to "lan_share_open",
         "Смена Tailscale" to "tailscale_change",
