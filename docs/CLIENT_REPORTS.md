@@ -77,6 +77,10 @@ subscription without ids once, only for the header; the server list is not chang
 fetch, `_learn_missing_server_ids`; Android: `ServerIdBackfill` at the first connection of the process, no timer; the body is dropped). Log line:
 `[client-report] … has no server ids: one check for the header` / `client-report: подписка сервиса без id серверов`.
 
+A running connection keeps the tags it began with, while a refresh replaces the map by the new names. `ServerIdStore.sessionStarts` keeps the
+map of the start of the connection, reports of the connection go through `lookupRunning`, and weight and notes are found by `tagNow`. Without it
+a line that the service renamed (2026-12-27) went out as a foreign server until the next connection.
+
 ## Where the decision lives
 
 - Module `client-reports` (pure Kotlin, JVM tests): the contract and its JSON, the header parser,

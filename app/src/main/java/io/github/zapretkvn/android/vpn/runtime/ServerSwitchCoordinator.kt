@@ -606,7 +606,7 @@ internal class ServerSwitchCoordinator(
      * so the policy of [NaiveIpv4Policy] needs one restart; the other way round nothing is restarted (IPv4-only is harmless).
      */
     private fun ensureIpv4Policy(session: CoreSession, toTag: String) {
-        val rowHasIpv6 = AppsFamilyPolicy.rowHasIpv6(session.profileConfig.root, toTag, container.clientReporter.serverIds::lookup, container.rowCaps::hasIpv6)
+        val rowHasIpv6 = AppsFamilyPolicy.rowHasIpv6(session.profileConfig.root, toTag, container.clientReporter.serverIds::lookupRunning, container.rowCaps::hasIpv6)
         // A start on a network without IPv6 already applied IPv4 only (dnsIpv4Applied, returned below), so only the row decides here.
         val needed = AppsFamilyPolicy.ipv4For(session.appsFamily, rowHasIpv6, uplinkIpv6 = true)
         if (!needed || session.dnsIpv4Applied) return

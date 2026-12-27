@@ -38,10 +38,37 @@ internal class ServerIdStore(private val file: File, private val legacy: File? =
         if (next != current) save(next)
     }
 
+    /**
+     * The maps as they were when the running connection began. A refresh under a working VPN brings the new names of the lines, while the
+     * connection keeps the old tags until it is made again (vpnbot renames its lines, 2026-12-27): without this our own line would go out
+     * as somebody else's server.
+     */
+    @Volatile
+    private var atStart: Map<String, Map<String, ServerRef>> = emptyMap()
+
+    /** A connection begins: its profile is read right after this. */
+    fun sessionStarts() {
+        atStart = load()
+    }
+
+    /** [lookup] for a tag of the running connection: first by the names it began with. */
+    fun lookupRunning(tag: String, outboundType: String?): ServerRef? = lookup(atStart.values, tag, outboundType) ?: lookup(tag, outboundType)
+
+    /** The present tag of the line that the running connection calls [tag]; [tag] itself when it is still a name or nothing is known. */
+    fun tagNow(tag: String): String {
+        val now = load().values
+        val base = DUPLICATE_SUFFIX.find(tag)?.let { tag.substring(0, it.range.first) }
+        if (now.any { tag in it || base != null && base in it }) return tag
+        val began = atStart.values
+        val ref = began.mapNotNull { it[tag] ?: base?.let(it::get) }.toSet().singleOrNull() ?: return tag
+        return now.firstNotNullOfOrNull { names -> names.entries.firstOrNull { it.value == ref }?.key } ?: tag
+    }
+
     /** Сервер каталога для выбранного тега и типа outbound; null — не сервер сервиса или неоднозначно. */
-    fun lookup(tag: String, outboundType: String?): ServerRef? {
+    fun lookup(tag: String, outboundType: String?): ServerRef? = lookup(load().values, tag, outboundType)
+
+    private fun lookup(maps: Collection<Map<String, ServerRef>>, tag: String, outboundType: String?): ServerRef? {
         if (outboundType?.lowercase() in NOT_SERVERS) return null
-        val maps = load().values
         val exact = pick(maps.mapNotNull { it[tag] }.toSet(), outboundType)
         if (exact != null || maps.any { tag in it }) return exact
         // Повтор имени в подписке получил тег «имя · 2» (ManagedProfileFactory.stableTags); заголовок

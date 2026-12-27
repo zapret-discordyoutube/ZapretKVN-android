@@ -268,6 +268,7 @@ internal class ClientReporter(
 
     /** Новая попытка подключения: прошлый отказ с экрана снимается. */
     fun beginAttempt(generation: Long) {
+        serverIds.sessionStarts()
         scope.launch {
             failureLock.lock()
             try {
@@ -304,7 +305,7 @@ internal class ClientReporter(
         if (!facts.succeeded && !facts.cancelled) synchronized(attemptedGenerations) { attemptedGenerations[generation] = true }
         scope.launch {
             runCatching {
-                val ref = serverIds.lookup(tag, outboundType)
+                val ref = serverIds.lookupRunning(tag, outboundType)
                 if (facts.cancelled || facts.succeeded) {
                     // Поток меряется только у серверов сервиса: о чужом удачном отчёта нет, а 64 КБ тратятся.
                     val found = LinkedHashMap<String, ReportCheck>()
@@ -341,7 +342,7 @@ internal class ClientReporter(
                     networkLost = networkLost,
                     udpTransport = target?.udp == true,
                 )
-                val ref = serverIds.lookup(tag, outboundType)
+                val ref = serverIds.lookupRunning(tag, outboundType)
                 onFailure(PendingFailure(generation, tag, ref, facts, 0, startedAt, target, outboundType, null, preflightOf(generation, tag), keyFp = if (ref != null) keyFp else ""))
             }.onFailure { log("client-report: отказ запуска не записан: ${it.javaClass.simpleName}") }
         }
@@ -356,7 +357,7 @@ internal class ClientReporter(
         val at = now()
         scope.launch {
             runCatching {
-                val ref = serverIds.lookup(tag, outboundType)
+                val ref = serverIds.lookupRunning(tag, outboundType)
                 val facts = AttemptFacts(coreCode = code.takeIf(String::isNotBlank), networkLost = false, udpTransport = target?.udp == true)
                 log("client-report: the server of the session went silent, ${if (answered) "it had answered in this connection" else "it had never answered"}")
                 onFailure(PendingFailure(generation, tag, ref, facts, 0, at, target, outboundType, null, null, keyFp = if (ref != null) keyFp else "", running = answered))
@@ -757,7 +758,7 @@ internal class ClientReporter(
         if (!enabled || !io.github.zapretkvn.clientreports.ReportChecks.zeroDownLive || facts.isEmpty()) return
         scope.launch {
             runCatching {
-                val ref = serverIds.lookup(tag, outboundType) ?: return@runCatching
+                val ref = serverIds.lookupRunning(tag, outboundType) ?: return@runCatching
                 val record = io.github.zapretkvn.clientreports.ZeroDownRecord(
                     reportId = ClientReportContract.newReportId(), line = ref, keyFp = keyFp, observedAtMillis = now(), windowSeconds = 60,
                     aliveDests = aliveDests.coerceIn(1, 1000), dests = facts.take(io.github.zapretkvn.clientreports.ZeroDownTracker.MAX_FACTS),
@@ -777,7 +778,7 @@ internal class ClientReporter(
         if (!enabled || !io.github.zapretkvn.clientreports.ReportChecks.videoNodesLive) return
         scope.launch {
             runCatching {
-                val ref = serverIds.lookup(tag, outboundType) ?: return@runCatching
+                val ref = serverIds.lookupRunning(tag, outboundType) ?: return@runCatching
                 val record = io.github.zapretkvn.clientreports.VideoNodesRecord(
                     reportId = ClientReportContract.newReportId(), line = ref, keyFp = keyFp, observedAtMillis = now(),
                     windowSeconds = window.windowSeconds, nodes = window.nodes, appVersion = app.version, networkToken = tokens.current(networkKey(), now()),
@@ -798,7 +799,7 @@ internal class ClientReporter(
         if (!enabled || !io.github.zapretkvn.clientreports.ReportChecks.foreignConnectedLive) return
         scope.launch {
             runCatching {
-                if (serverIds.lookup(tag, outboundType) != null) return@runCatching   // a server of our service has a report of every attempt
+                if (serverIds.lookupRunning(tag, outboundType) != null) return@runCatching   // a server of our service has a report of every attempt
                 val record = io.github.zapretkvn.clientreports.ForeignConnectedRecord(ClientReportContract.newReportId(), protocol, now(), app.version)
                 if (!record.valid || !foreignGate.take(protocol, now())) return@runCatching
                 keepLineFact(record)

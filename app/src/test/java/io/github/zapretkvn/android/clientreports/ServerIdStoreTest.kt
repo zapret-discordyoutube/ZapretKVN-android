@@ -55,6 +55,30 @@ class ServerIdStoreTest {
         assertEquals(ServerRef("hipnl", "vless"), reloaded.lookup("🇳🇱 Velnor (main)", "trojan"))
     }
 
+    /** The service renames its lines while a VPN runs (2026-12-27): the connection keeps the old tags, the map has only the new names. */
+    @Test
+    fun aRunningConnectionKeepsItsServersWhenTheLinesAreRenamed() {
+        val url = "https://sub.example/vless/token"
+        val store = ServerIdStore(file)
+        store.update(url, true, header("""{"Velnor": {"server_id": "hipnl", "product": "vless"}, "Hipge": {"server_id": "hipge", "product": "vless"}}"""))
+        store.sessionStarts()
+        // "Hipge" is now the name of the other server: the running connection still means the one it began with.
+        store.update(url, true, header("""{"Hipge": {"server_id": "hipnl", "product": "vless"}, "Berlin": {"server_id": "hipge", "product": "vless"}}"""))
+        assertNull(store.lookup("Velnor", "vless"))
+        assertEquals(ServerRef("hipnl", "vless"), store.lookupRunning("Velnor", "vless"))
+        assertEquals(ServerRef("hipnl", "vless"), store.lookupRunning("Velnor · 2", "vless"))
+        assertEquals(ServerRef("hipge", "vless"), store.lookupRunning("Hipge", "vless"))
+        assertEquals(ServerRef("hipnl", "vless"), store.lookup("Hipge", "vless"))
+        assertNull(store.lookupRunning("Unknown", "vless"))
+        assertEquals("Hipge", store.tagNow("Velnor"))
+        assertEquals("Hipge", store.tagNow("Velnor · 2"))
+        assertEquals("Unknown", store.tagNow("Unknown"))
+        // The next connection reads the new rows and begins with the new names.
+        store.sessionStarts()
+        assertNull(store.lookupRunning("Velnor", "vless"))
+        assertEquals(ServerRef("hipge", "vless"), store.lookupRunning("Berlin", "vless"))
+    }
+
     @Test
     fun naiveAndProductsTheAppDoesNotKnowAreNamedFromTheHeader() {
         val store = ServerIdStore(file)

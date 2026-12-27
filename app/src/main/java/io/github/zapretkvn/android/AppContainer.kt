@@ -349,14 +349,24 @@ class AppContainer(
         return minOf(setting, provider)
     }
 
-    /** How much of the load the service wants on each of its lines (`weight` in `zapret-server-ids`, 2026-12-25). */
+    private val serverIdStore = io.github.zapretkvn.android.clientreports.ServerIdStore(
+        // "-2": maps saved by 0.6.39 between vpnbot's two relay-line shapes may list a «через Россию» line as its
+        // target; the old file is dropped and the backfill asks the header again.
+        File(appContext.noBackupFilesDir, "subscriptions/server-ids-2.json"),
+        legacy = File(appContext.noBackupFilesDir, "subscriptions/server-ids.json"),
+    )
+
+    /**
+     * What the service says about its lines (`note`, `egress_scope` and `weight` in `zapret-server-ids`). A running connection may still call a
+     * line by the name it had before a refresh ([io.github.zapretkvn.android.clientreports.ServerIdStore.tagNow]).
+     */
     internal val lineNotes = io.github.zapretkvn.android.clientreports.LineNoteStore(File(appContext.noBackupFilesDir, "subscriptions/line-notes.json"))
         .also { store ->
-            io.github.zapretkvn.android.engines.failover.LineScopes.source = { tag -> store.of(tag)?.byHand == true }
-            io.github.zapretkvn.android.engines.failover.LineScopes.words = { tag -> store.of(tag)?.takeIf { it.short.isNotEmpty() || it.full.isNotEmpty() }?.let { it.short to it.full.ifEmpty { it.short } } }
+            io.github.zapretkvn.android.engines.failover.LineScopes.source = { tag -> store.of(serverIdStore.tagNow(tag))?.byHand == true }
+            io.github.zapretkvn.android.engines.failover.LineScopes.words = { tag -> store.of(serverIdStore.tagNow(tag))?.takeIf { it.short.isNotEmpty() || it.full.isNotEmpty() }?.let { it.short to it.full.ifEmpty { it.short } } }
         }
     internal val lineWeights = io.github.zapretkvn.android.clientreports.LineWeightStore(File(appContext.noBackupFilesDir, "subscriptions/line-weights.json"))
-        .also { store -> io.github.zapretkvn.android.engines.failover.LineWeights.source = store::of }
+        .also { store -> io.github.zapretkvn.android.engines.failover.LineWeights.source = { tag -> store.of(serverIdStore.tagNow(tag)) } }
 
     /** Which of the service's servers carry IPv6 (`zapret-row-caps`), for «Адреса для приложений» = Авто. */
     internal val rowCaps = io.github.zapretkvn.android.clientreports.RowCapsStore(File(appContext.noBackupFilesDir, "subscriptions/row-caps.json"))
@@ -381,12 +391,7 @@ class AppContainer(
         root = File(appContext.noBackupFilesDir, "client-reports"),
         appVersion = BuildConfig.VERSION_NAME,
         scope = backgroundScope,
-        serverIds = io.github.zapretkvn.android.clientreports.ServerIdStore(
-            // "-2": maps saved by 0.6.39 between vpnbot's two relay-line shapes may list a «через Россию» line as its
-            // target; the old file is dropped and the backfill asks the header again.
-            File(appContext.noBackupFilesDir, "subscriptions/server-ids-2.json"),
-            legacy = File(appContext.noBackupFilesDir, "subscriptions/server-ids.json"),
-        ),
+        serverIds = serverIdStore,
         directConnection = { url -> nonVpnNetwork(appContext)?.openConnection(url) as? HttpURLConnection },
         tunnelConnection = { url -> keptVpnNetwork()?.openConnection(url) as? HttpURLConnection },
         networkKey = { nonVpnNetwork(appContext)?.networkHandle?.toString() },
