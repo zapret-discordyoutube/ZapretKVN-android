@@ -28,10 +28,10 @@ One report per check of one server of the service's own subscriptions (the reply
   was up) / `refused` (RST to SYN) / `unknown` / `nxdomain` (DNS), its time and, for a flow probe, bytes. vpnbot
   judges and answers each batch with `verdicts[i]` {`detail`, `level`, `confidence`, `text`} in batch order
   (`ClientReportJson.parseReply`). A queue line written by an older version still goes out as schema 2.
-- app name, version and platform; a random 32-hex `install_id` made on the device (not tied to the
-  account); `sent_via` `direct` or `tunnel`; the `network_token` described below.
+- app name, version and platform; a random 32-hex `install_id` made on the device; together with
+  `key_fp` the service can match an install to a subscription; `sent_via` `direct` or `tunnel`; the `network_token` described below.
 
-No account, key, domain or Wi-Fi name.
+No account name, no key itself (only its short fingerprint), no domain or Wi-Fi name.
 
 Schema 2 (owner decisions 2026-11-19, live at the receiver since 16:07 UTC) adds, all optional and
 written only when known (a bad value drops out instead of losing the report, `AttemptDetails.cleaned`):
