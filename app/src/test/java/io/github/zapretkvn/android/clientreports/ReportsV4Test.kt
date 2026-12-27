@@ -134,6 +134,11 @@ class ReportsV4Test {
         val unsure = io.github.zapretkvn.clientreports.FailureNotice.of("x", io.github.zapretkvn.clientreports.AttemptFacts(coreCode = "TARGET_NETWORK_TIMEOUT"), notRun, null)
         assertEquals(io.github.zapretkvn.clientreports.FailureNotice.SERVER_SILENT, unsure.code)
         assertTrue("Проверить вашу сеть не удалось" in unsure.text && "нет интернета" !in unsure.text)
+        // An AmneziaWG server that never answered the handshake is told apart from one that answered and carried nothing.
+        val silent = io.github.zapretkvn.clientreports.FailureNotice.of("x", io.github.zapretkvn.clientreports.AttemptFacts(trafficFailed = true, handshakeSilent = true), emptyMap(), null)
+        assertEquals(io.github.zapretkvn.clientreports.FailureNotice.SERVER_SILENT, silent.code)
+        assertEquals("handshake", silent.stage)
+        assertTrue("рукопожатие с сервером WireGuard" in silent.text && "TLS" !in silent.text)
         val verdict = io.github.zapretkvn.clientreports.FailureNotice.of("x", io.github.zapretkvn.clientreports.AttemptFacts(coreCode = "TARGET_TLS_REJECTED"), emptyMap(), "Сервер недоступен из вашей сети.")
         assertEquals(io.github.zapretkvn.clientreports.FailureNotice.VERDICT, verdict.code)
         assertEquals("handshake", verdict.stage)

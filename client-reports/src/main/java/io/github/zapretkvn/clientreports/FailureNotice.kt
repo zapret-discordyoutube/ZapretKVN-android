@@ -22,6 +22,7 @@ object FailureNotice {
 
     /** The stage the core stopped at, in the contract's step words, from the core's own code. */
     fun stageOf(facts: AttemptFacts): String {
+        if (facts.handshakeSilent) return "handshake"
         if (facts.trafficFailed) return "request"
         return when (ReportChecks.coreCodeOf(facts.coreCode)) {
             "TARGET_NETWORK_TIMEOUT", "TARGET_CONNECTION_REFUSED", "TARGET_DESTINATION_UNREACHABLE" -> "connect"
@@ -56,7 +57,7 @@ object FailureNotice {
         if (code == "TARGET_AUTH_REJECTED") return Notice(KEY_REFUSED, "auth", name + "сервер не принял ключ. Обновите подписку; если не поможет, ключ отозван или устарел.")
         val stage = stageOf(facts)
         if (!verdictText.isNullOrBlank()) return Notice(VERDICT, stage, name + verdictText.trim())
-        val where = stageWords(stage)
+        val where = if (facts.handshakeSilent) "рукопожатие с сервером WireGuard" else stageWords(stage)
         return Notice(SERVER_SILENT, stage, name + "сервер не ответил" + (if (where.isNotEmpty()) " (этап: $where)" else "") + "." +
             (if (notChecked) " Проверить вашу сеть не удалось." else "") + " Проверяем на сервере, в чём причина…")
     }

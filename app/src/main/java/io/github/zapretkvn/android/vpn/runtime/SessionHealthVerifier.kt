@@ -240,6 +240,9 @@ internal class SessionHealthVerifier(private val container: AppContainer) {
         val targets = listOfNotNull(tag, tag?.let(ServerAddressRedactor::redact))
         val evidence = RuntimeErrors.bestEvidence(container.vpnController.runtimeErrors.forGeneration(session.generation))
             ?.takeIf { it.targetId.isNotBlank() && it.targetId in targets }
+        // Asked and not answered is not the same as «answered, but no data came»: until 2026-12-27 a report of a dead AmneziaWG line could not tell them apart.
+        val handshakeSilent = selected(session, config)?.takeIf { it.second == "wireguard" }?.first
+            ?.let { session.wireGuardAnswers.asked(it) >= ListedServerCheck.MIN_ASKED && !session.wireGuardAnswers.answered(it) } == true
         val trafficFailed = chain.any {
             it is VpnHealthTimeoutException || (it as? CodedFailure)?.failureCode == TRAFFIC_PROBE_CODE
         }
@@ -247,6 +250,7 @@ internal class SessionHealthVerifier(private val container: AppContainer) {
             coreCode = evidence?.code,
             networkLost = chain.any { it is VpnNetworkLostException },
             trafficFailed = trafficFailed,
+            handshakeSilent = handshakeSilent,
             health = if (trafficFailed) HealthCheckFact.of(error, waitedSince(startedElapsed)) else null,
         )
     }

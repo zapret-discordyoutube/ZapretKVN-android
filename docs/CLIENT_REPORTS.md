@@ -215,6 +215,8 @@ The ladder, each step only while it can still change the answer:
 3. TCP lines: `tcp_target`; silent and the port is not 443 → `tcp_443`; answered and TLS → `tls_real`; no answer
    → `tls_neutral`. The real name is never sent to our front.
 4. UDP lines: no probe of the server; the core's own handshake already was one.
+   A WireGuard/AmneziaWG server that was asked twice or more and never answered the handshake has `notice_stage` = `handshake`
+   (0.7.38, Windows 1.0.30); `request` means that it answered and no data came. The step and the detail stay as they were.
 
 Inside the tunnel anything is invisible to DPI as a separate probe:
 

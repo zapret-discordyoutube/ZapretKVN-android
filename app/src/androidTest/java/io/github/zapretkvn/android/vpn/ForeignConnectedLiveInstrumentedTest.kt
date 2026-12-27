@@ -112,6 +112,14 @@ class ForeignConnectedLiveInstrumentedTest {
             assertEquals("a silent server proved itself", "", told(1_000))
         }
 
+        // The ordinary config, everything through the VPN: the person and the report hear that the handshake stayed without an answer.
+        val dead = conf.lines().joinToString("\n") { if (it.trim().startsWith("Endpoint", ignoreCase = true)) it.substringBeforeLast(':') + ":9" else it }
+        val since = System.currentTimeMillis()
+        assertTrue("a silent server is not «connected»", start(dead) is VpnConnectionState.Error)
+        val said = withTimeout(60_000) { container.clientReporter.lineResults.first { list -> list.any { it.atMillis >= since } } }.first { it.atMillis >= since }.text
+        println("foreign: silent ordinary server, ${System.currentTimeMillis() - since} ms -> ${said.take(120)}")
+        assertTrue("the stage is not named", "рукопожатие с сервером WireGuard" in said)
+
         val lazy = listed.lines().filterNot { it.trim().startsWith("PersistentKeepalive", ignoreCase = true) }.joinToString("\n")
         for (conf in listOf(lazy, listed)) {
             val from = System.currentTimeMillis()
