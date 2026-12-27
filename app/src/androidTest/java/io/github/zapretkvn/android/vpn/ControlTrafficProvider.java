@@ -66,7 +66,7 @@ public final class ControlTrafficProvider extends ContentProvider {
                     udpEcho(requireExtras(extras));
                     break;
                 case METHOD_HTTPS:
-                    httpsGenerate204();
+                    httpsGenerate204(arg);
                     break;
                 case METHOD_REVOKE_START:
                     providerContext().startForegroundService(
@@ -209,12 +209,16 @@ public final class ControlTrafficProvider extends ContentProvider {
     }
 
     /** Real DNS, TLS and HTTP from the independently selected test-APK UID. */
-    private void httpsGenerate204() throws Exception {
+    private void httpsGenerate204(String arg) throws Exception {
+        // «URL MILLIS» for another page or a more patient program; one request, nothing is repeated.
+        String[] fields = arg == null || arg.isEmpty() ? new String[0] : arg.split(" ");
+        int patience = fields.length > 1 ? Integer.parseInt(fields[1]) : TIMEOUT_MILLIS;
         HttpURLConnection connection = (HttpURLConnection) new URL(
-                "https://cp.cloudflare.com/generate_204").openConnection();
+                fields.length > 0 ? fields[0] : "https://cp.cloudflare.com/generate_204").openConnection();
         connection.setInstanceFollowRedirects(false);
-        connection.setConnectTimeout(TIMEOUT_MILLIS);
-        connection.setReadTimeout(TIMEOUT_MILLIS);
+        connection.setConnectTimeout(patience);
+        connection.setReadTimeout(patience);
+        connection.setRequestProperty("Connection", "close");
         try {
             int status = connection.getResponseCode();
             if (status != 204) throw new IllegalStateException("Unexpected HTTPS status: " + status);

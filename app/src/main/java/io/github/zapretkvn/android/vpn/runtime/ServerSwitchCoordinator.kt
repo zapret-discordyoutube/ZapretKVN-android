@@ -165,6 +165,9 @@ internal class ServerSwitchCoordinator(
 
     private var trafficJob: Job? = null
 
+    /** The suspicion that is being checked, when a download still goes through the line ([StallKind.NewUnanswered]). */
+    private var besideDownload: StallEvent.Suspected? = null
+
     /** Когда пользователю в последний раз предложили закрыть зависший YouTube (не чаще раза в 10 минут). */
     @Volatile private var wedgeNoticeShownAt: Long? = null
 
@@ -424,11 +427,27 @@ internal class ServerSwitchCoordinator(
     private fun startProbe(session: CoreSession, decision: PathDecision.Probe, code: HysteriaFailureCode) {
         if (pathStatus == PathStatus.Ok) setPathStatus(session, PathStatus.Checking, "проверка связи")
         probeCode = code
+        val beside = besideDownload
         runOperation(Operation.Probe) { previous ->
             previous?.cancelAndJoin()
+            replaceStuckConnection(session, decision.serverId, beside)
             val result = container.vpnLivenessProbe.check()
             postToActor { onProbeDone(session, decision.episode, result) }
         }
+    }
+
+    /**
+     * NaiveProxy puts every request into one connection to the server; when it goes dead on a lossy path, the line looks dead although a new
+     * connection works (2026-12-27). The core opens the new one first and closes only what has been silent, so the check that follows judges the server
+     * and not the stuck connection.
+     */
+    private suspend fun replaceStuckConnection(session: CoreSession, serverId: String, suspected: StallEvent.Suspected?) {
+        val beside = suspected?.kind == StallKind.NewUnanswered
+        val changed = withContext(Dispatchers.IO) { session.freshConnection(serverId, beside) }
+        if (changed == 0) return
+        // The requests that wait in the old connection: their programs repeat them at once, in the new one.
+        if (beside) session.closeFlows(suspected?.waiting.orEmpty())
+        timeline("${server(serverId)}: " + if (beside) "новые запросы без ответа, для них открыто новое соединение, загрузки идут дальше." else "соединение с сервером замолчало, открыто новое.")
     }
 
     private fun onProbeDone(session: CoreSession, episode: Long, result: LivenessResult) {
@@ -466,6 +485,7 @@ internal class ServerSwitchCoordinator(
             }
         }
         apply(session, decision, probeCode, (result as? LivenessResult.Dead)?.detail)
+        besideDownload = null
     }
 
     /**
@@ -527,6 +547,9 @@ internal class ServerSwitchCoordinator(
                         "переключение на ${server(decision.toId)}.",
                 )
                 val startedAt = clock()
+                // Something still comes through the line that is left: it ends where it began.
+                if (besideDownload != null) session.keepOpenConnections(decision.groupTag, KEEP_OPEN_MILLIS)
+                besideDownload = null
                 runOperation(Operation.Failover) { previous ->
                     previous?.cancelAndJoin()
                     val outcome = switcher.switchOrRollback(
@@ -693,6 +716,7 @@ internal class ServerSwitchCoordinator(
             timeline("Проверка связи отложена: уже идёт другая операция над сервером.")
             return
         }
+        besideDownload = event.takeIf { it.kind == StallKind.NewUnanswered }
         val plan = currentPlan(session)
         if (plan == null) {
             // Профиль без плана замены (ручной JSON без uri у серверов): переключать
@@ -702,6 +726,7 @@ internal class ServerSwitchCoordinator(
             if (pathStatus == PathStatus.Ok) setPathStatus(session, PathStatus.Checking, "проверка связи")
             runOperation(Operation.Probe) { previous ->
                 previous?.cancelAndJoin()
+                mainServerOf(session)?.let { replaceStuckConnection(session, it, event) }
                 val result = container.vpnLivenessProbe.check()
                 postToActor { onStandaloneProbeDone(session, result) }
             }
@@ -1239,6 +1264,16 @@ internal class ServerSwitchCoordinator(
         pathStatus = PathStatus.Ok
         // Единый поток трафика сессии (CoreSession.trafficSamples) — единственный вход детектора.
         // Подписка живёт, пока сессия не сменится; отсчёты чужих сессий отсекает isCurrent.
+        session.silentLineSink = { alarm ->
+            val asked = "соединений без единого байта ответа: ${alarm.waiting.size} (адресов: ${alarm.destinations})"
+            val seconds = alarm.silentForMillis / 1_000
+            val event = if (alarm.lineCarries) {
+                StallEvent.Suspected(StallKind.NewUnanswered, "$asked, за $seconds с не ответило ни одно новое, старая загрузка идёт", alarm.waiting)
+            } else {
+                StallEvent.Suspected(StallKind.Waiting, "$asked, вниз ничего нет $seconds с", alarm.waiting)
+            }
+            postToActor { if (isCurrent(session) && screenInteractive) onStallEvent(session, event) }
+        }
         trafficJob?.cancel()
         trafficJob = scope.launch {
             session.trafficSamples().collect { sample ->

@@ -434,8 +434,36 @@ internal class CoreSession(
         if (io.github.zapretkvn.clientreports.ReportChecks.videoNodesLive) runCatching { observeVideoNodes(sample) }
         if (io.github.zapretkvn.clientreports.ReportChecks.foreignConnectedLive) runCatching { observeServerCarries(sample) }
         if (sample.stalledIds.isNotEmpty()) closeFlows(sample.stalledIds)
+        runCatching { observeSilentLine(sample) }
         return sample
     }
+
+    /** The main server has been silent while programs wait for their first byte; null = nowhere. */
+    @Volatile var silentLineSink: ((io.github.zapretkvn.outage.SilentLine.Alarm) -> Unit)? = null
+    private val silentLine = io.github.zapretkvn.outage.SilentLine()
+    private var silentLineTag = ""
+
+    /** From the snapshot this sampling already took (I6-05), so only while the screen is on. */
+    private fun observeSilentLine(sample: RuntimeLog.FlowSample) {
+        val (tag, _) = FailoverPlanner.reportedServer(profileConfig, runtimeSelections(), primaryGroupTag) ?: return
+        val network = networkMonitor.current.identity.toString()
+        if ("$tag|$network" != silentLineTag) { silentLine.reset(); silentLineTag = "$tag|$network" }
+        val flows = (sample.active + sample.closed).filter { it.outbound == tag && it.network == "tcp" }.map {
+            io.github.zapretkvn.outage.SilentLine.Flow(
+                id = it.id, destination = it.domain.ifEmpty { it.destination }, createdAt = it.createdAtEpochMillis, closedAt = it.closedAtEpochMillis,
+                uplink = it.uplink, downlink = it.downlink,
+            )
+        }
+        silentLine.observe(flows, System.currentTimeMillis())?.let { silentLineSink?.invoke(it) }
+    }
+
+    /**
+     * A new connection to the same server in place of those that have brought nothing for [SILENT_CONNECTION_MILLIS] (core patch 0063, NaiveProxy: all
+     * requests live in one connection). What still carries data stays; a server that does not accept the new one changes nothing. [beside]: a download still
+     * goes there, so it stays and only new requests take the new connection. 0 = nothing changed. Blocks up to 4 s.
+     */
+    fun freshConnection(outboundTag: String, beside: Boolean): Int =
+        if (closing.get()) 0 else runCatching { server?.freshConnection(outboundTag, SILENT_CONNECTION_MILLIS, beside) ?: 0 }.getOrDefault(0)
 
     /** Where the windows of [observeVideoNodes] go (the client reporter); null = nowhere. */
     var videoNodesSink: ((tag: String, outboundType: String?, keyFp: String, window: io.github.zapretkvn.clientreports.VideoNodesWindow) -> Unit)? = null
@@ -1025,6 +1053,9 @@ internal class CoreSession(
 
         /** Отсчёт «умной проверки»: окно 20 с — это 4 отсчёта. */
         const val SPEED_MONITOR_INTERVAL_NANOS = 5_000_000_000L
+
+        /** A connection to the server without a byte for so long is replaced when the line is suspected ([freshConnection]). */
+        const val SILENT_CONNECTION_MILLIS = 5_000L
 
         /** Источник чаще 5 с (status главной, 1 Гц) прореживается до одного отсчёта в этот срок. */
         const val SAMPLE_MIN_INTERVAL_MILLIS = 4_500L

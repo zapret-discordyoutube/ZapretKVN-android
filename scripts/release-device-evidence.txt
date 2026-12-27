@@ -1,5 +1,5 @@
 # ADB/device checks actually run for one release (create-release-bundle.sh).
 # The first non-comment line must be "tag: vMAJOR.MINOR.PATCH"; for any other tag the default attestation is used.
-tag: v0.7.35
-Release attestation: host-verified; phone emulator (API 36, x86_64) ADB-verified on a debug build of the same sources: a real subscription added by a link, VPN started by a link, subscription card in both themes; the mark of a hand-only server is covered by unit tests only, no server carries it yet; physical device not tested for this tag.
-Эмулятор телефона, API 36 (27.12.2026): настоящая подписка на 581 сервер добавлена по ссылке, VPN включился по ссылке, карточка подписки проверена в тёмной и светлой теме. Пометку «только вручную» проверяли лишь модульные тесты: серверов с ней пока нет. На ТВ-приставке и на настоящем телефоне эта версия до выпуска не проверялась.
+tag: v0.7.36
+Release attestation: host-verified; phone emulator (API 36, x86_64) ADB-verified on a debug build of the same sources with a real NaiveProxy key: the packets of its open connection were dropped by a firewall, three runs of three brought the line back in 6.4-7.1 s in the same session; the second connection beside a running download is proven by the Go tests of the core on a real server, not on a device; physical device not tested for this tag.
+Эмулятор телефона, API 36 (27.12.2026), настоящий ключ NaiveProxy: пакеты открытого соединения глушил сетевой фильтр, линия ожила сама за 6,4–7,1 с в трёх прогонах из трёх, без переподключения. Отдельное соединение рядом с идущей загрузкой проверено тестами ядра на настоящем сервере, не на устройстве. На настоящем телефоне и ТВ-приставке эта версия до выпуска не проверялась.

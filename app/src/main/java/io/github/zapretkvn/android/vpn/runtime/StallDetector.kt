@@ -7,11 +7,17 @@ internal enum class StallKind {
 
     /** Серия таймаутов DNS в логе ядра при неросшем входящем трафике. */
     Dns,
+
+    /** Соединения отправили первый запрос и ждут, вниз ни байта ни по одному адресу ([io.github.zapretkvn.outage.SilentLine]). */
+    Waiting,
+
+    /** Старая загрузка ещё идёт, а ни одно новое соединение не получает ответа (то же правило, второй признак). */
+    NewUnanswered,
 }
 
 internal sealed interface StallEvent {
     /** Накопились пассивные признаки: пора сделать одну проверку через текущий сервер. */
-    data class Suspected(val kind: StallKind, val detail: String) : StallEvent
+    data class Suspected(val kind: StallKind, val detail: String, val waiting: List<String> = emptyList()) : StallEvent
 
     /** Входящий трафик заметно пошёл: прежняя тревога о потере связи больше не нужна. */
     data object Recovered : StallEvent
@@ -236,6 +242,6 @@ internal class StallDetector(
         const val DNS_WINDOW_MILLIS = 20_000L
 
         /** Не чаще одной пассивной тревоги за это время. */
-        const val ALARM_COOLDOWN_MILLIS = 5 * 60_000L
+        const val ALARM_COOLDOWN_MILLIS = 60_000L
     }
 }

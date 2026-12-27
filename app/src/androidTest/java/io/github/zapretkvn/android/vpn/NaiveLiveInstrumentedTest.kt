@@ -82,14 +82,63 @@ class NaiveLiveInstrumentedTest {
         connectsAndCarries(raw.replaceFirst(Regex("\"username\"\\s*:"), "\"tls\":{\"enabled\":true},\"username\":"))
     }
 
+    /**
+     * The owner's phone, 2026-12-27: the one connection that carries every request of NaiveProxy went dead under 4 MB/s, the browser had asked once and
+     * waited, and the app saw nothing. Here the packets of that connection are dropped by the emulator's own firewall (root), new connections are not touched.
+     */
+    @Test
+    fun aConnectionThatGoesDeadIsReplacedWhileTheProgramsOnlyWait() = runBlocking {
+        assumeTrue("no root for the firewall of the emulator", "uid=0" in shell("su 0 id"))
+        shell("svc power stayon true")
+        shell("input keyevent KEYCODE_WAKEUP")
+        connectsAndCarries(stored(key()!!), setOf(SHELL_PACKAGE, InstrumentationRegistry.getInstrumentation().context.packageName))
+        val connected = container.vpnController.state.value
+        PAGES.forEach { page -> assertTrue("no answer before", (1..5).any { answers(page, 15) }) }
+        delay(8_000) // an unrelated answer is not a part of the silence
+        val stuck = shell("su 0 ss -Htn state established").lines().mapNotNull { line ->
+            Regex("(\\S+):(\\d+)\\s+(\\S+):443\\s*$").find(line.trim())?.takeIf { "127.0.0.1" !in it.value }?.groupValues?.get(2)
+        }
+        assertTrue("no connection to the server", stuck.isNotEmpty())
+        try {
+            stuck.forEach { port ->
+                for (tables in listOf("iptables", "ip6tables")) {
+                    shell("su 0 $tables -I OUTPUT -p tcp --sport $port --dport 443 -j DROP")
+                    shell("su 0 $tables -I INPUT -p tcp --dport $port --sport 443 -j DROP")
+                }
+            }
+            val began = System.currentTimeMillis()
+            val waited = java.util.concurrent.ConcurrentLinkedQueue<Long>()
+            val programs = List(4) { index ->
+                kotlin.concurrent.thread { answers(PAGES[index % PAGES.size], 90); waited += System.currentTimeMillis() - began }
+            }
+            programs.forEach { it.join() }
+            val told = waited.min()
+            val answer = answers(PAGES[0], 15)
+            val lines = io.github.zapretkvn.android.diagnostics.RuntimeLog.tailLines(400_000).filter { "Подозрение на обрыв" in it || "открыто новое" in it }
+            android.util.Log.i("StuckNaive", "connections cut ${stuck.size}, the waiting requests ended after ${waited.sorted()} ms, then the page: $answer; " + lines.takeLast(3).joinToString(" | ") { it.takeLast(150) })
+            assertTrue("the waiting requests were let go after $told ms", told < 25_000)
+            assertTrue("no page after it", answer)
+            assertTrue("another session", container.vpnController.state.value == connected)
+            assertTrue("the person was told that the VPN does not work", container.vpnController.pathStatus.value != PathStatus.Lost)
+            assertTrue("not by a new connection", lines.any { "открыто новое" in it })
+        } finally {
+            shell("su 0 iptables -F OUTPUT"); shell("su 0 iptables -F INPUT"); shell("su 0 ip6tables -F OUTPUT"); shell("su 0 ip6tables -F INPUT")
+        }
+    }
+
+    /** One request of a program that waits [seconds] for its answer. */
+    private fun answers(url: String, seconds: Int): Boolean = context.contentResolver.call(
+        android.net.Uri.parse("content://" + ControlTrafficProvider.AUTHORITY), ControlTrafficProvider.METHOD_HTTPS, "$url ${seconds * 1_000}", null,
+    )?.getBoolean(ControlTrafficProvider.RESULT_SUCCESS) == true
+
     private fun stored(input: String): String =
         ManagedProfileFactory.subscription((ImportParser.parse(input, ProfileSource.Link) as ImportCandidate.Managed).servers)
 
-    private fun connectsAndCarries(raw: String) = runBlocking {
+    private fun connectsAndCarries(raw: String, programs: Set<String> = setOf(SHELL_PACKAGE)) = runBlocking {
         val echo = resolveEchoAddress()
         val direct = egressIp(echo)
         assertTrue("no direct internet to compare with", direct.isNotEmpty())
-        container.appSelectionStore.replaceAllowlist(setOf(SHELL_PACKAGE))
+        container.appSelectionStore.replaceAllowlist(programs)
         container.profileStore.initialize()
         profile = container.profileStore.create(name = "NaiveProxy real key", rawJson = raw, source = ProfileSource.RawJson)
         container.vpnController.setDiagnosticsVisible(true)
@@ -155,5 +204,6 @@ class NaiveLiveInstrumentedTest {
         /** Not a «what is my address» service: the exits of our keys close those at once (measured 2026-12-22), and this one answers. */
         const val ECHO_HOST = "cp.cloudflare.com"
         const val KEY_FILE = "/data/local/tmp/kvn-test-naive-key"
+        val PAGES = listOf("https://cp.cloudflare.com/generate_204", "https://www.gstatic.com/generate_204")
     }
 }
