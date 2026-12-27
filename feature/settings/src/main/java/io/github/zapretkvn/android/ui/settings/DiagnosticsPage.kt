@@ -128,7 +128,10 @@ fun DiagnosticsScreen(
                 androidx.compose.foundation.text.selection.SelectionContainer {
                     Text(installCode, style = MaterialTheme.typography.titleMedium.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace), modifier = Modifier.testTag("diagnostics-install-code"))
                 }
-                HintText("Назовите его поддержке или пришлите снимок экрана: по нему находятся отчёты и журналы этой установки.")
+                HintText(
+                    "Назовите его поддержке или пришлите снимок экрана: по нему находятся отчёты и журналы этой установки. " +
+                        "Если подписка из бота Zapret VPN, поддержка видит их и на карточке вашего аккаунта.",
+                )
             }
         }
 
@@ -322,7 +325,10 @@ fun DiagnosticsScreen(
                     onClick = onClearDnsCache,
                     modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                 ) { Text("Очистить DNS-кэш и перезапустить ядро") }
-                HintText("Лог на диск не пишется; временный отчёт удаляется при следующем запуске.")
+                HintText(
+                    "Журнал хранится на этом устройстве, не больше 100 МБ, старые записи стираются сами. " +
+                        "Временный архив удаляется при следующем запуске.",
+                )
             }
         }
     }

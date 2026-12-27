@@ -57,6 +57,8 @@ class ProblemsShotsInstrumentedTest {
                 composeRule.waitUntil(20_000) { composeRule.onAllNodesWithTag("diagnostics-screen").fetchSemanticsNodes().isNotEmpty() }
                 composeRule.onNodeWithTag("diagnostics-screen").performScrollToNode(hasTestTag("diagnostic-problems-toggle"))
                 composeRule.onNodeWithTag("diagnostic-problems-toggle").performClick()
+            } else {
+                composeRule.onNodeWithTag("diagnostics-screen").performScrollToNode(hasTestTag("diagnostic-problems-toggle"))
             }
             composeRule.waitUntil(10_000) { composeRule.onAllNodesWithTag("diagnostic-problem").fetchSemanticsNodes().isNotEmpty() }
             composeRule.waitForIdle()
@@ -64,6 +66,14 @@ class ProblemsShotsInstrumentedTest {
             val picture = File(dir, "${theme.name.lowercase()}-diagnostics-problems.png")
             picture.outputStream().use { composeRule.onRoot().captureToImage().asAndroidBitmap().compress(Bitmap.CompressFormat.PNG, 100, it) }
             assertTrue(picture.length() > 0)
+            for ((name, text) in listOf("install-code" to "карточке вашего аккаунта", "footer" to "Журнал хранится на этом устройстве")) {
+                composeRule.onNodeWithTag("diagnostics-screen").performScrollToNode(hasText(text, substring = true))
+                composeRule.waitForIdle()
+                Thread.sleep(800)
+                val more = File(dir, "${theme.name.lowercase()}-diagnostics-$name.png")
+                more.outputStream().use { composeRule.onRoot().captureToImage().asAndroidBitmap().compress(Bitmap.CompressFormat.PNG, 100, it) }
+                assertTrue(more.length() > 0)
+            }
         }
     }
 }
