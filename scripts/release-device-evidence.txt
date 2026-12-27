@@ -1,5 +1,5 @@
 # ADB/device checks actually run for one release (create-release-bundle.sh).
 # The first non-comment line must be "tag: vMAJOR.MINOR.PATCH"; for any other tag the default attestation is used.
-tag: v0.7.36
-Release attestation: host-verified; phone emulator (API 36, x86_64) ADB-verified on a debug build of the same sources with a real NaiveProxy key: the packets of its open connection were dropped by a firewall, three runs of three brought the line back in 6.4-7.1 s in the same session; the second connection beside a running download is proven by the Go tests of the core on a real server, not on a device; physical device not tested for this tag.
-Эмулятор телефона, API 36 (27.12.2026), настоящий ключ NaiveProxy: пакеты открытого соединения глушил сетевой фильтр, линия ожила сама за 6,4–7,1 с в трёх прогонах из трёх, без переподключения. Отдельное соединение рядом с идущей загрузкой проверено тестами ядра на настоящем сервере, не на устройстве. На настоящем телефоне и ТВ-приставке эта версия до выпуска не проверялась.
+tag: v0.7.37
+Release attestation: host-verified; phone emulator (API 36, x86_64) ADB-verified on a debug build of the same sources with a real AmneziaWG server: with no route to the server 0.7.36 crashed in two runs of two (at the start and after a change of the network), this version crashed in none and carried data again after the route was back; physical device not tested for this tag.
+Эмулятор телефона, API 36 (27.12.2026), настоящий сервер AmneziaWG: без пути до сервера версия 0.7.36 упала в двух прогонах из двух, при старте и после смены сети. Эта версия не упала ни разу, и данные пошли снова, когда путь вернулся. На настоящем телефоне и ТВ-приставке эта версия до выпуска не проверялась.

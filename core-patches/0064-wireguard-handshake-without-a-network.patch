@@ -1,0 +1,98 @@
+diff --git a/transport/wireguard/android_client_bind.go b/transport/wireguard/android_client_bind.go
+index fed42849..48c60b9a 100644
+--- a/transport/wireguard/android_client_bind.go
++++ b/transport/wireguard/android_client_bind.go
+@@ -260,7 +260,8 @@ func (b *AndroidClientBind) logError(err error) {
+ func (b *AndroidClientBind) dropConn(conn net.PacketConn) {
+ 	b.connAccess.Lock()
+ 	defer b.connAccess.Unlock()
+-	if b.conn == conn {
++	// Without a network there is no socket: conn and b.conn are both nil then.
++	if conn != nil && b.conn == conn {
+ 		_ = b.conn.Close()
+ 		b.conn = nil
+ 	}
+diff --git a/transport/wireguard/fresh_port_test.go b/transport/wireguard/fresh_port_test.go
+index 451d75b8..39fadcc6 100644
+--- a/transport/wireguard/fresh_port_test.go
++++ b/transport/wireguard/fresh_port_test.go
+@@ -6,6 +6,8 @@ import (
+ 	"context"
+ 	"net"
+ 	"sync"
++	"sync/atomic"
++	"syscall"
+ 	"testing"
+ 	"time"
+ 
+@@ -17,11 +19,15 @@ import (
+ )
+ 
+ type portDialer struct {
+-	access sync.Mutex
+-	ports  []int
++	access  sync.Mutex
++	ports   []int
++	offline atomic.Bool
+ }
+ 
+ func (d *portDialer) DialContext(ctx context.Context, _ string, destination M.Socksaddr) (net.Conn, error) {
++	if d.offline.Load() {
++		return nil, syscall.ENETUNREACH
++	}
+ 	conn, err := (&net.Dialer{}).DialContext(ctx, "udp4", destination.String())
+ 	if err == nil {
+ 		d.access.Lock()
+@@ -43,6 +49,11 @@ func (d *portDialer) dials() int {
+ 
+ func startBind(t *testing.T, server string) (*AndroidClientBind, *portDialer, metaConn.Endpoint, chan string) {
+ 	dialer := &portDialer{}
++	bind, endpoint, received := startBindWith(t, server, dialer)
++	return bind, dialer, endpoint, received
++}
++
++func startBindWith(t *testing.T, server string, dialer *portDialer) (*AndroidClientBind, metaConn.Endpoint, chan string) {
+ 	bind := NewAndroidClientBind(context.Background(), logger.NOP(), dialer, []peerConfig{{endpoint: M.ParseSocksaddr(server).AddrPort()}})
+ 	receivers, _, err := bind.Open(0)
+ 	require.NoError(t, err)
+@@ -62,7 +73,7 @@ func startBind(t *testing.T, server string) (*AndroidClientBind, *portDialer, me
+ 			}
+ 		}
+ 	}()
+-	return bind, dialer, endpoint, received
++	return bind, endpoint, received
+ }
+ 
+ func wait(t *testing.T, received chan string, limit time.Duration) string {
+@@ -122,3 +133,31 @@ func TestFreshPortAfterSilenceAndThePortThatAnsweredStays(t *testing.T) {
+ 	time.Sleep(freshPortSilence + 200*time.Millisecond)
+ 	require.Equal(t, 2, dialer.dials(), "a connection that was answered keeps its port")
+ }
++
++// A phone without a network has no socket at all when the engine repeats the
++// handshake: there is nothing to close, and the core must live to see the
++// network again (field crashes of 0.7.22-0.7.36).
++func TestHandshakesWithoutANetworkAndThenWithOne(t *testing.T) {
++	server, err := net.ListenPacket("udp4", "127.0.0.1:0")
++	require.NoError(t, err)
++	defer server.Close()
++	go func() {
++		buffer := make([]byte, 64)
++		for {
++			n, from, readErr := server.ReadFrom(buffer)
++			if readErr != nil {
++				return
++			}
++			_, _ = server.WriteTo([]byte("re:"+string(buffer[:n])), from)
++		}
++	}()
++	dialer := &portDialer{}
++	dialer.offline.Store(true)
++	bind, endpoint, received := startBindWith(t, server.LocalAddr().String(), dialer)
++	for range 3 {
++		require.ErrorIs(t, bind.Send([][]byte{[]byte("initiation")}, endpoint), syscall.ENETUNREACH)
++	}
++	dialer.offline.Store(false)
++	require.NoError(t, bind.Send([][]byte{[]byte("initiation")}, endpoint))
++	require.Equal(t, "re:initiation", wait(t, received, 5*time.Second))
++}

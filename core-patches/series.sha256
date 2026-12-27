@@ -61,3 +61,4 @@ acf01ac3bb752532c4813be4df0186c35a8b036237c92296c1fae475c0aa7145  core-patches/0
 c7cf60863838dfeb991c053568472e48f7f2512232954f0206b2ff608c98a4aa  core-patches/0061-torrent-refused-once-a-minute.patch
 f4eb9711f5442793243f204a332492b23a2f68b8cd66c76aacb672f8160a8bef  core-patches/0062-browser-fetch-ends-a-request-once.patch
 f23db799b31f5c03cd24e2865d4c12507e5306f802cee5be9ecea86618baac07  core-patches/0063-naive-fresh-connection.patch
+23b0a5f32f7524a12dd117e4f453b016cdf993b17c015ce2e0543a95505197be  core-patches/0064-wireguard-handshake-without-a-network.patch
