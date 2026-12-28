@@ -138,7 +138,7 @@ Zapret KVN — независимый нативный Android-клиент sing
 9. Проверить captive portal/Private DNS и разрешить адрес активного proxy-сервера через underlying Android network.
 10. Создать platform adapter и локальный libbox command server в том же Android process.
 11. Вызвать `startOrReloadService()`: libbox синхронно вызывает `OpenTun(TunOptions)`, а adapter создаёт один `VpnService.Builder`, применяет приложения, адреса, полные routes и внутренний DNS.
-12. `Builder.establish()` возвращает Android PFD; libbox дублирует его FD и запускает единственный core поверх этого же TUN. Второго адаптера или второго TUN здесь нет.
+12. `Builder.establish()` возвращает Android PFD; libbox дублирует его FD и запускает единственный core поверх этого же TUN. Второго адаптера или второго TUN здесь нет. При полном перезапуске новая сессия берёт тот же TUN, см. «Перезапуск без выхода мимо VPN».
 13. Проверить DNS и HTTPS через Android TUN. Для HTTPS runtime-копия включает TLS sniff только для package Zapret KVN и порта 443, после чего точные probe-hostnames направляются в выбранный outbound. Это доказывает настоящий путь через proxy без глобального sniff и без отдельного WireGuard-only gate. В Auto подтверждённая именно DNS-ошибка полностью закрывает текущие core/PFD/callbacks и запускает следующий кандидат `профиль → DNS узла → Android`; максимум три попытки внутри общего deadline 45 секунд. Ошибка data-plane, JSON или HTTPS-пути не считается DNS-ошибкой и не запускает переключение.
 14. Только после успеха показать «Подключено»; сбор 1 Hz session-only статистики начать лишь при видимой главной.
 
@@ -1094,3 +1094,14 @@ The line «🇷🇺 Сайты РФ · <вход>» (owner 2026-12-27) has a Rus
 In the line's entry of `zapret-server-ids` the service sends `egress_scope` = "ru_only" and `note` {code, short, full}; the app has no words of its own. `LineScopes` answers for a tag, `LineNoteStore` keeps the last reply (`subscriptions/line-notes.json`).
 Not taken: a replacement after a failure, a faster server, a server for a service (a pin of the person holds), the first server of a new profile and the one after the chosen server left the list. Once the person chose it, neither the speed check nor the YouTube check leaves it.
 The short words stand grey under the name, the full ones on the page of the line («⋮»). The Windows twin is `LineNote`.
+
+## Перезапуск без выхода мимо VPN (`RestartHold`, 0.7.39)
+
+Полный перезапуск (смена сети Android, другой профиль, правка маршрутов, смена сервера вне пула) закрывал TUN прежней сессии раньше, чем была готова новая. Эти секунды программы из VPN выходили напрямую: до 43 запросов с собственного адреса за перезапуск и до 108, когда первая попытка не удалась (`RestartHoldLiveInstrumentedTest`, API 29 и 36: настоящий сервер AmneziaWG, другая программа спрашивает свой внешний адрес каждые 100 мс, не дожидаясь прежних ответов: несколько ждущих программ все повисают на время разрыва и ничего не видят). Обычная смена сервера идёт внутри ядра и TUN не трогает. На Windows то же самое закрывает `TrafficHold` (владелец, 27.12.2026).
+
+- TUN прежней сессии не закрывается, а остаётся открытым, пока ядро перезапускается (`RestartHold.keep`): из него никто не читает, программы ждут, их пакеты лежат в его очереди. Новая сессия берёт ТОТ ЖЕ дескриптор (`RestartHold.take`), если ей нужен точно такой же TUN (`TunShape`: имя, MTU, адреса, DNS, маршруты, режим и список программ по порядку). Android при этом ни о чём не просят, поэтому промежутка нет, и программы не видят смены сети.
+- Почему не второй TUN поверх: даже «бесшовная» замена Android убирает старый интерфейс за 10-50 мс до маршрута нового (измерено на Android 8, 10 и 16), а при другом списке программ сначала снимает правила старой сети (1,2 с). Оба варианта пробовались 28.12.2026 и пропускали запросы.
+- Если новой сессии нужен другой TUN (другой MTU, маршруты или список программ), она ставит свой, а прежний закрывается после её готовности: остаётся промежуток самой Android.
+- Удержание заканчивают: готовая сессия, отказ запуска без немедленной новой попытки, остановка, пауза автоматики, `destroy()`. Своего срока у него нет: запуск ограничен собственным бюджетом, а без сети уходить некуда. Android убирает TUN вместе с процессом.
+- НЕ закрыто: первый запуск, ожидание между попытками восстановления (VPN выключен, экран это показывает).
+- Настройка «Не пускать трафик мимо VPN при перезапуске», включена по умолчанию (`hold_traffic` в диагностике).

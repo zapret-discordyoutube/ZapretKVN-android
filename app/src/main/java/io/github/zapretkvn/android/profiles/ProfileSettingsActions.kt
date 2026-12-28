@@ -69,6 +69,8 @@ class ProfileSettingsActions internal constructor(
 
     /** Без перезапуска: координатор читает настройку из потока настроек и действует сразу. */
     fun setYoutubeSwitch(enabled: Boolean) = apply { settingsStore.setYoutubeSwitch(enabled) }
+    fun setHoldTraffic(enabled: Boolean) = apply { settingsStore.setHoldTraffic(enabled) }
+
     fun setReturnToPick(enabled: Boolean) = apply { settingsStore.setReturnToPick(enabled) }
 
     /** Меняет набор selector и правил маршрута, поэтому подключённый VPN перезапускается. */

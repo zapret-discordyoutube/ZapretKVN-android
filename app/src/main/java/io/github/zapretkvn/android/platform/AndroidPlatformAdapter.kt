@@ -55,6 +55,7 @@ internal class AndroidPlatformAdapter(
     private val scopePreflight: VpnAppScopePreflight,
     private val networkMonitor: DefaultNetworkMonitor,
     private val sessionName: String,
+    private val hold: RestartHold,
 ) : PlatformInterface, AutoCloseable {
     private val connectivity = service.getSystemService(ConnectivityManager::class.java)
     private val interfaceListeners = mutableMapOf<InterfaceUpdateListener, AutoCloseable>()
@@ -63,6 +64,9 @@ internal class AndroidPlatformAdapter(
 
     @Volatile
     private var tunDescriptor: ParcelFileDescriptor? = null
+
+    @Volatile
+    private var tunShape: TunShape? = null
 
     @Volatile
     var internalDnsServer: String? = null
@@ -79,6 +83,9 @@ internal class AndroidPlatformAdapter(
             "Android не разрешил исключить сокет ядра из VPN."
         }
     }
+
+    /** A TUN of this session is open. */
+    val tunOpen: Boolean get() = tunDescriptor != null
 
     private fun verifyProtectCapability() {
         DatagramSocket().use { socket ->
@@ -135,17 +142,15 @@ internal class AndroidPlatformAdapter(
 
         val inet4Routes = options.inet4RouteRange.consume()
         val inet6Routes = options.inet6RouteRange.consume()
-        (inet4Routes.ifEmpty { listOf(RouteSpec("0.0.0.0", 0)) }).forEach {
-            builder.addRoute(it.address, it.prefix)
-        }
-        (inet6Routes.ifEmpty { listOf(RouteSpec("::", 0)) }).forEach {
-            builder.addRoute(it.address, it.prefix)
-        }
+        val routes = inet4Routes.ifEmpty { listOf(RouteSpec("0.0.0.0", 0)) } + inet6Routes.ifEmpty { listOf(RouteSpec("::", 0)) }
+        routes.forEach { builder.addRoute(it.address, it.prefix) }
 
+        val effective: List<String>
         when (val result = scopePreflight.apply(selectedPackages, scopeMode, builder)) {
             is VpnAppScopeResult.Ready -> {
                 check(result.mode == scopeMode)
                 check(result.effectivePackages.toSet() == expectedPackages.toSet())
+                effective = result.effectivePackages
             }
             VpnAppScopeResult.EmptyAllowlist -> error("Пустая область приложений заблокирована.")
             is VpnAppScopeResult.MissingApplications -> error(
@@ -160,7 +165,9 @@ internal class AndroidPlatformAdapter(
             "Системный HTTP proxy в TUN пока не поддерживается."
         }
 
-        val descriptor = builder.establish()
+        // A restart: the same TUN is taken over from the session before, so there is no moment without one ([RestartHold]).
+        val shape = TunShape(sessionName, options.mtu, inet4Addresses + inet6Addresses, dnsServers, routes, scopeMode, effective)
+        val descriptor = hold.take(shape) ?: builder.establish()
             ?: error("Android не создал TUN: разрешение VPN отозвано.")
         synchronized(pfdLock) {
             if (closed.get() || tunDescriptor != null) {
@@ -168,6 +175,7 @@ internal class AndroidPlatformAdapter(
                 error("Повторное создание TUN запрещено.")
             }
             tunDescriptor = descriptor
+            tunShape = shape
             VpnRuntimeMetrics.tunOpened(options.mtu)
         }
         verifyProtectCapability()
@@ -320,7 +328,8 @@ internal class AndroidPlatformAdapter(
             val descriptor = tunDescriptor
             tunDescriptor = null
             if (descriptor != null) {
-                runCatching { descriptor.close() }
+                val shape = tunShape
+                if (shape == null || !hold.keep(descriptor, shape)) runCatching { descriptor.close() }
                 VpnRuntimeMetrics.tunClosed()
             }
         }

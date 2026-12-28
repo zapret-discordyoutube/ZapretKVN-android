@@ -57,6 +57,8 @@ data class UiSettings(
     val youtubeSwitch: Boolean = false,
     /** After a failover away from the person's own server, check it now and then and go back once it answers (owner 2026-12-11). */
     val returnToPick: Boolean = true,
+    /** While the app restarts the connection, the programs of the VPN wait instead of going straight (owner 2026-12-27). */
+    val holdTraffic: Boolean = true,
     /**
      * Раздельные серверы (docs/SERVICE_SLOTS.md, владелец 2026-11-14): у YouTube, Telegram и ИИ-приложений свой
      * сервер из профиля. Выключено по умолчанию: работает один общий selector, как раньше. Читается при старте сессии.

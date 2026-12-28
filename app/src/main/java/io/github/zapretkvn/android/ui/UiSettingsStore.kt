@@ -67,6 +67,7 @@ class UiSettingsStore(
                 resetStalledFlows = preferences[RESET_STALLED_FLOWS] ?: true,
                 youtubeSwitch = preferences[YOUTUBE_SWITCH] ?: false,
                 returnToPick = preferences[RETURN_TO_PICK] ?: true,
+                holdTraffic = preferences[HOLD_TRAFFIC] ?: true,
                 serviceSlots = preferences[SERVICE_SLOTS] ?: false,
                 slotPins = io.github.zapretkvn.android.slots.ServiceModes.migratePins(SlotPins.decode(preferences[SLOT_PINS])),
                 serviceModes = preferences[SERVICE_MODES],
@@ -245,6 +246,10 @@ class UiSettingsStore(
 
     suspend fun setYoutubeSwitch(enabled: Boolean) {
         dataStore.edit { it[YOUTUBE_SWITCH] = enabled }
+    }
+
+    suspend fun setHoldTraffic(enabled: Boolean) {
+        dataStore.edit { it[HOLD_TRAFFIC] = enabled }
     }
 
     suspend fun setReturnToPick(enabled: Boolean) {
@@ -487,6 +492,7 @@ class UiSettingsStore(
         val RESET_STALLED_FLOWS = booleanPreferencesKey("reset_stalled_flows")
         val YOUTUBE_SWITCH = booleanPreferencesKey("youtube_switch")
         val RETURN_TO_PICK = booleanPreferencesKey("return_to_pick")
+        val HOLD_TRAFFIC = booleanPreferencesKey("hold_traffic")
         val SERVICE_SLOTS = booleanPreferencesKey("service_slots")
         val SERVICE_MODES = stringPreferencesKey("service_modes")
         val SLOT_COUNTRIES = stringPreferencesKey("slot_countries")

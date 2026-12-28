@@ -40,6 +40,7 @@ fun SettingsRoute(deps: AppDependencies, nav: AppNavigation, padding: PaddingVal
         onThemeSelected = deps.profiles.settings::setTheme,
         onSlowServerSwitchChange = deps.profiles.settings::setSlowServerSwitch,
         onReturnToPickChange = deps.profiles.settings::setReturnToPick,
+        onHoldTrafficChange = deps.profiles.settings::setHoldTraffic,
         onConnectOnLaunchChange = deps.profiles.settings::setConnectOnLaunch,
         onHideServerAddressesChange = deps.profiles.settings::setHideServerAddresses,
         onDynamicColorChange = deps.profiles.settings::setDynamicColor,

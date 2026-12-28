@@ -150,6 +150,8 @@ internal class SessionStarter(
     private val events: SessionEvents,
     private val switcher: ServerSwitcher,
     private val scope: kotlinx.coroutines.CoroutineScope,
+    /** The TUN that stays open between two sessions. */
+    private val hold: io.github.zapretkvn.android.platform.RestartHold,
 ) {
     private val controller get() = container.vpnController
     private val healthVerifier = SessionHealthVerifier(container)
@@ -819,6 +821,7 @@ internal class SessionStarter(
                     scopePreflight = container.vpnAppScopePreflight,
                     networkMonitor = monitor,
                     sessionName = VpnRuntimeHardening.sessionName(vpnHiding),
+                    hold = hold,
                 ),
             )
             controller.startConnectionDiagnosticStage(token, "command_server", "Запуск локального command server")

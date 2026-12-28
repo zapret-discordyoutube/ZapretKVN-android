@@ -163,6 +163,9 @@ internal class VpnRuntime(
         },
     )
 
+    private val hold = io.github.zapretkvn.android.platform.RestartHold()
+    @Volatile private var holdTraffic = true
+
     private val networkMonitorLock = Any()
     @Volatile private var networkMonitorInstance: DefaultNetworkMonitor? = null
 
@@ -189,6 +192,7 @@ internal class VpnRuntime(
         events = Events(),
         switcher = switcher,
         scope = scope,
+        hold = hold,
     )
 
     init {
@@ -238,6 +242,7 @@ internal class VpnRuntime(
                 .distinctUntilChanged()
                 .collect { post(Message.ReturnToPickSetting(it)) }
         }
+        scope.launch { container.uiSettingsStore.settings.map { it.holdTraffic }.distinctUntilChanged().collect { holdTraffic = it } }
     }
 
     // ---- Внешний API: потокобезопасная постановка в очередь. ----
@@ -312,6 +317,7 @@ internal class VpnRuntime(
         controller.tailnetLogout = null
         inbox.close()
         scope.cancel()
+        hold.end()
         controller.cancelCurrentConnectionDiagnostic()
         automation.close()
         val remaining = (sessions.detachAll() + closingSessions).distinct()
@@ -452,6 +458,7 @@ internal class VpnRuntime(
                 recovery.onAttemptNetwork(message.identity)
             }
             is Message.PauseAtStart -> if (message.token == controller.currentGeneration()) {
+                hold.end()
                 automation.enterPause(message.token, message.profileId, message.updaterRouting, message.reason)
             }
             is Message.StartFinished -> onStartFinished(message)
@@ -552,7 +559,10 @@ internal class VpnRuntime(
         switching.cancelOperation()
         val previous = lifecycleJob
         previous?.cancel(CancellationException("VPN lifecycle заменён."))
-        val closing = closeSessions(sessions.detachAll())
+        val leaving = sessions.detachAll()
+        // A session with an open TUN is replaced: its TUN stays and its programs wait until the next session takes it, see [RestartHold].
+        if (holdTraffic && leaving.any(CoreSession::tunOpen)) hold.begin()
+        val closing = closeSessions(leaving)
         val overrideIdentity = automation.overrideIdentity
         val settingsSnapshot = automation.settings
         val replacement = startupReplacement?.takeIf { it.profileId == profileId }
@@ -590,6 +600,7 @@ internal class VpnRuntime(
     private fun onStop(message: Message.Stop) {
         if (stopInProgress) return
         stopInProgress = true
+        hold.end()
         // The stop diagnostic lives only in memory: this line keeps the reason in the on-disk log.
         timeline(stopLogLine(message.trigger, message.errorMessage))
         container.clientReporter.closeWindow()
@@ -692,6 +703,7 @@ internal class VpnRuntime(
             recovery.resetCounters()
             automation.resetChangeWindow()
             homeLan.onConnected(message.profileId)
+            hold.end()   // the TUN of the new session has taken its place
             startupReplacement = null
             startupReplacementUsed = false
             // Супервизор сброшен при старте попытки: подсказка, пришедшая между
@@ -699,6 +711,8 @@ internal class VpnRuntime(
             return
         }
         handleStartFailure(message.token, message.profileId, message.updaterRouting, message.startId, error)
+        // no new attempt has begun at once: the VPN is down and the screen says so, the programs are not held for an unknown time
+        if (message.token == controller.currentGeneration()) hold.end()
     }
 
     /**
@@ -1128,6 +1142,7 @@ internal class VpnRuntime(
         )
 
         override fun suspendForPause(then: (token: Long) -> Unit) {
+            hold.end()
             recovery.cancel()
             recovery.resetCounters()
             switching.cancelOperation()

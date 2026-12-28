@@ -48,6 +48,7 @@ fun SettingsMainScreen(
     onThemeSelected: (ThemeMode) -> Unit,
     onSlowServerSwitchChange: (Boolean) -> Unit,
     onReturnToPickChange: (Boolean) -> Unit = {},
+    onHoldTrafficChange: (Boolean) -> Unit = {},
     onConnectOnLaunchChange: (Boolean) -> Unit = {},
     onHideServerAddressesChange: (Boolean) -> Unit,
     onDynamicColorChange: (Boolean) -> Unit,
@@ -134,6 +135,17 @@ fun SettingsMainScreen(
                     onCheckedChange = onReturnToPickChange,
                     modifier = Modifier.testTag("return-to-pick"),
                     switchDescription = "Возвращаться на свой сервер",
+                )
+                RowDivider()
+                SwitchRow(
+                    title = "Не пускать трафик мимо VPN при перезапуске",
+                    subtitle = "Когда приложение перезапускает соединение, например при смене сети, программы из VPN " +
+                        "несколько секунд ждут, а не выходят в интернет напрямую.",
+                    icon = ZapretIcons.Shield,
+                    checked = ui.holdTraffic,
+                    onCheckedChange = onHoldTrafficChange,
+                    modifier = Modifier.testTag("hold-traffic"),
+                    switchDescription = "Не пускать трафик мимо VPN при перезапуске",
                 )
                 RowDivider()
                 SwitchRow(

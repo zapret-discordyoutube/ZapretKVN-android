@@ -678,6 +678,9 @@ internal class CoreSession(
         }
     }
 
+    /** A TUN of this session is open. */
+    val tunOpen: Boolean get() = platform?.tunOpen == true
+
     fun platform(): AndroidPlatformAdapter =
         platform ?: throw CancellationException("Android VPN adapter уже закрыт.")
 
