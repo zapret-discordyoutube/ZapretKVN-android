@@ -13,7 +13,7 @@ package io.github.zapretkvn.outage
  * - an early alarm brings the check forward and not the verdict: the line is asked again until it has been silent for [EARLY_SILENCE_MILLIS]
  *   ([Answer.AskAgain]).
  *
- * Without fresh samples (the screen went off) nothing is known about the data and the check decides alone, as before. Pure, not thread-safe: the
+ * Without fresh samples (the screen went off) nothing is known about the data and the checks decide alone. Pure, not thread-safe: the
  * runtime's actor owns it.
  */
 class LineVerdict {
@@ -59,7 +59,7 @@ class LineVerdict {
     /** [early]: the check was started by [SilentLine]. */
     fun afterFailedCheck(now: Long, early: Boolean): Answer {
         checks += 1
-        if (lastAt == NEVER || now - lastAt > SilentLine.MAX_GAP_MILLIS) return Answer.Dead
+        if (lastAt == NEVER || now - lastAt > SilentLine.MAX_GAP_MILLIS) return if (early && checks < CHECKS_MIN) Answer.AskAgain else Answer.Dead
         // Only windows that began after the check did: what came before it says nothing about now.
         val since = maxOf(checkedFrom, now - RECENT_MILLIS)
         if (windows.filter { it.from >= since }.sumOf { it.bytes } >= CARRIES_BYTES) return Answer.Carries
@@ -90,16 +90,16 @@ class LineVerdict {
         /** The same amount that takes «no connection» off the screen. */
         const val CARRIES_BYTES = 8 * 1024L
 
-        /** With two checks of 8-12 s it is 24 s and more, what the verdict took before the early alarm (three windows of 5 s and one check). */
-        const val EARLY_SILENCE_MILLIS = 20_000L
+        /** What the verdict took before the early alarm (three windows of 5 s and a check of 8-12 s); a pause of 24.7 s that ended by itself is among the pieces of real journals. */
+        const val EARLY_SILENCE_MILLIS = 25_000L
 
         /** The last check has to be a fresh one: a line that came back while a check was failing was left on the emulator. */
         const val CHECKS_MIN = 2
 
         /** A line that brings a few bytes now and then and answers no check is not asked for ever. */
-        const val CHECKS_MAX = 6
+        const val CHECKS_MAX = 12
 
-        /** Between two checks of one alarm. */
-        const val PAUSE_MILLIS = 3_000L
+        /** Between two checks of one alarm comes the next sample of the traffic (every 1.5-5 s); without samples the wait ends after this. */
+        const val SAMPLE_WAIT_MILLIS = 5_000L
     }
 }

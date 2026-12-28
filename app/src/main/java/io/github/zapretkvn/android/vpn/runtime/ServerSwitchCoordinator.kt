@@ -48,9 +48,11 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** Операции актора, нужные смене сервера работающей сессии. */
 internal interface ServerSwitchOps : RuntimeActorOps {
@@ -457,9 +459,15 @@ internal class ServerSwitchCoordinator(
             when (answer()) {
                 LineVerdict.Answer.Dead -> return result
                 LineVerdict.Answer.Carries -> return LivenessResult.Carries(result.detail)
-                LineVerdict.Answer.AskAgain -> delay(LineVerdict.PAUSE_MILLIS)
+                LineVerdict.Answer.AskAgain -> nextSample(session)
             }
         }
+    }
+
+    /** The next sample of the traffic, which comes anyway every 1.5-5 s: no timer of its own. Without samples (the screen went off) the wait ends too. */
+    private suspend fun nextSample(session: CoreSession) {
+        val after = clock()
+        withTimeoutOrNull(LineVerdict.SAMPLE_WAIT_MILLIS) { session.trafficSamples().first { it.elapsedRealtimeMillis > after } }
     }
 
     /**

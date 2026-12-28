@@ -35,7 +35,7 @@ class LineVerdictTest {
             feed(now)
             val answer = rule.afterFailedCheck(BASE + now, early)
             if (answer != LineVerdict.Answer.AskAgain) return answer to now
-            now += LineVerdict.PAUSE_MILLIS
+            now = samples.firstOrNull()?.first ?: (now + LineVerdict.SAMPLE_WAIT_MILLIS) // the next sample
         }
     }
 
@@ -72,7 +72,7 @@ class LineVerdictTest {
         val rule = LineVerdict()
         assertEquals(LineVerdict.Answer.Carries, rule.afterFailedCheckBesideDownload(BASE + 12_000, BASE, newAnswered = true))
         rule.checkBegins(BASE)
-        assertEquals("one check is never enough", LineVerdict.Answer.AskAgain, rule.afterFailedCheckBesideDownload(BASE + 22_000, BASE, newAnswered = false))
+        assertEquals("one check is never enough", LineVerdict.Answer.AskAgain, rule.afterFailedCheckBesideDownload(BASE + 27_000, BASE, newAnswered = false))
         assertEquals(LineVerdict.Answer.Dead, rule.afterFailedCheckBesideDownload(BASE + 33_000, BASE, newAnswered = false))
         rule.checkBegins(BASE)
         repeat(3) { assertEquals(LineVerdict.Answer.AskAgain, rule.afterFailedCheckBesideDownload(BASE + 5_000 + it, BASE, newAnswered = false)) }
@@ -82,7 +82,9 @@ class LineVerdictTest {
     fun withoutFreshSamplesTheCheckDecides() {
         val rule = LineVerdict()
         rule.checkBegins(BASE)
-        assertEquals(LineVerdict.Answer.Dead, rule.afterFailedCheck(BASE + CHECK_MILLIS, early = true))
+        assertEquals(LineVerdict.Answer.Dead, rule.afterFailedCheck(BASE + CHECK_MILLIS, early = false))
+        rule.checkBegins(BASE)
+        assertEquals(LineVerdict.Answer.AskAgain, rule.afterFailedCheck(BASE + CHECK_MILLIS, early = true))
         rule.onSample(0, BASE)
         assertEquals(LineVerdict.Answer.Dead, rule.afterFailedCheck(BASE + 20_000, early = true))
     }
