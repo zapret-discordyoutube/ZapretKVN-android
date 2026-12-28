@@ -127,6 +127,9 @@ class NaiveImportTest {
         assertEquals("h.example.com", ready["server"]?.jsonPrimitive?.content)
         assertEquals(setOf("type", "tag", "server", "server_port", "username", "password", "detour", "executable_path"), ready.keys)
         assertEquals("a copy fed back in is not encoded twice", ready, NaiveRuntimeOutbound.of(ready, path))
+        val packets = NaiveRuntimeOutbound.of(stored, path, takesPackets = true)
+        assertEquals("only the word of the service switches UDP on", JsonObject(ready + ("udp_over_tcp" to Json.parseToJsonElement("""{"enabled":true,"version":2}"""))), packets)
+        assertEquals(packets, NaiveRuntimeOutbound.of(packets, path, takesPackets = true))
         val root = JsonObject(mapOf("outbounds" to JsonArray(listOf(stored, Json.parseToJsonElement("""{"type":"direct","tag":"d"}""")))))
         val seen = (NaiveRuntimeOutbound.checkedCopy(root)!!["outbounds"] as JsonArray).map { it.jsonObject }
         assertEquals("the check of a saved profile sees the same server, without the path", JsonObject(ready - "executable_path"), seen[0])

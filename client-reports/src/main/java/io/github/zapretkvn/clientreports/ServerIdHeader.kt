@@ -18,10 +18,16 @@ import kotlinx.serialization.json.intOrNull
  * строит тег сервера. Сервер без записи (или с записью вне контракта) в отчёты не попадает:
  * приёмник отклонил бы весь пакет, а угадывать id по имени нельзя.
  */
-/** [byHand]: the line has a Russian exit without any bypass, only the person may choose it. [short] stands under the name, [full] on the page of the line. */
-data class LineNote(val byHand: Boolean, val short: String, val full: String) {
+/**
+ * [byHand]: the line has a Russian exit without any bypass, only the person may choose it. [short] stands under the name, [full] on the page of the line.
+ * [packets]: the exit of this NaiveProxy line takes UDP apart (`udp` = "uot2", 2026-12-28), so calls and games may go through it.
+ */
+data class LineNote(val byHand: Boolean, val short: String, val full: String, val packets: Boolean = false) {
     companion object {
         const val RUSSIA_ONLY = "ru_only"
+
+        /** UDP over TCP version 2 of sing. Any other word is a protocol this app does not know, and the line stays without UDP. */
+        const val UDP_OVER_TCP = "uot2"
     }
 }
 
@@ -43,14 +49,14 @@ object ServerIdHeader {
 
     /**
      * What the service says about where a line leads (vpnbot 2026-12-27): `egress_scope` = "ru_only" is a line with a Russian exit, and
-     * `note` {code, short, full} are the words for the person. The app has no words of its own for it.
+     * `note` {code, short, full} are the words for the person. The app has no words of its own for it. `udp` says how the line takes packets.
      */
     fun notes(value: String?): Map<String, LineNote> = root(value).orEmpty().mapNotNull { (name, entry) ->
         val fields = entry as? JsonObject ?: return@mapNotNull null
         if (name.isBlank() || entryRef(fields) == null) return@mapNotNull null
         val said = fields["note"] as? JsonObject
-        val note = LineNote(fields.words("egress_scope", 40) == LineNote.RUSSIA_ONLY, said?.words("short", 120).orEmpty(), said?.words("full", 600).orEmpty())
-        if (note.byHand || note.short.isNotEmpty()) name to note else null
+        val note = LineNote(fields.words("egress_scope", 40) == LineNote.RUSSIA_ONLY, said?.words("short", 120).orEmpty(), said?.words("full", 600).orEmpty(), fields.words("udp", 40) == LineNote.UDP_OVER_TCP)
+        if (note.byHand || note.short.isNotEmpty() || note.packets) name to note else null
     }.toMap()
 
     private fun JsonObject.words(key: String, limit: Int): String {

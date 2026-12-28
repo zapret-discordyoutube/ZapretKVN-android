@@ -15,5 +15,11 @@ internal object LineScopes {
     @Volatile
     var words: (String) -> Pair<String, String>? = { null }
 
+    /** The word of the service that the exit of this NaiveProxy line takes UDP apart; without it every packet is refused there. */
+    @Volatile
+    var packets: (String) -> Boolean = { false }
+
+    fun takesPackets(tag: String): Boolean = runCatching { packets(tag) }.getOrDefault(false)
+
     fun onlyByHand(tag: String): Boolean = runCatching { source(tag) }.getOrDefault(false)
 }

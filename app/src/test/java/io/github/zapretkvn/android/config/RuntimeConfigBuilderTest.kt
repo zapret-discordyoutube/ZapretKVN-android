@@ -296,6 +296,7 @@ class RuntimeConfigBuilderTest {
             val without = routeRulesOf(off.json)
 
             assertEquals("mode $mode: exactly one reject", 1, withQuic.count(::isQuicReject))
+            assertEquals("mode $mode: a refusal every time, never silence", "true", (withQuic.single(::isQuicReject)["no_drop"] as? JsonPrimitive)?.content)
             assertEquals("mode $mode: nothing else changes", without, withQuic.filterNot(::isQuicReject))
             assertEquals("mode $mode: switch off adds nothing", 0, without.count(::isQuicReject))
             // Служебные правила (hijack-dns и др.) остаются выше отказа, пользовательские ниже.

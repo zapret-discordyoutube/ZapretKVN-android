@@ -363,6 +363,7 @@ class AppContainer(
     internal val lineNotes = io.github.zapretkvn.android.clientreports.LineNoteStore(File(appContext.noBackupFilesDir, "subscriptions/line-notes.json"))
         .also { store ->
             io.github.zapretkvn.android.engines.failover.LineScopes.source = { tag -> store.of(serverIdStore.tagNow(tag))?.byHand == true }
+            io.github.zapretkvn.android.engines.failover.LineScopes.packets = { tag -> store.of(serverIdStore.tagNow(tag))?.packets == true }
             io.github.zapretkvn.android.engines.failover.LineScopes.words = { tag -> store.of(serverIdStore.tagNow(tag))?.takeIf { it.short.isNotEmpty() || it.full.isNotEmpty() }?.let { it.short to it.full.ifEmpty { it.short } } }
         }
     internal val lineWeights = io.github.zapretkvn.android.clientreports.LineWeightStore(File(appContext.noBackupFilesDir, "subscriptions/line-weights.json"))

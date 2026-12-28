@@ -1,0 +1,326 @@
+diff --git a/protocol/naivecore/outbound.go b/protocol/naivecore/outbound.go
+index 86abc4d..3362e87 100644
+--- a/protocol/naivecore/outbound.go
++++ b/protocol/naivecore/outbound.go
+@@ -37,6 +37,7 @@ import (
+ 	E "github.com/sagernet/sing/common/exceptions"
+ 	M "github.com/sagernet/sing/common/metadata"
+ 	N "github.com/sagernet/sing/common/network"
++	"github.com/sagernet/sing/common/uot"
+ 	"github.com/sagernet/sing/protocol/socks"
+ )
+ 
+@@ -69,6 +70,9 @@ type Outbound struct {
+ 	// gate: one dial at a time to a silent server (see dialGate).
+ 	gate dialGate
+ 
++	// packets: UDP inside a TCP stream, only for a line whose exit takes it apart (udp.go); nil: every packet is refused.
++	packets *uot.Client
++
+ 	// draining: the client that FreshConnection replaced, while it finishes its downloads. Under mu.
+ 	draining *process
+ }
+@@ -96,14 +100,20 @@ func NewOutbound(ctx context.Context, _ adapter.Router, logger log.ContextLogger
+ }
+ 
+ func newOutbound(ctx context.Context, logger log.ContextLogger, tag string, options option.NaiveOutboundOptions, serverDialer N.Dialer) *Outbound {
+-	return &Outbound{
+-		// The stock client's SOCKS5 listener carries TCP only (CONNECT); UDP is not available through it.
+-		Adapter: outbound.NewAdapterWithDialerOptions(C.TypeNaive, tag, []string{N.NetworkTCP}, options.DialerOptions),
++	// The stock client's SOCKS5 listener carries TCP only (CONNECT); UDP goes inside such a stream or not at all.
++	networks := []string{N.NetworkTCP}
++	if options.UDPOverTCP != nil && options.UDPOverTCP.Enabled {
++		networks = append(networks, N.NetworkUDP)
++	}
++	o := &Outbound{
++		Adapter: outbound.NewAdapterWithDialerOptions(C.TypeNaive, tag, networks, options.DialerOptions),
+ 		ctx:     ctx,
+ 		logger:  logger,
+ 		options: options,
+ 		dialer:  serverDialer,
+ 	}
++	o.packets = newPacketClient(o, options.UDPOverTCP)
++	return o
+ }
+ 
+ // validate refuses every option the stock client cannot honour, instead of dropping it silently.
+@@ -120,8 +130,8 @@ func validate(options option.NaiveOutboundOptions) error {
+ 	if options.QUIC {
+ 		return E.New("naive: quic is not supported by the stock client's https proxy mode")
+ 	}
+-	if options.UDPOverTCP != nil && options.UDPOverTCP.Enabled {
+-		return E.New("naive: udp_over_tcp is not supported by the stock client")
++	if err := validatePackets(options.UDPOverTCP); err != nil {
++		return err
+ 	}
+ 	if options.TLS != nil {
+ 		return E.New("naive: tls options are owned by the stock client (Chromium) and cannot be set")
+@@ -156,7 +166,7 @@ func (o *Outbound) Close() error {
+ 
+ func (o *Outbound) DialContext(ctx context.Context, network string, destination M.Socksaddr) (net.Conn, error) {
+ 	if N.NetworkName(network) != N.NetworkTCP {
+-		return nil, E.New("naive carries TCP only, not ", network)
++		return o.dialPackets(ctx, destination)
+ 	}
+ 	client, err := o.ensure(ctx)
+ 	if err != nil {
+@@ -169,10 +179,6 @@ func (o *Outbound) DialContext(ctx context.Context, network string, destination
+ 	return client.DialContext(ctx, N.NetworkTCP, destination)
+ }
+ 
+-func (o *Outbound) ListenPacket(context.Context, M.Socksaddr) (net.PacketConn, error) {
+-	return nil, E.New("naive carries TCP only")
+-}
+-
+ // ensure starts the child process when it is not running (first dial, or after it died) and returns the SOCKS5 client.
+ func (o *Outbound) ensure(ctx context.Context) (*socks.Client, error) {
+ 	o.mu.Lock()
+diff --git a/protocol/naivecore/outbound_test.go b/protocol/naivecore/outbound_test.go
+index 06cfb1f..5de8e26 100644
+--- a/protocol/naivecore/outbound_test.go
++++ b/protocol/naivecore/outbound_test.go
+@@ -60,7 +60,9 @@ func TestValidateRefusesWhatTheStockClientCannotHonour(t *testing.T) {
+ 		"tls": func(o *option.NaiveOutboundOptions) {
+ 			o.TLS = &option.OutboundTLSOptions{Enabled: true, Insecure: true}
+ 		},
+-		"udp_over_tcp":   func(o *option.NaiveOutboundOptions) { o.UDPOverTCP = &option.UDPOverTCPOptions{Enabled: true} },
++		"udp_over_tcp 1": func(o *option.NaiveOutboundOptions) {
++			o.UDPOverTCP = &option.UDPOverTCPOptions{Enabled: true, Version: 1}
++		},
+ 		"no credentials": func(o *option.NaiveOutboundOptions) { o.Username = "" },
+ 		"concurrency":    func(o *option.NaiveOutboundOptions) { o.InsecureConcurrency = 100 },
+ 		"no server":      func(o *option.NaiveOutboundOptions) { o.Server = "" },
+diff --git a/protocol/naivecore/udp.go b/protocol/naivecore/udp.go
+new file mode 100644
+index 0000000..5038c93
+--- /dev/null
++++ b/protocol/naivecore/udp.go
+@@ -0,0 +1,63 @@
++package naivecore
++
++import (
++	"context"
++	"net"
++
++	"github.com/sagernet/sing-box/option"
++	E "github.com/sagernet/sing/common/exceptions"
++	M "github.com/sagernet/sing/common/metadata"
++	N "github.com/sagernet/sing/common/network"
++	"github.com/sagernet/sing/common/uot"
++)
++
++// UDP of a NaiveProxy line (owner 2026-12-28). The stock client carries CONNECT only, so a packet can go through it in one way: inside a TCP stream
++// that the exit takes apart, "UDP over TCP" version 2 of sing (one stream per socket of the program). The exit has to know that protocol: ours answers
++// 200 to its name and closes at once when it does not, so the app switches it on by the word of the service about the line, never by itself.
++//
++// Two ports never go that way. 443: QUIC repeats lost data itself, and so does the TCP under it, so a page is faster over TCP; the program has to hear
++// the refusal at once to fall back. 53: the DNS of the app asks over TCP too, one packet of it is not worth a stream.
++const (
++	portQUIC = 443
++	portDNS  = 53
++)
++
++func newPacketClient(o *Outbound, options *option.UDPOverTCPOptions) *uot.Client {
++	if options == nil || !options.Enabled {
++		return nil
++	}
++	return &uot.Client{Dialer: o, Version: uot.Version}
++}
++
++func validatePackets(options *option.UDPOverTCPOptions) error {
++	if options == nil || !options.Enabled || options.Version == 0 || options.Version == uot.Version {
++		return nil
++	}
++	return E.New("naive: udp_over_tcp version ", options.Version, " is not supported, only ", uot.Version)
++}
++
++// RefusesPackets tells the router that a packet to this address has no way here, so that the program is told before anything is opened for it.
++func (o *Outbound) RefusesPackets(destination M.Socksaddr) bool {
++	return o.packets == nil || destination.Port == portQUIC || destination.Port == portDNS
++}
++
++func (o *Outbound) refusal(destination M.Socksaddr) error {
++	if o.packets == nil {
++		return E.New("naive carries TCP only")
++	}
++	return E.New("naive: UDP port ", destination.Port, " goes over TCP")
++}
++
++func (o *Outbound) dialPackets(ctx context.Context, destination M.Socksaddr) (net.Conn, error) {
++	if o.RefusesPackets(destination) {
++		return nil, o.refusal(destination)
++	}
++	return o.packets.DialContext(ctx, N.NetworkUDP, destination)
++}
++
++func (o *Outbound) ListenPacket(ctx context.Context, destination M.Socksaddr) (net.PacketConn, error) {
++	if o.RefusesPackets(destination) {
++		return nil, o.refusal(destination)
++	}
++	return o.packets.ListenPacket(ctx, destination)
++}
+diff --git a/protocol/naivecore/udp_route_test.go b/protocol/naivecore/udp_route_test.go
+new file mode 100644
+index 0000000..3ba4bb3
+--- /dev/null
++++ b/protocol/naivecore/udp_route_test.go
+@@ -0,0 +1,47 @@
++package naivecore_test
++
++import (
++	"context"
++	"net/netip"
++	"testing"
++
++	box "github.com/sagernet/sing-box"
++	"github.com/sagernet/sing-box/adapter"
++	"github.com/sagernet/sing-box/include"
++	"github.com/sagernet/sing-box/option"
++	"github.com/sagernet/sing/common/json"
++	M "github.com/sagernet/sing/common/metadata"
++	N "github.com/sagernet/sing/common/network"
++)
++
++// The router asks the line itself: QUIC is refused at the first packet, a call goes on, and a line without the word of the service refuses both.
++func TestTheRouterRefusesWhatTheLineRefuses(t *testing.T) {
++	for uot, want := range map[string]map[uint16]bool{
++		"": {443: true, 3478: true}, `,"udp_over_tcp":{"enabled":true,"version":2}`: {443: true, 3478: false},
++	} {
++		ctx := include.Context(context.Background())
++		options, err := json.UnmarshalExtendedContext[option.Options](ctx, []byte(
++			`{"log":{"disabled":true},"outbounds":[{"type":"naive","tag":"line","server":"127.0.0.1","server_port":443,"username":"u","password":"p"`+uot+`}]}`))
++		if err != nil {
++			t.Fatal(err)
++		}
++		instance, err := box.New(box.Options{Context: ctx, Options: options})
++		if err != nil {
++			t.Fatal(err)
++		}
++		if err = instance.Start(); err != nil {
++			t.Fatal(err)
++		}
++		for port, refused := range want {
++			got := instance.Router().PreMatch(adapter.InboundContext{
++				Network:     N.NetworkUDP,
++				Source:      M.SocksaddrFrom(netip.MustParseAddr("172.19.0.1"), 40000),
++				Destination: M.SocksaddrFrom(netip.MustParseAddr("104.16.132.229"), port),
++			}, []byte("packet")).Action == adapter.PreMatchReject
++			if got != refused {
++				t.Errorf("%q, port %d: refused %v", uot, port, got)
++			}
++		}
++		_ = instance.Close()
++	}
++}
+diff --git a/protocol/naivecore/udp_test.go b/protocol/naivecore/udp_test.go
+new file mode 100644
+index 0000000..4fdaf50
+--- /dev/null
++++ b/protocol/naivecore/udp_test.go
+@@ -0,0 +1,106 @@
++package naivecore
++
++import (
++	"context"
++	"encoding/binary"
++	"net"
++	"os"
++	"sort"
++	"testing"
++	"time"
++
++	"github.com/sagernet/sing-box/log"
++	"github.com/sagernet/sing-box/option"
++	M "github.com/sagernet/sing/common/metadata"
++	N "github.com/sagernet/sing/common/network"
++)
++
++func line(options option.NaiveOutboundOptions) *Outbound {
++	return newOutbound(context.Background(), log.NewNOPFactory().Logger(), "naive", options, N.SystemDialer)
++}
++
++// A line whose exit does not take packets apart refuses every one of them, and nothing is started for the refusal.
++func TestPacketsAreRefusedWithoutTheWordOfTheService(t *testing.T) {
++	plain := line(option.NaiveOutboundOptions{})
++	defer plain.Close()
++	if networks := plain.Network(); len(networks) != 1 || networks[0] != N.NetworkTCP {
++		t.Fatalf("networks %v", networks)
++	}
++	to := M.ParseSocksaddrHostPort("stun.cloudflare.com", 3478)
++	if !plain.RefusesPackets(to) {
++		t.Fatal("not refused")
++	}
++	if _, err := plain.ListenPacket(context.Background(), to); err == nil {
++		t.Fatal("a packet connection was opened")
++	}
++	if _, err := plain.DialContext(context.Background(), N.NetworkUDP, to); err == nil {
++		t.Fatal("a packet connection was dialled")
++	}
++	if plain.proc != nil {
++		t.Fatal("the client was started for a refusal")
++	}
++}
++
++// QUIC and DNS go over TCP even on a line that takes packets.
++func TestQUICAndDNSNeverGoAsPackets(t *testing.T) {
++	carrying := line(option.NaiveOutboundOptions{UDPOverTCP: &option.UDPOverTCPOptions{Enabled: true, Version: 2}})
++	defer carrying.Close()
++	for port, refused := range map[uint16]bool{443: true, 53: true, 3478: false, 50000: false} {
++		to := M.ParseSocksaddrHostPort("stun.cloudflare.com", port)
++		if carrying.RefusesPackets(to) != refused {
++			t.Fatalf("port %d: refused %v", port, !refused)
++		}
++	}
++	if _, err := carrying.ListenPacket(context.Background(), M.ParseSocksaddrHostPort("stun.cloudflare.com", 443)); err == nil {
++		t.Fatal("QUIC was opened")
++	}
++}
++
++// The real thing: STUN through a real line whose exit takes packets (NAIVE_TEST_UDP=1 says that the key is such a line). One socket talks to two
++// servers, as a call does, and each answer names its sender.
++func TestRealLineCarriesRealSTUN(t *testing.T) {
++	if os.Getenv("NAIVE_TEST_UDP") == "" {
++		t.Skip("no line that takes packets here (NAIVE_TEST_UDP)")
++	}
++	options := realOptions(t)
++	options.UDPOverTCP = &option.UDPOverTCPOptions{Enabled: true, Version: 2}
++	real := line(options)
++	defer real.Close()
++	servers := []string{"stun.cloudflare.com:3478", "stun.l.google.com:19302"}
++	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
++	defer cancel()
++	packets, err := real.ListenPacket(ctx, M.ParseSocksaddr(servers[0]))
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer packets.Close()
++	for _, server := range servers {
++		address, err := net.ResolveUDPAddr("udp4", server)
++		if err != nil {
++			t.Fatal(err)
++		}
++		var took []int
++		for number := range 20 {
++			request := make([]byte, 20)
++			binary.BigEndian.PutUint16(request, 1)
++			binary.BigEndian.PutUint32(request[4:], 0x2112A442)
++			request[19] = byte(number)
++			began := time.Now()
++			_ = packets.SetDeadline(began.Add(10 * time.Second))
++			if _, err = packets.WriteTo(request, address); err != nil {
++				t.Fatal(err)
++			}
++			answer := make([]byte, 1500)
++			size, from, err := packets.ReadFrom(answer)
++			if err != nil {
++				t.Fatalf("%s, request %d: %v", server, number, err)
++			}
++			if size < 20 || answer[19] != byte(number) || M.SocksaddrFromNet(from).Port != uint16(address.Port) {
++				t.Fatalf("another answer: %d bytes from port %d", size, M.SocksaddrFromNet(from).Port)
++			}
++			took = append(took, int(time.Since(began).Milliseconds()))
++		}
++		sort.Ints(took)
++		t.Logf("%s: 20 of 20 answered, median %d ms, longest %d ms", server, took[10], took[19])
++	}
++}

@@ -32,6 +32,14 @@ public final class ControlTrafficProvider extends ContentProvider {
     /** RESULT_BYTES of every download so far, also of one that still goes on. */
     public static final String METHOD_DOWNLOADED = "downloaded";
     private static final java.util.concurrent.atomic.AtomicLong DOWNLOADED = new java.util.concurrent.atomic.AtomicLong();
+    /**
+     * «HOST PORT SOCKETS GAP»: a real STUN request from so many fresh sockets, one every GAP ms; RESULT_VALUES tells for each how many milliseconds
+     * passed until the answer (positive), until the refusal (negative) or 99999 when nothing came within two seconds. RESULT_ADDRESS: the address the
+     * other side saw.
+     */
+    public static final String METHOD_STUN = "stun";
+    public static final String RESULT_VALUES = "values";
+    public static final String RESULT_ADDRESS = "seen-address";
     public static final String METHOD_REVOKE_START = "revoke-start";
     public static final String METHOD_REVOKE_STOP = "revoke-stop";
     public static final String RESULT_UID = "uid";
@@ -79,6 +87,9 @@ public final class ControlTrafficProvider extends ContentProvider {
                     break;
                 case METHOD_DOWNLOADED:
                     result.putLong(RESULT_BYTES, DOWNLOADED.get());
+                    break;
+                case METHOD_STUN:
+                    stun(arg.split(" "), result);
                     break;
                 case METHOD_REVOKE_START:
                     providerContext().startForegroundService(
@@ -258,6 +269,40 @@ public final class ControlTrafficProvider extends ContentProvider {
             connection.disconnect();
         }
         return total;
+    }
+
+    private void stun(String[] fields, Bundle result) throws Exception {
+        InetSocketAddress server = new InetSocketAddress(java.net.Inet4Address.getByName(fields[0]), Integer.parseInt(fields[1]));
+        int[] values = new int[Integer.parseInt(fields[2])];
+        java.security.SecureRandom random = new java.security.SecureRandom();
+        for (int index = 0; index < values.length; index++) {
+            byte[] request = new byte[20];
+            random.nextBytes(request);
+            System.arraycopy(new byte[] {0, 1, 0, 0, 0x21, 0x12, (byte) 0xa4, 0x42}, 0, request, 0, 8);
+            long began = System.nanoTime();
+            try (DatagramSocket socket = new DatagramSocket()) {
+                socket.connect(server);
+                socket.setSoTimeout(2_000);
+                socket.send(new DatagramPacket(request, request.length));
+                byte[] answer = new byte[256];
+                DatagramPacket packet = new DatagramPacket(answer, answer.length);
+                socket.receive(packet);
+                values[index] = 1 + (int) ((System.nanoTime() - began) / 1_000_000);
+                for (int at = 20; at + 12 <= packet.getLength(); at += 4 + (((answer[at + 2] & 255) << 8 | answer[at + 3] & 255) + 3) / 4 * 4) {
+                    if (answer[at] == 0 && answer[at + 1] == 0x20 && answer[at + 5] == 1) {
+                        byte[] address = Arrays.copyOfRange(answer, at + 8, at + 12);
+                        for (int octet = 0; octet < 4; octet++) address[octet] ^= request[4 + octet];
+                        result.putString(RESULT_ADDRESS, InetAddress.getByAddress(address).getHostAddress());
+                    }
+                }
+            } catch (java.net.SocketTimeoutException silence) {
+                values[index] = 99_999;
+            } catch (java.net.PortUnreachableException refusal) {
+                values[index] = -1 - (int) ((System.nanoTime() - began) / 1_000_000);
+            }
+            Thread.sleep(Long.parseLong(fields[3]));
+        }
+        result.putIntArray(RESULT_VALUES, values);
     }
 
     private android.content.Context providerContext() {

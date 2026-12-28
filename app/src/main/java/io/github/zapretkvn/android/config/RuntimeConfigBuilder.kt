@@ -1,5 +1,6 @@
 package io.github.zapretkvn.android.config
 
+import io.github.zapretkvn.android.engines.failover.LineScopes
 import io.github.zapretkvn.android.profiles.NaiveKeyException
 import io.github.zapretkvn.android.slots.OwnApps
 import io.github.zapretkvn.android.slots.SlotDns
@@ -1181,6 +1182,8 @@ object RuntimeConfigBuilder {
         put("network", "udp")
         put("port", 443)
         put("action", "reject")
+        // Without it the core turns the refusal into silence after 50 of them in 30 s, and a browser with many tabs waits for each site.
+        put("no_drop", true)
     }
 
     /** Public IPv6 refused at once (see [RuntimeConfigOptions.ipv6Reject]); the same rule as Windows 0.9.12 `NaiveIpv6.Rule`. */
@@ -1200,6 +1203,7 @@ object RuntimeConfigBuilder {
             ),
         )
         put("action", "reject")
+        put("no_drop", true)
     }
 
     private fun hijackDnsRule(): JsonObject = buildJsonObject {
@@ -1461,7 +1465,7 @@ object RuntimeConfigBuilder {
         outbounds.map { element ->
             val outbound = element as? JsonObject ?: return@map element
             if (outbound.string("type") != NAIVE_TYPE) return@map element
-            NaiveRuntimeOutbound.of(outbound, path)
+            NaiveRuntimeOutbound.of(outbound, path, takesPackets = outbound.string("tag")?.let(LineScopes::takesPackets) == true)
         },
     )
 

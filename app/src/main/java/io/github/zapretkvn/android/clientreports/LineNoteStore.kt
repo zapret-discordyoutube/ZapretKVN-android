@@ -23,7 +23,7 @@ internal class LineNoteStore(private val file: File) {
         val key = urlHash(url)
         val notes = LinkedHashMap<String, LineNote>()
         // Two names with one tag: the careful one, a line that is only for the person's hand must not become an ordinary one.
-        if (serviceReply) ServerIdHeader.notes(headerValue).forEach { (name, note) -> notes.merge(ManagedProfileFactory.serverTag(name), note) { a, b -> if (a.byHand) a else b } }
+        if (serviceReply) ServerIdHeader.notes(headerValue).forEach { (name, note) -> notes.merge(ManagedProfileFactory.serverTag(name), note) { a, b -> (if (a.byHand) a else b).copy(packets = a.packets && b.packets) } }
         val current = load()
         val next = if (notes.isEmpty()) current - key else current + (key to notes)
         if (next != current) save(next)
@@ -45,7 +45,7 @@ internal class LineNoteStore(private val file: File) {
                 (tags as JsonObject).mapValues { (_, value) ->
                     val note = value as JsonObject
                     fun text(name: String) = (note[name] as? JsonPrimitive)?.contentOrNull.orEmpty()
-                    LineNote((note["by_hand"] as? JsonPrimitive)?.booleanOrNull == true, text("short"), text("full"))
+                    LineNote((note["by_hand"] as? JsonPrimitive)?.booleanOrNull == true, text("short"), text("full"), (note["udp"] as? JsonPrimitive)?.booleanOrNull == true)
                 }
             }
         }.getOrDefault(emptyMap())
@@ -58,7 +58,7 @@ internal class LineNoteStore(private val file: File) {
         val json = buildJsonObject {
             value.forEach { (url, tags) ->
                 put(url, buildJsonObject {
-                    tags.forEach { (tag, note) -> put(tag, buildJsonObject { put("by_hand", note.byHand); put("short", note.short); put("full", note.full) }) }
+                    tags.forEach { (tag, note) -> put(tag, buildJsonObject { put("by_hand", note.byHand); put("short", note.short); put("full", note.full); if (note.packets) put("udp", true) }) }
                 })
             }
         }

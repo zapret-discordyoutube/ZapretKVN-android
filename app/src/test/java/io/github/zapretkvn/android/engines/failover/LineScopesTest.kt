@@ -59,6 +59,19 @@ class LineScopesTest {
         assertNull(LineNoteStore(file).of(ru))
     }
 
+    /** The word of 2026-12-28 about UDP: a line without words has a note too, another protocol word is no UDP. */
+    @Test
+    fun `a line whose exit takes UDP says so and every other one does not`() {
+        val header = header(
+            """{"🇫🇮 Vdyirus":{"server_id":"b","product":"naive","udp":"uot2"},"🇩🇪 Titinothaha":{"server_id":"c","product":"naive","udp":"uot3"},"🇳🇱 Zosen":{"server_id":"d","product":"naive"}}""",
+        )
+        val file = File(temp.root, "notes.json")
+        LineNoteStore(file).update("https://x.example/a", true, header)
+        val store = LineNoteStore(file)
+        assertEquals(listOf(true, null, null), listOf("🇫🇮 Vdyirus", "🇩🇪 Titinothaha", "🇳🇱 Zosen").map { store.of(it)?.packets })
+        assertEquals(LineNote(false, "", "", packets = true), store.of("🇫🇮 Vdyirus"))
+    }
+
     @Test
     fun `the app never gives it to anybody even when nothing else is left`() {
         LineScopes.source = { it == ru }
