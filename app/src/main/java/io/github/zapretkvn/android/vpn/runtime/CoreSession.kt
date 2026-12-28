@@ -443,6 +443,9 @@ internal class CoreSession(
     private val silentLine = io.github.zapretkvn.outage.SilentLine()
     private var silentLineTag = ""
 
+    /** When the newest connection through the main server that got an answer was opened (epoch). */
+    val newestAnsweredAt: Long get() = silentLine.newestAnsweredAt
+
     /** From the snapshot this sampling already took (I6-05), so only while the screen is on. */
     private fun observeSilentLine(sample: RuntimeLog.FlowSample) {
         val (tag, _) = FailoverPlanner.reportedServer(profileConfig, runtimeSelections(), primaryGroupTag) ?: return

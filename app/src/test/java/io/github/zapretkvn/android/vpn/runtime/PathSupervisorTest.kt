@@ -38,6 +38,18 @@ class PathSupervisorTest {
         assertTrue(supervisor.onHint(timeout("a")) { plan("a") } is PathDecision.Probe)
     }
 
+    /** Emulator, 2026-12-28: a server died under a slow download; the data that was still on its way kept the line, and the next sign was not looked at for a minute. */
+    @Test
+    fun `data without an answer keeps the server and does not hide the next sign`() {
+        val probe = supervisor.onHint(timeout("a")) { plan("a") } as PathDecision.Probe
+        assertTrue(supervisor.onProbeResult(probe.episode, alive = true, plan("a"), emptyMap(), carries = true) is PathDecision.Ignore)
+        assertFalse(supervisor.busy)
+        assertTrue(supervisor.onHint(timeout("a")) { plan("a") } is PathDecision.Ignore)
+        now += 15_000 // three empty windows of the older rule
+        val next = supervisor.onHint(timeout("a")) { plan("a") } as PathDecision.Probe
+        assertTrue(supervisor.onProbeResult(next.episode, alive = false, plan("a"), emptyMap()) is PathDecision.Switch)
+    }
+
     @Test
     fun `dead probe switches to best latency candidate`() {
         val probe = supervisor.onHint(timeout("a")) { plan("a") } as PathDecision.Probe

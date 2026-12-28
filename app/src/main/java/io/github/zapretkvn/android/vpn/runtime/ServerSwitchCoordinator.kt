@@ -37,6 +37,7 @@ import io.github.zapretkvn.android.vpn.PathStatus
 import io.github.zapretkvn.android.vpn.VpnController
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import io.github.zapretkvn.outage.LineVerdict
 import io.github.zapretkvn.outage.OutageStep
 import io.github.zapretkvn.outage.OutageWatch
 import io.github.zapretkvn.outage.ServerCheck
@@ -159,6 +160,9 @@ internal class ServerSwitchCoordinator(
 
     /** The person picks another server while the current one is silent: if the pick fails, the silence is still there. */
     private var silentBeforeSelect = false
+
+    /** What a failed check of the line means: does data come meanwhile, has the silence lasted long enough. */
+    private val lineVerdict = LineVerdict()
 
     /** Пассивный детектор «подключено, но данные не идут»; без таймеров и своих запросов. */
     private val stallDetector = StallDetector()
@@ -424,15 +428,37 @@ internal class ServerSwitchCoordinator(
     private fun mainServerOf(session: CoreSession): String? =
         session.primaryGroupTag?.let { session.runtimeSelections()[it] }
 
-    private fun startProbe(session: CoreSession, decision: PathDecision.Probe, code: HysteriaFailureCode) {
+    private fun startProbe(session: CoreSession, decision: PathDecision.Probe, code: HysteriaFailureCode, suspected: StallEvent.Suspected? = null) {
         if (pathStatus == PathStatus.Ok) setPathStatus(session, PathStatus.Checking, "проверка связи")
         probeCode = code
         val beside = besideDownload
         runOperation(Operation.Probe) { previous ->
             previous?.cancelAndJoin()
             replaceStuckConnection(session, decision.serverId, beside)
-            val result = container.vpnLivenessProbe.check()
+            val result = judgeLine(session, suspected)
             postToActor { onProbeDone(session, decision.episode, result) }
+        }
+    }
+
+    /** The check of the line and, when it fails, what that means ([LineVerdict]). [suspected]: what started it; null = a complaint of the core. */
+    private suspend fun judgeLine(session: CoreSession, suspected: StallEvent.Suspected?): LivenessResult {
+        val early = suspected?.kind == StallKind.Waiting
+        val beside = suspected?.takeIf { it.kind == StallKind.NewUnanswered }
+        val unansweredSince = clock() - (beside?.silentForMillis ?: 0)
+        val unansweredSinceEpoch = epochClock() - (beside?.silentForMillis ?: 0)
+        suspend fun answer() = ask {
+            if (beside == null) lineVerdict.afterFailedCheck(clock(), early)
+            else lineVerdict.afterFailedCheckBesideDownload(clock(), unansweredSince, session.newestAnsweredAt >= unansweredSinceEpoch)
+        }
+        ask { lineVerdict.checkBegins(clock()) }
+        while (true) {
+            val result = container.vpnLivenessProbe.check()
+            if (result !is LivenessResult.Dead) return result
+            when (answer()) {
+                LineVerdict.Answer.Dead -> return result
+                LineVerdict.Answer.Carries -> return LivenessResult.Carries(result.detail)
+                LineVerdict.Answer.AskAgain -> delay(LineVerdict.PAUSE_MILLIS)
+            }
         }
     }
 
@@ -461,6 +487,7 @@ internal class ServerSwitchCoordinator(
             alive = result !is LivenessResult.Dead,
             plan = currentPlan(session),
             hints = latencyHints(session.profileId),
+            carries = result is LivenessResult.Carries,
         )
         when (result) {
             is LivenessResult.Alive -> {
@@ -470,6 +497,7 @@ internal class ServerSwitchCoordinator(
                 unansweredPick = null
                 setLinkLost(session, false, "сервер ответил на проверку")
             }
+            is LivenessResult.Carries -> onLineCarries(session, result)
             LivenessResult.Unknown -> {
                 timeline("VPN-сеть Android недоступна для проверки; переключения нет.")
                 if (pathStatus == PathStatus.Checking) setPathStatus(session, PathStatus.Ok, "проверка не выполнена")
@@ -486,6 +514,12 @@ internal class ServerSwitchCoordinator(
         }
         apply(session, decision, probeCode, (result as? LivenessResult.Dead)?.detail)
         besideDownload = null
+    }
+
+    private fun onLineCarries(session: CoreSession, result: LivenessResult.Carries) {
+        timeline("Проверка не получила ответа (${result.detail}), но через сервер идут данные: линия работает, переключения нет.")
+        unansweredPick = null
+        setLinkLost(session, false, "данные через сервер идут")
     }
 
     /**
@@ -665,8 +699,10 @@ internal class ServerSwitchCoordinator(
         // replay=1 отдаёт новому подписчику последний отсчёт, он может быть старым.
         if (!screenInteractive || clock() - sample.elapsedRealtimeMillis > StallDetector.MAX_GAP_MILLIS) {
             stallDetector.reset()
+            lineVerdict.reset()
             return
         }
+        lineVerdict.onSample(sample.proxyView().downlinkTotal, sample.elapsedRealtimeMillis)
         onStallEvent(session, stallDetector.onSample(sample))
     }
 
@@ -692,6 +728,7 @@ internal class ServerSwitchCoordinator(
     /** Сеть под сессией сменилась: окна детектора начинаются заново, антифлап тревог сохраняется. */
     fun onNetworkReplaced() {
         stallDetector.reset()
+        lineVerdict.reset()
         // The silence was measured on the network that is gone.
         sessions.active()?.takeIf { outage.silent && isCurrent(it) }?.let(::tryServer)
     }
@@ -727,7 +764,7 @@ internal class ServerSwitchCoordinator(
             runOperation(Operation.Probe) { previous ->
                 previous?.cancelAndJoin()
                 mainServerOf(session)?.let { replaceStuckConnection(session, it, event) }
-                val result = container.vpnLivenessProbe.check()
+                val result = judgeLine(session, event)
                 postToActor { onStandaloneProbeDone(session, result) }
             }
             return
@@ -737,7 +774,7 @@ internal class ServerSwitchCoordinator(
         when (decision) {
             is PathDecision.Probe -> {
                 timeline("${server(decision.serverId)}: проверка связи через текущий сервер.")
-                startProbe(session, decision, code)
+                startProbe(session, decision, code, event)
             }
             is PathDecision.Ignore -> timeline("Проверка связи не запущена: ${decision.reason ?: "сигнал заглушён"}.")
             else -> apply(session, decision, code)
@@ -752,6 +789,7 @@ internal class ServerSwitchCoordinator(
                 unansweredPick = null
                 setLinkLost(session, false, "сервер ответил на проверку")
             }
+            is LivenessResult.Carries -> onLineCarries(session, result)
             LivenessResult.Unknown -> {
                 timeline("VPN-сеть Android недоступна для проверки.")
                 if (outage.silent) holdAndWait(session)
@@ -1261,6 +1299,7 @@ internal class ServerSwitchCoordinator(
         unansweredPick = null
         silentBeforeSelect = false
         stallDetector.reset(keepCooldown = false)
+        lineVerdict.reset()
         pathStatus = PathStatus.Ok
         // Единый поток трафика сессии (CoreSession.trafficSamples) — единственный вход детектора.
         // Подписка живёт, пока сессия не сменится; отсчёты чужих сессий отсекает isCurrent.
@@ -1268,9 +1307,9 @@ internal class ServerSwitchCoordinator(
             val asked = "соединений без единого байта ответа: ${alarm.waiting.size} (адресов: ${alarm.destinations})"
             val seconds = alarm.silentForMillis / 1_000
             val event = if (alarm.lineCarries) {
-                StallEvent.Suspected(StallKind.NewUnanswered, "$asked, за $seconds с не ответило ни одно новое, старая загрузка идёт", alarm.waiting)
+                StallEvent.Suspected(StallKind.NewUnanswered, "$asked, за $seconds с не ответило ни одно новое, старая загрузка идёт", alarm.waiting, alarm.silentForMillis)
             } else {
-                StallEvent.Suspected(StallKind.Waiting, "$asked, вниз ничего нет $seconds с", alarm.waiting)
+                StallEvent.Suspected(StallKind.Waiting, "$asked, вниз ничего нет $seconds с", alarm.waiting, alarm.silentForMillis)
             }
             postToActor { if (isCurrent(session) && screenInteractive) onStallEvent(session, event) }
         }

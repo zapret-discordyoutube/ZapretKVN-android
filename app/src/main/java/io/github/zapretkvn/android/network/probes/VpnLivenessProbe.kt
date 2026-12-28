@@ -19,6 +19,9 @@ internal sealed interface LivenessResult {
 
     data class Dead(val detail: String) : LivenessResult
 
+    /** The check got no answer, but data comes through the line meanwhile ([io.github.zapretkvn.outage.LineVerdict]): it is alive. */
+    data class Carries(val detail: String) : LivenessResult
+
     /** VPN-сеть Android недоступна: о сервере это ничего не говорит. */
     data object Unknown : LivenessResult
 }

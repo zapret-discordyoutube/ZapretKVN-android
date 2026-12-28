@@ -139,20 +139,22 @@ internal class PathSupervisor(
 
     /**
      * Результат пробы текущего сервера. [plan] — план на момент результата:
-     * за время пробы сервер мог смениться.
+     * за время пробы сервер мог смениться. [carries]: the check itself got no answer, only data came meanwhile. That keeps the line now and
+     * promises nothing for the next minute (a download may have lived on what was already on its way), so the next sign is checked again soon.
      */
     fun onProbeResult(
         episode: Long,
         alive: Boolean,
         plan: FailoverPlan?,
         hints: Map<String, LatencyHint>,
+        carries: Boolean = false,
     ): PathDecision {
         val probing = state as? State.Probing
         if (probing == null || probing.episode != episode) return PathDecision.Ignore("stale probe")
         val now = monotonicMillis()
         if (alive) {
             state = State.Idle
-            mutedUntil[probing.serverId] = now + FALSE_ALARM_MUTE_MILLIS
+            mutedUntil[probing.serverId] = now + if (carries) CARRIES_MUTE_MILLIS else FALSE_ALARM_MUTE_MILLIS
             strikes.remove(probing.serverId)
             return PathDecision.Ignore("false alarm")
         }
@@ -324,6 +326,9 @@ internal class PathSupervisor(
 
         /** Сервер ответил на пробу: подсказки о нём не проверяются снова столько времени. */
         const val FALSE_ALARM_MUTE_MILLIS = 60_000L
+
+        /** Only data came, the check had no answer: long enough that the complaints of the core do not start check after check. */
+        const val CARRIES_MUTE_MILLIS = 10_000L
 
         /** Строки лога покинутого сервера ещё приходят сразу после переключения. */
         const val COMMIT_FENCE_MILLIS = 2_000L

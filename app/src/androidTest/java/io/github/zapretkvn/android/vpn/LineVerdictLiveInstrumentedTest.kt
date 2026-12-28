@@ -1,0 +1,258 @@
+package io.github.zapretkvn.android.vpn
+
+import android.Manifest
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.net.Uri
+import android.os.Build
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import io.github.zapretkvn.android.AppContainer
+import io.github.zapretkvn.android.ZapretApplication
+import io.github.zapretkvn.android.importer.ImportCandidate
+import io.github.zapretkvn.android.importer.ImportParser
+import io.github.zapretkvn.android.profiles.ManagedProfileFactory
+import io.github.zapretkvn.android.profiles.ProfileSource
+import java.io.FileInputStream
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.concurrent.thread
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/**
+ * 2026-12-28: a line that works must not be called dead. REAL data: two VLESS servers of the real test subscription
+ * (`/data/local/tmp/kvn-test-sub-body`, never printed), the first one through `scripts/silent-server-relay.py` on the emulator's host, which can
+ * stop the bytes for a while, or keep only the new connections without an answer. The second one is where the app would go.
+ */
+@RunWith(AndroidJUnit4::class)
+class LineVerdictLiveInstrumentedTest {
+    private val context: Context = InstrumentationRegistry.getInstrumentation().targetContext
+    private val container: AppContainer = (context.applicationContext as ZapretApplication).container
+    private var profileId: String? = null
+    private val stop = AtomicBoolean(false)
+    private val programs = mutableListOf<Thread>()
+
+    private fun shell(command: String): String =
+        InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(command).use { fd ->
+            FileInputStream(fd.fileDescriptor).use { it.readBytes().toString(Charsets.UTF_8).trim() }
+        }
+
+    private fun relay(command: String): String? {
+        val manager = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        @Suppress("DEPRECATION")
+        val under = manager.allNetworks.filter { manager.getNetworkCapabilities(it)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == false }
+        return under.firstNotNullOfOrNull { network ->
+            runCatching {
+                network.socketFactory.createSocket(HOST, CONTROL_PORT).use { socket ->
+                    socket.soTimeout = 5_000
+                    socket.getOutputStream().write("$command\n".toByteArray())
+                    socket.getInputStream().bufferedReader().readLine()
+                }
+            }.getOrNull()
+        }
+    }
+
+    private fun program(method: String, arg: String) =
+        context.contentResolver.call(Uri.parse("content://" + ControlTrafficProvider.AUTHORITY), method, arg, null)
+
+    private fun page(url: String, seconds: Int = 8): Boolean =
+        program(ControlTrafficProvider.METHOD_HTTPS, "$url ${seconds * 1_000}")?.getBoolean(ControlTrafficProvider.RESULT_SUCCESS) == true
+
+    @Before
+    fun allowVpn() {
+        assumeTrue("no real subscription body", shell("cat /data/local/tmp/kvn-test-sub-body").length > 100)
+        assumeTrue("no relay on the emulator's host", relay("open") == "ok")
+        shell("appops set ${context.packageName} ACTIVATE_VPN allow")
+        shell("svc power stayon true")
+        shell("input keyevent KEYCODE_WAKEUP")
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) shell("pm grant ${context.packageName} ${Manifest.permission.POST_NOTIFICATIONS}")
+    }
+
+    @After
+    fun restore() {
+        stop.set(true)
+        relay("open")
+        programs.forEach { it.join(20_000) }
+        runBlocking {
+            if (container.vpnController.state.value !is VpnConnectionState.Stopped) {
+                container.vpnController.stop()
+                withTimeout(20_000) { container.vpnController.state.first { it is VpnConnectionState.Stopped } }
+            }
+            profileId?.let { container.profileStore.delete(it) }
+        }
+        shell("appops set ${context.packageName} ACTIVATE_VPN default")
+    }
+
+    /** Nothing passes for 21 s, as on a phone between two cells, and then goes on. */
+    @Test
+    fun aPauseOfTwentySecondsIsNoDeadServer() = runBlocking<Unit> {
+        val server = connect()
+        browse(download = true)
+        watch(10_000, "before")
+        assertEquals("ok", relay("freeze"))
+        watch(21_000, "frozen")
+        assertEquals("ok", relay("thaw"))
+        watch(20_000, "after")
+        stays(server, "pause")
+        assertTrue("no page after the pause", (1..3).any { page(PAGES[0]) })
+    }
+
+    /** A full line: the download goes on, no new request is answered for 18 s, then the pages open again. */
+    @Test
+    fun newRequestsThatWaitBesideADownloadAreNoDeadServer() = runBlocking<Unit> {
+        val server = connect(single = true)
+        browse(download = true)
+        watch(10_000, "before")
+        assertEquals("ok", relay("hush"))
+        val before = downloadedNow()
+        watch(18_000, "hushed")
+        assertEquals("ok", relay("speak"))
+        watch(25_000, "after")
+        stays(server, "hush")
+        assertTrue("the download did not go on, nothing is proven", downloadedNow() - before > 1_000_000)
+    }
+
+    /** Nothing new is answered any more, though the old download goes on: the pages need another server, the download ends where it began. */
+    @Test
+    fun aServerThatAnswersNothingNewIsLeftAndTheDownloadGoesOn() = runBlocking<Unit> {
+        val server = connect(single = true)
+        browse(download = true)
+        watch(10_000, "before")
+        assertEquals("ok", relay("hush"))
+        val began = System.currentTimeMillis()
+        while (selected() == server && System.currentTimeMillis() - began < 90_000) delay(250)
+        val left = System.currentTimeMillis() - began
+        lines().forEach { log("silent for new: $it") }
+        log("silent for new: left after $left ms")
+        assertTrue("not left", selected() != server)
+        assertTrue("left after $left ms, before it was asked again", left > 20_000)
+        val before = downloadedNow()
+        delay(10_000)
+        assertTrue("no page through the other server", (1..8).any { page(PAGES[0]) || run { delay(2_000); false } })
+        log("silent for new: ${(downloadedNow() - before) / 1_024} KB of the download after the change")
+        assertTrue("the download was cut", downloadedNow() - before > 500_000 && downloads.get() == 1)
+    }
+
+    /** The bytes never come back: the other server takes over. */
+    @Test
+    fun aServerThatStaysSilentIsStillLeft() = runBlocking<Unit> {
+        val server = connect()
+        browse(download = true)
+        watch(10_000, "before")
+        assertEquals("ok", relay("freeze"))
+        val began = System.currentTimeMillis()
+        // The slow download lives on what is already on its way: the silence begins with its last byte.
+        var bytes = downloadedNow()
+        var last = began
+        while (selected() == server && System.currentTimeMillis() - began < 90_000) {
+            delay(250)
+            downloadedNow().let { if (it != bytes) { bytes = it; last = System.currentTimeMillis() } }
+        }
+        log("dead: the last byte ${last - began} ms after the cut, left ${System.currentTimeMillis() - last} ms after it")
+        lines().forEach { log("dead: $it") }
+        assertTrue("the dead server was not left", selected() != server)
+        log("dead: left after ${System.currentTimeMillis() - began} ms")
+        val report = withTimeout(10_000) { container.clientReporter.failureReport.first { it != null } }!!
+        assertTrue("the report calls a dead session a failed start", report.running)
+        assertTrue("no page through the other server", (1..8).any { page(PAGES[0]) || run { delay(2_000); false } })
+        log("dead: the page came ${System.currentTimeMillis() - began} ms after the silence began")
+    }
+
+    /** What happened meanwhile, every 5 s: bytes through the proxy, connections to the relay, the state of the path. */
+    private suspend fun watch(millis: Long, name: String) {
+        val until = System.currentTimeMillis() + millis
+        while (System.currentTimeMillis() < until) {
+            delay(minOf(5_000L, maxOf(1L, until - System.currentTimeMillis())))
+            log("$name: ${downloadedNow() / 1_024} KB, relay ${relay("count")}, ${container.vpnController.pathStatus.value}, on ${selected()}, pages ${pages.get()} of ${asked.get()}, screen ${(context.getSystemService(Context.POWER_SERVICE) as android.os.PowerManager).isInteractive}")
+        }
+    }
+
+    private fun stays(server: String, name: String) {
+        lines().forEach { log("$name: $it") }
+        io.github.zapretkvn.android.diagnostics.RuntimeLog.tailLines(60_000).filter { "закрыт" !in it }.takeLast(12).forEach { log("journal: " + it.replace(HIDE, "<x>").take(200)) }
+        assertEquals("the working server was left", server, selected())
+        assertNull("the service was told about a working server", container.clientReporter.failureReport.value)
+        assertTrue("the person was told that the VPN does not work", container.vpnController.pathStatus.value != PathStatus.Lost)
+        assertTrue("no alarm at all, nothing is proven", lines().any { "Подозрение на обрыв" in it })
+    }
+
+    private val downloads = java.util.concurrent.atomic.AtomicInteger()
+    private val asked = java.util.concurrent.atomic.AtomicInteger()
+    private val pages = java.util.concurrent.atomic.AtomicInteger()
+
+    private fun lines(): List<String> = io.github.zapretkvn.android.diagnostics.RuntimeLog.tailLines(400_000)
+        .filter { line -> WORDS.any { it in line } }.takeLast(14).map { it.replace(HIDE, "<x>").takeLast(220) }
+
+    private fun selected(): String = container.vpnController.selectorGroups.value.let { groups -> groups.firstOrNull { it.primary } ?: groups.firstOrNull() }?.selected.orEmpty()
+
+    private fun downloadedNow(): Long = program(ControlTrafficProvider.METHOD_DOWNLOADED, "")?.getLong(ControlTrafficProvider.RESULT_BYTES) ?: 0
+
+    /** Two or three programs: a slow download and pages of several sites, asked again and again. */
+    private fun browse(download: Boolean) {
+        if (download) programs += thread { while (!stop.get()) { downloads.incrementAndGet(); runCatching { program(ControlTrafficProvider.METHOD_DOWNLOAD, "$FILE 150000") } } }
+        repeat(6) { index -> programs += thread { while (!stop.get()) { asked.incrementAndGet(); if (runCatching { page(PAGES[index % PAGES.size], 15) }.getOrDefault(false)) pages.incrementAndGet(); Thread.sleep(700) } } }
+    }
+
+    /** The tag of the server the profile is on. [single]: a line that opens a connection for every request (XHTTP puts them all into one). */
+    private suspend fun connect(single: Boolean = false): String {
+        val body = shell("cat /data/local/tmp/kvn-test-sub-body")
+        val text = if ("://" in body) body else String(android.util.Base64.decode(body, android.util.Base64.DEFAULT))
+        io.github.zapretkvn.android.diagnostics.RuntimeLog.clear() // only what this test does counts
+        container.appSelectionStore.replaceAllowlist(setOf(InstrumentationRegistry.getInstrumentation().context.packageName))
+        container.profileStore.initialize()
+        container.vpnController.setDiagnosticsVisible(true)
+        val real = text.lines().map(String::trim).filter { it.startsWith("vless://") && "sni=" in it }
+            .distinctBy { Regex("@([^:/?#]+):").find(it)?.groupValues?.get(1) }.take(8)
+        for (index in 0 until real.size - 1) {
+            relay("open")
+            assertEquals("ok", relay("target " + Regex("@([^:/?#]+:\\d+)").find(real[index])!!.groupValues[1]))
+            val first = Regex("@[^:/?#]+:\\d+").replaceFirst(real[index], "@$HOST:$SERVER_PORT").substringBefore('#') + "#first"
+            val second = real[index + 1].substringBefore('#') + "#second"
+            val servers = listOf(first, second).map { (ImportParser.parse(it, ProfileSource.Link) as ImportCandidate.Managed).servers.single() }
+            val profile = container.profileStore.create("line verdict", ManagedProfileFactory.subscription(servers), ProfileSource.RawJson)
+            profileId?.let { container.profileStore.delete(it) }
+            profileId = profile.id
+            container.uiSettingsStore.setActiveProfile(profile.id)
+            val before = container.vpnController.state.value
+            container.vpnController.start(profile.id)
+            val state = withTimeout(90_000) { container.vpnController.state.first { it != before && (it is VpnConnectionState.Connected || it is VpnConnectionState.Error) } }
+            delay(2_000)
+            val count = relay("count")
+            log("line ${index + 1}: ${state is VpnConnectionState.Connected}, on ${selected()}, connections through the relay: $count")
+            if (state is VpnConnectionState.Connected && "first" in selected() && (1..5).any { page(PAGES[0]) }) {
+                val opened = relay("count")!!.toInt()
+                val answered = (1..4).count { page(PAGES[0]) }
+                val each = relay("count")!!.toInt() - opened >= answered
+                log("line ${index + 1}: $answered pages, a connection for each: $each")
+                if (answered >= 3 && (each || !single)) return selected()
+            }
+            container.vpnController.stop()
+            withTimeout(20_000) { container.vpnController.state.first { it is VpnConnectionState.Stopped || it is VpnConnectionState.Error } }
+            delay(3_000)
+        }
+        error("no line of the subscription connected through the relay")
+    }
+
+    private fun log(text: String) = android.util.Log.i("LineVerdict", text)
+
+    private companion object {
+        const val HOST = "10.0.2.2"
+        const val SERVER_PORT = 28443
+        const val CONTROL_PORT = 28444
+        const val FILE = "https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip"
+        val PAGES = listOf("https://cp.cloudflare.com/generate_204", "https://www.gstatic.com/generate_204", "https://www.google.com/generate_204")
+        val HIDE = Regex("«[^»]*»|[0-9a-fA-F:.]{7,}|[\\w-]+(\\.[\\w-]+)+")
+        val WORDS = listOf("Подозрение на обрыв", "Проверка не получила", "для них открыто новое", "ложная тревога", "не отвечает", "переключение на")
+    }
+}

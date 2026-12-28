@@ -34,6 +34,10 @@ class SilentLine(
     private var lastDownAt = 0L
     private var alarmAt = 0L
 
+    /** When the newest connection that got an answer was opened: whether anything new is answered after an alarm ([LineVerdict]). */
+    @Volatile var newestAnsweredAt = 0L
+        private set
+
     /** Another line, another network, the screen was off: what was seen says nothing any more. The pause between alarms stays. */
     fun reset() {
         seen.clear()
@@ -50,7 +54,10 @@ class SilentLine(
         seen.clear()
         flows.forEach { if (it.closedAt == 0L) seen[it.id] = it.downlink }
         if (first || came >= NOISE_BYTES) lastDownAt = now
-        flows.forEach { recent[it.id] = it }
+        flows.forEach {
+            recent[it.id] = it
+            if (it.downlink > 0 && it.createdAt > newestAnsweredAt) newestAnsweredAt = it.createdAt
+        }
         recent.values.removeAll { now - it.createdAt > NEW_MILLIS }
         if (first || (alarmAt != 0L && now - alarmAt in 0 until cooldownMillis)) return null
         return (nothingComes(flows, previousAt, now) ?: nothingNewIsAnswered(now))?.also { alarmAt = now }

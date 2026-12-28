@@ -26,6 +26,12 @@ public final class ControlTrafficProvider extends ContentProvider {
     public static final String METHOD_TCP_BULK = "tcp-bulk";
     public static final String METHOD_UDP_ECHO = "udp-echo";
     public static final String METHOD_HTTPS = "https-generate-204";
+    /** «URL MILLIS»: a download that goes on slowly (about 200 KB/s) for so long; RESULT_BYTES tells how much came. */
+    public static final String METHOD_DOWNLOAD = "download";
+    public static final String RESULT_BYTES = "bytes";
+    /** RESULT_BYTES of every download so far, also of one that still goes on. */
+    public static final String METHOD_DOWNLOADED = "downloaded";
+    private static final java.util.concurrent.atomic.AtomicLong DOWNLOADED = new java.util.concurrent.atomic.AtomicLong();
     public static final String METHOD_REVOKE_START = "revoke-start";
     public static final String METHOD_REVOKE_STOP = "revoke-stop";
     public static final String RESULT_UID = "uid";
@@ -67,6 +73,12 @@ public final class ControlTrafficProvider extends ContentProvider {
                     break;
                 case METHOD_HTTPS:
                     httpsGenerate204(arg);
+                    break;
+                case METHOD_DOWNLOAD:
+                    result.putLong(RESULT_BYTES, download(arg));
+                    break;
+                case METHOD_DOWNLOADED:
+                    result.putLong(RESULT_BYTES, DOWNLOADED.get());
                     break;
                 case METHOD_REVOKE_START:
                     providerContext().startForegroundService(
@@ -225,6 +237,27 @@ public final class ControlTrafficProvider extends ContentProvider {
         } finally {
             connection.disconnect();
         }
+    }
+
+    private long download(String arg) throws Exception {
+        String[] fields = arg.split(" ");
+        long until = System.currentTimeMillis() + Long.parseLong(fields[1]);
+        HttpURLConnection connection = (HttpURLConnection) new URL(fields[0]).openConnection();
+        connection.setConnectTimeout(TIMEOUT_MILLIS);
+        connection.setReadTimeout(60_000);
+        long total = 0;
+        try (java.io.InputStream input = connection.getInputStream()) {
+            byte[] buffer = new byte[32 * 1024];
+            int count;
+            while (System.currentTimeMillis() < until && (count = input.read(buffer)) > 0) {
+                total += count;
+                DOWNLOADED.addAndGet(count);
+                Thread.sleep(Math.max(1, count / 200));
+            }
+        } finally {
+            connection.disconnect();
+        }
+        return total;
     }
 
     private android.content.Context providerContext() {

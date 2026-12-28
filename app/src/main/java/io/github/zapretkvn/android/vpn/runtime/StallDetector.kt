@@ -17,7 +17,7 @@ internal enum class StallKind {
 
 internal sealed interface StallEvent {
     /** Накопились пассивные признаки: пора сделать одну проверку через текущий сервер. */
-    data class Suspected(val kind: StallKind, val detail: String, val waiting: List<String> = emptyList()) : StallEvent
+    data class Suspected(val kind: StallKind, val detail: String, val waiting: List<String> = emptyList(), val silentForMillis: Long = 0) : StallEvent
 
     /** Входящий трафик заметно пошёл: прежняя тревога о потере связи больше не нужна. */
     data object Recovered : StallEvent
