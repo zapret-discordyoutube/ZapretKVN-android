@@ -103,8 +103,9 @@ fun ServersRoute(deps: AppDependencies, nav: AppNavigation, padding: PaddingValu
     val serviceNotes = remember(types, marksRevision, shownAgain, groupsForUi) { serviceNotes(types, lines, System.currentTimeMillis()) }
     // The words come with the list itself (also with an unchanged one): read again when the profiles or the marks changed.
     val lineNotes = remember(types, marksRevision, shownAgain, state.profiles) { types.keys.mapNotNull { tag -> LineScopes.words(tag)?.let { tag to it } }.toMap() }
+    val packets = remember(types, marksRevision, shownAgain, state.profiles) { types.filterValues { it == "naive" }.keys.associateWith(LineScopes::takesPackets) }
     val ui = remember(
-        serviceNotes, lineNotes,
+        serviceNotes, lineNotes, packets,
         state.profiles, activeId, state.serverSummaries, savedLatency,
         groupsForUi, live, state.hideActiveAddresses, hostCountries, favorites,
         state.refreshableProfileIds, state.settings.subscriptionAutoUpdateHours, state.serviceProfileIds, state.providerInfo,
@@ -133,6 +134,7 @@ fun ServersRoute(deps: AppDependencies, nav: AppNavigation, padding: PaddingValu
             },
             serviceNotes = serviceNotes,
             lineNotes = lineNotes,
+            packets = packets,
         )
     }
 

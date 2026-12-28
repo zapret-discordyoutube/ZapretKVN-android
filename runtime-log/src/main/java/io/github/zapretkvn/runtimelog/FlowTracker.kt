@@ -66,7 +66,8 @@ data class FlowLine(val level: Int, val text: String)
  * Строки:
  * - закрытый поток: имя, сеть, приложение, время жизни, байты вверх и вниз (итоги из ядра);
  * - на каждый снимок: сколько потоков живо, сколько пришло за окно и топ потоков по входящему;
- * - потоки старше [waitingAfterMillis], которые за окно отправили данные и ничего не получили («ждут ответ»).
+ * - потоки старше [waitingAfterMillis], которые за окно отправили данные и ничего не получили («ждут ответ»), и любой поток, чей
+ *   последний запрос дольше [SLOW_ANSWER_MILLIS] без первого байта; сколько он ждёт, написано рядом (2026-12-28, провалы стрима).
  *   Это описание, а не приговор: молчащий поток может ждать, пока плеер доберёт буфер.
  */
 class FlowTracker(
@@ -79,6 +80,7 @@ class FlowTracker(
         var downlink = 0L
         var windowUp = 0L
         var windowDown = 0L
+        val unanswered: Long get() = snap.times?.unansweredMillis ?: 0L
         val name: String get() = snap.domain.ifBlank { snap.destination }.ifBlank { "?" }
     }
 
@@ -151,16 +153,18 @@ class FlowTracker(
                     "${it.name} ${it.snap.network} ↓${formatBytes(it.windowDown)} (${ageOf(it, nowMillis)}$grade)"
                 },
         )
+        // Запрос, который уже секунду без единого байта, называется и в молодом потоке: по этому видно, стоял сервер или плеер ничего не просил.
         val waiting = flows.values.filter {
             it.windowUp > 0 && it.windowDown == 0L && it.snap.createdAtEpochMillis > 0 &&
-                nowMillis - it.snap.createdAtEpochMillis >= waitingAfterMillis
-        }.sortedByDescending { it.windowUp }
+                nowMillis - it.snap.createdAtEpochMillis >= waitingAfterMillis || it.unanswered >= SLOW_ANSWER_MILLIS
+        }.sortedWith(compareByDescending<State> { it.unanswered }.thenByDescending { it.windowUp })
         if (waiting.isNotEmpty()) {
             result += FlowLine(
                 3,
                 "ждут ответ (${waiting.size}): " + waiting.take(topN).joinToString(", ") {
                     "${it.name} ${it.snap.network} жив ${formatDuration(nowMillis - it.snap.createdAtEpochMillis)}, " +
-                        "вверх ${formatBytes(it.windowUp)}, всего вниз ${formatBytes(it.downlink)}"
+                        "вверх ${formatBytes(it.windowUp)}, всего вниз ${formatBytes(it.downlink)}" +
+                        if (it.unanswered > 0) ", запрос без ответа ${formatDuration(it.unanswered)}" else ""
                 },
             )
         }
@@ -185,6 +189,9 @@ class FlowTracker(
         if (state.snap.createdAtEpochMillis > 0) "жив " + formatDuration(nowMillis - state.snap.createdAtEpochMillis) else "?"
 
     companion object {
+        /** Дольше этого запрос без первого байта попадает в «ждут ответ». */
+        const val SLOW_ANSWER_MILLIS = 1_000L
+
         fun formatBytes(bytes: Long): String = when {
             bytes < 1_024 -> "${bytes}Б"
             bytes < 1_024 * 1_024 -> String.format(Locale.ROOT, "%.0fКБ", bytes / 1_024.0)

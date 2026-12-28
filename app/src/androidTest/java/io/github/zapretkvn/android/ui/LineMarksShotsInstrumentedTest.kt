@@ -103,6 +103,10 @@ class LineMarksShotsInstrumentedTest {
             }
             sheet(rows[5], null)
             save("$theme-line-leaving")
+            for (goes in listOf(false, true)) {
+                sheet(rows[6].copy(kind = "NaiveProxy", packets = goes), null)
+                save("$theme-line-udp-${if (goes) "goes" else "refused"}")
+            }
             sheet(rows[4], null)
             save("$theme-complaint")
             composeRule.onNodeWithTag("complaint-resource").performClick()

@@ -210,6 +210,8 @@ data class ServerRowUi(
     val note: String? = null,
     /** The same in full, for the page of the line. */
     val noteFull: String? = null,
+    /** NaiveProxy only: whether UDP goes through the line (the word of the service about its exit); null = another protocol, nothing to say. */
+    val packets: Boolean? = null,
     /** «VLESS gRPC TLS»: the protocol with its transport (owner 2026-12-25: it has a place of its own and is not written into the name). [protocol] stays the short word the folders are made by. */
     val kind: String = protocol,
 )
@@ -256,6 +258,11 @@ fun List<ServerGroupUi>.withService(notes: Map<String, ServiceNoteUi?>): List<Se
 /** Rows with the words of the service about where the line leads ([notes]: tag → short and full words). */
 fun List<ServerGroupUi>.withNotes(notes: Map<String, Pair<String, String>>): List<ServerGroupUi> = if (notes.isEmpty()) this else map { group ->
     group.copy(rows = group.rows.map { row -> notes[row.tag]?.let { (short, full) -> row.copy(note = short.ifEmpty { null }, noteFull = full, a11y = "${row.a11y}, $short") } ?: row })
+}
+
+/** NaiveProxy rows with the word about UDP ([packets]: tag → goes through); it stands on the page of the line. */
+fun List<ServerGroupUi>.withPackets(packets: Map<String, Boolean>): List<ServerGroupUi> = if (packets.isEmpty()) this else map { group ->
+    group.copy(rows = group.rows.map { row -> packets[row.tag]?.let { row.copy(packets = it) } ?: row })
 }
 
 /** Rows with the full kind of their line ([kinds]: tag → «VLESS gRPC TLS»), found by the search too. */
@@ -1378,6 +1385,8 @@ fun buildServersUi(
     serviceNotes: Map<String, ServiceNoteUi?> = emptyMap(),
     /** Where a line leads, in the words of the service ([withNotes]). */
     lineNotes: Map<String, Pair<String, String>> = emptyMap(),
+    /** NaiveProxy lines → whether UDP goes through ([withPackets]). */
+    packets: Map<String, Boolean> = emptyMap(),
 ): ServersUi {
     if (profiles.isEmpty()) return ServersUi.Empty
     val profile = profiles.firstOrNull { it.id == activeProfileId } ?: return ServersUi.NoActive
@@ -1390,7 +1399,7 @@ fun buildServersUi(
                 summary, savedLatency[profile.id].orEmpty(), hideAddresses, nowEpochMillis, hostCountries,
             )
         else -> emptyList()
-    }.withFavorites(favorites).withSpeeds(speeds).withService(serviceNotes).withNotes(lineNotes)
+    }.withFavorites(favorites).withSpeeds(speeds).withService(serviceNotes).withNotes(lineNotes).withPackets(packets)
         .withKinds(summary?.groups.orEmpty().flatMap { it.options }.associate { it.tag to it.kind })
     val autoUpdateLabel = autoUpdate?.takeIf { profile.id in subscriptionIds }
     if (groups.isEmpty()) {

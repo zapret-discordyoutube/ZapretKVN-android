@@ -89,6 +89,14 @@ fun ServerLineSheet(
             Text(row.kind, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         row.noteFull?.let { Text(it, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("server-line-note-full")) }
+        row.packets?.let { goes ->
+            Text(
+                if (goes) "UDP проходит: звонки и игры идут через этот сервер."
+                else "UDP не проходит. Сайты и видео открываются по TCP, а звонки и игры могут не соединиться.",
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.testTag("server-line-udp"),
+            )
+        }
         row.service?.let { ServiceState(it) }
         if (progress != null) {
             val answer = complaintAnswer(progress, row.service)

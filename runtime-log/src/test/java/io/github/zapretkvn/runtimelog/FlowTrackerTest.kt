@@ -95,6 +95,20 @@ class FlowTrackerTest {
         assertTrue(waiting, "fine.example" !in waiting && "вверх 4КБ" in waiting)
     }
 
+    /** 2026-12-28, a stream that stood still for seconds: did the server keep a request or did the player ask for nothing? */
+    @Test
+    fun `a request without the first byte is named with its wait also in a young flow`() {
+        val asked = measured.copy(pendingMillis = 2_400, gotBytes = 0)
+        val answered = measured.copy(pendingMillis = 2_400, gotBytes = 900)
+        val lines = FlowTracker(waitingAfterMillis = 10_000).onSnapshot(
+            6_000,
+            listOf(snap("a", up = 900, down = 50).copy(times = asked), snap("b", domain = "fine.example", up = 900, down = 50).copy(times = answered)),
+            emptyList(),
+        )
+        val waiting = lines.single { it.level == 3 }.text
+        assertTrue(waiting, waiting.startsWith("ждут ответ (1): rr2.sn-x.googlevideo.com") && waiting.endsWith("запрос без ответа 2.4с"))
+    }
+
     @Test
     fun `a young silent flow is not reported as waiting`() {
         val tracker = FlowTracker(waitingAfterMillis = 10_000)

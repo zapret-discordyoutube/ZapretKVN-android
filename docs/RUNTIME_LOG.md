@@ -163,7 +163,7 @@ traffic sample (about every 5 s, only while the screen is on or diagnostics are 
   2 KB, down 1.0 MB") for every closed flow;
 - `потоки: живых N, за окно вверх …, вниз …; топ по входящему: <name> tcp ↓3.0МБ (жив 8.2с), …` ("flows: N
   alive, in the window up …, down …; top by incoming: …") for every snapshot;
-- `ждут ответ (N): <name> tcp жив 40.0с, вверх 4КБ, всего вниз 12КБ` ("waiting for an answer (N): …", level 3)
+- `ждут ответ (N): <name> tcp жив 40.0с, вверх 4КБ, всего вниз 12КБ, запрос без ответа 2.4с` ("waiting for an answer (N): …", level 3; the last part, since 0.7.41, is how long the last request is without its first byte, and any flow that waits longer than 1 s is named, also a young one)
   for flows older than 10 s that sent data during the window and received nothing. This is a description,
   not a verdict: a flow may be waiting while the player fills its buffer.
 
