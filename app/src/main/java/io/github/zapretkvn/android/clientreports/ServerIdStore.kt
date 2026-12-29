@@ -35,6 +35,7 @@ internal class ServerIdStore(private val file: File, private val legacy: File? =
         repeated.forEach(byTag::remove)
         val current = load()
         val next = if (byTag.isEmpty()) current - key else current + (key to byTag)
+        current[key]?.let { old -> before = before + old.filterKeys { it !in byTag } }
         if (next != current) save(next)
     }
 
@@ -45,6 +46,13 @@ internal class ServerIdStore(private val file: File, private val legacy: File? =
      */
     @Volatile
     private var atStart: Map<String, Map<String, ServerRef>> = emptyMap()
+
+    /** What the rows that left a subscription were, for the life of the process ([lineBefore]). */
+    @Volatile
+    private var before: Map<String, ServerRef> = emptyMap()
+
+    /** The line of a row that is in the list or was there until the last refresh. */
+    fun lineBefore(tag: String): ServerRef? = load().values.firstNotNullOfOrNull { it[tag] } ?: before[tag]
 
     /** A connection begins: its profile is read right after this. */
     fun sessionStarts() {

@@ -19,6 +19,12 @@ internal object LineScopes {
     @Volatile
     var packets: (String) -> Boolean = { false }
 
+    /** The line of the service behind a tag, one that has just left the list too: exit and entry; null = not ours or unknown. */
+    @Volatile
+    var line: (String) -> Pair<String, String>? = { null }
+
+    fun lineOf(tag: String): Pair<String, String>? = runCatching { line(tag) }.getOrNull()
+
     fun takesPackets(tag: String): Boolean = runCatching { packets(tag) }.getOrDefault(false)
 
     fun onlyByHand(tag: String): Boolean = runCatching { source(tag) }.getOrDefault(false)

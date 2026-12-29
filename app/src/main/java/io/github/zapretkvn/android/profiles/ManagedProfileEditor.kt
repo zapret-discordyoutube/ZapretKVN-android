@@ -125,9 +125,28 @@ object ManagedProfileEditor {
         if (sameName != null) return sameName.tag
         val legacy = ManagedProfileFactory.legacyStableTags(servers).indexOf(oldSelected)
         if (legacy >= 0) return fresh[legacy].tag
-        val address = oldOutbound?.serverAddress() ?: return null
-        return fresh.singleOrNull { it.outbound.serverAddress() == address }?.tag
+        oldOutbound?.serverAddress()?.let { address -> fresh.singleOrNull { it.outbound.serverAddress() == address } }?.let { return it.tag }
+        return inPlaceOf(oldSelected, fresh.map(ManagedProfileFactory.TaggedServer::tag))
     }
+
+    /**
+     * The chosen row is gone from the subscription (2026-12-29: the app silently took the first row, perhaps in another country). In its place: the same line
+     * of the service (exit and entry) in another form, the same exit through another entry, the same country; null = nothing like it, and the person is told.
+     * A line only the person may choose is never taken. The same order as Windows `Library.InPlaceOf`.
+     */
+    internal fun inPlaceOf(gone: String, tags: List<String>): String? {
+        val free = tags.filterNot(LineScopes::onlyByHand)
+        LineScopes.lineOf(gone)?.let { line ->
+            free.firstOrNull { LineScopes.lineOf(it) == line }?.let { return it }
+            free.firstOrNull { LineScopes.lineOf(it)?.first == line.first }?.let { return it }
+        }
+        val flag = flagOf(gone) ?: return null
+        return free.firstOrNull { flagOf(it) == flag }
+    }
+
+    /** The flag at the head of a row's name: two regional indicators. */
+    private fun flagOf(tag: String): String? = tag.trimStart().codePoints().limit(2).toArray()
+        .takeIf { two -> two.size == 2 && two.all { it in 0x1F1E6..0x1F1FF } }?.let { String(it, 0, 2) }
 
     private fun JsonObject.withoutTag(): JsonObject = JsonObject(filterKeys { it != "tag" })
 
