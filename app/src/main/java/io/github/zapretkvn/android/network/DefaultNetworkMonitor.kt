@@ -25,6 +25,10 @@ class DefaultNetworkMonitor(context: Context) : AutoCloseable {
     val current: UnderlyingNetworkState
         get() = delegate.current
 
+    /** How long the default network has been this one; null = there is none. */
+    val networkAgeMillis: Long?
+        get() = delegate.identitySinceElapsedMillis.takeIf { it > 0 && current.network != null }?.let { android.os.SystemClock.elapsedRealtime() - it }
+
     fun start() {
         if (!started.compareAndSet(false, true)) return
         try {

@@ -81,6 +81,7 @@ import io.nekohasekai.libbox.CommandClient
 import io.nekohasekai.libbox.CommandClientOptions
 import io.nekohasekai.libbox.Libbox
 import io.nekohasekai.libbox.OverrideOptions
+import io.github.zapretkvn.clientreports.AttemptBlock
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
@@ -1052,14 +1053,15 @@ internal class SessionStarter(
     }
 
     /** Та же проверка DNS/HTTPS для выбранного сервера и для каждого кандидата. */
-    private suspend fun verifyServer(session: CoreSession, json: String, dnsServer: String): HealthCheckResult =
-        verifyServer(session, ParsedConfig.parse(json), dnsServer)
+    private suspend fun verifySpare(session: CoreSession, json: String, dnsServer: String): HealthCheckResult =
+        verifyServer(session, ParsedConfig.parse(json), dnsServer, AttemptBlock.FALLBACK)
 
     private suspend fun verifyServer(
         session: CoreSession,
         config: ParsedConfig,
         dnsServer: String,
-    ): HealthCheckResult = healthVerifier.verify(session, config, dnsServer, reportStages = true)
+        trigger: String = if (controller.diagnostics.value.connectionAttempt?.trigger == USER_START) AttemptBlock.USER else AttemptBlock.RESTART,
+    ): HealthCheckResult = healthVerifier.verify(session, config, dnsServer, reportStages = true, trigger = trigger)
 
     /**
      * Проверяет выбранный сервер; если мёртв именно он
@@ -1186,7 +1188,7 @@ internal class SessionStarter(
                 session,
                 plan.groupTag,
                 candidate.id,
-                SwitchVerifier { candidateSession, json -> health = verifyServer(candidateSession, json, dnsServer) },
+                SwitchVerifier { candidateSession, json -> health = verifySpare(candidateSession, json, dnsServer) },
             )
             when (outcome) {
                 SwitchOutcome.Committed -> return candidate.id to checkNotNull(health)
@@ -1298,6 +1300,8 @@ internal class SessionStarter(
         /** The MASQUE account is waited for this long at most; a blocked API is told by the budget, the connect goes on without the entry. */
         private const val MASQUE_ACCOUNT_BUDGET_MS = 12_000
 
+        /** The trigger of a connection the person began ([io.github.zapretkvn.android.vpn.VpnController.beginConnectionDiagnostic]). */
+        const val USER_START = "user_start"
         private const val CONFIG_CHECK_STAGE = "check_config"
         private const val CONFIG_CHECK_LABEL = "Проверка конфигурации ядром"
 

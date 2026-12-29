@@ -23,6 +23,8 @@ data class AttemptFacts(
     val handshakeSilent: Boolean = false,
     /** The app's own health check through the tunnel when it got no data (probe `health`, vpnbot 2026-11-20). */
     val health: ReportCheck? = null,
+    /** Schema 7: what stood around the attempt. */
+    val attempt: AttemptBlock = AttemptBlock.EMPTY,
 )
 
 /**

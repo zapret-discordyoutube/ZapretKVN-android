@@ -103,6 +103,9 @@ class AppContainer(
     val appCrashStore: AppCrashStore,
 ) {
     val appContext: Context = context.applicationContext
+
+    /** Whether the screen is on right now (a fact of a report, [io.github.zapretkvn.clientreports.AttemptBlock]). */
+    internal fun screenOn(): Boolean? = appContext.getSystemService(android.os.PowerManager::class.java)?.isInteractive
     val libboxRuntime = LibboxRuntime(appContext)
     val configValidator = LibboxConfigValidator()
     val profileStore = ProfileStore(
@@ -379,6 +382,7 @@ class AppContainer(
         // Reports v4 fields in schema 4: vpnbot's ingest admits them since 6f6fa000fbce (2026-12-03 23:31Z). The library default stays
         // off so the JVM contract tests keep their schema 3 shape; the app turns them on once, before the reporter exists.
         io.github.zapretkvn.clientreports.ReportChecks.v4Live = true
+        io.github.zapretkvn.clientreports.ReportChecks.attemptLive = true   // schema 7 intake live 30.12 01:19 MSK (c_s5x6fd41rt)
         io.github.zapretkvn.clientreports.ReportChecks.phaseLive = true   // schema 6 intake live 23.12 19:20 MSK (5bbe12e4eeaa)
         io.github.zapretkvn.clientreports.ReportChecks.zeroDownLive = true   // zero_down intake live 18.12 00:46 MSK (656c0d43)
         io.github.zapretkvn.clientreports.ReportChecks.videoNodesLive = true   // fields agreed 25.12; a batch of its own, so a refusal costs nothing else

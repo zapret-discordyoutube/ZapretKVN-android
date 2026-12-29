@@ -103,6 +103,11 @@ class UnderlyingNetworkMonitor(context: Context) : AutoCloseable {
     var current: UnderlyingNetworkState = UnderlyingNetworkState()
         private set
 
+    /** Since when the default network is this one (elapsedRealtime); 0 = not seen yet. A network that was there before the app is as old as the app's look at it. */
+    @Volatile
+    var identitySinceElapsedMillis = 0L
+        private set
+
     /** Когда [current] менялся последний раз (elapsedRealtime); 0 — ещё ни разу. */
     @Volatile
     private var lastChangeElapsedMillis = 0L
@@ -432,6 +437,7 @@ class UnderlyingNetworkMonitor(context: Context) : AutoCloseable {
 
     private fun publish(next: UnderlyingNetworkState) {
         if (next == current) return
+        if (next.identity != current.identity) identitySinceElapsedMillis = SystemClock.elapsedRealtime()
         current = next
         lastChangeElapsedMillis = SystemClock.elapsedRealtime()
         observers.forEach { observer -> observer(next) }

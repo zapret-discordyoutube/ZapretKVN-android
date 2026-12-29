@@ -8,6 +8,7 @@ import io.github.zapretkvn.clientreports.ErrorCollector
 import io.github.zapretkvn.clientreports.ErrorGroupStore
 import io.github.zapretkvn.clientreports.ErrorSignatures
 import io.github.zapretkvn.clientreports.AppIdentity
+import io.github.zapretkvn.clientreports.AttemptBlock
 import io.github.zapretkvn.clientreports.AttemptFacts
 import io.github.zapretkvn.clientreports.AttemptOutcome
 import io.github.zapretkvn.clientreports.AttemptDetails
@@ -134,7 +135,7 @@ internal class ClientReporter(
     }
 
     /** The v4 facts of a record (empty while vpnbot does not admit them). */
-    private fun lineOf(target: ProbeTarget?, keyFp: String, prev: String, coreErr: String, notice: io.github.zapretkvn.clientreports.Notice? = null, tag: String = "", running: Boolean = false): io.github.zapretkvn.clientreports.LineFacts {
+    private fun lineOf(target: ProbeTarget?, keyFp: String, prev: String, coreErr: String, notice: io.github.zapretkvn.clientreports.Notice? = null, tag: String = "", running: Boolean = false, attempt: AttemptBlock = AttemptBlock.EMPTY): io.github.zapretkvn.clientreports.LineFacts {
         if (!ReportChecks.v4Live) return io.github.zapretkvn.clientreports.LineFacts()
         val used = target?.host?.let { host ->
             host.takeIf(ClientReportContract::isIpLiteral) ?: synchronized(addresses) { addresses[host.lowercase()] }
@@ -148,6 +149,7 @@ internal class ClientReporter(
                 running -> io.github.zapretkvn.clientreports.LineFacts.RUNNING
                 else -> io.github.zapretkvn.clientreports.LineFacts.START
             },
+            attempt = if (ReportChecks.attemptLive) attempt else AttemptBlock.EMPTY,
         )
     }
 
@@ -318,7 +320,7 @@ internal class ClientReporter(
                         record(
                             ref, null, AttemptOutcome.of(facts), elapsedMs, attemptedAtMillis, details(target, null, warp),
                             carrier = carrierOf(target, outboundType), coreCode = "", checks = found,
-                            line = lineOf(target, keyFp, prev, "", tag = tag),
+                            line = lineOf(target, keyFp, prev, "", tag = tag, attempt = facts.attempt),
                         )
                     }
                     return@runCatching
@@ -358,7 +360,7 @@ internal class ClientReporter(
         scope.launch {
             runCatching {
                 val ref = serverIds.lookupRunning(tag, outboundType)
-                val facts = AttemptFacts(coreCode = code.takeIf(String::isNotBlank), networkLost = false, udpTransport = target?.udp == true)
+                val facts = AttemptFacts(coreCode = code.takeIf(String::isNotBlank), networkLost = false, udpTransport = target?.udp == true, attempt = AttemptBlock(trigger = AttemptBlock.SESSION))
                 log("client-report: the server of the session went silent, ${if (answered) "it had answered in this connection" else "it had never answered"}")
                 onFailure(PendingFailure(generation, tag, ref, facts, 0, at, target, outboundType, null, null, keyFp = if (ref != null) keyFp else "", running = answered))
             }.onFailure { log("client-report: a server that died was not recorded: ${it.javaClass.simpleName}") }
@@ -445,6 +447,7 @@ internal class ClientReporter(
                 if (ReportChecks.v4Live) noticeOf(pending) else null,
                 tag = pending.tag,
                 running = pending.running,
+                attempt = pending.facts.attempt.copy(tunnelLine = if (pending.checks.keys.any { it.startsWith("tunnel_") }) AttemptBlock.SAME else ""),
             ),
         )
     }

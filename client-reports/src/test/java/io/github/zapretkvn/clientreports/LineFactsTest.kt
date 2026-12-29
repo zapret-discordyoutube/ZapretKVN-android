@@ -24,6 +24,7 @@ class LineFactsTest {
     @After
     fun restoreTheGate() {
         ReportChecks.v4Live = false
+        ReportChecks.attemptLive = false
         ReportChecks.phaseLive = false
     }
 
@@ -87,6 +88,29 @@ class LineFactsTest {
         assertEquals(LineFacts(notice = FailureNotice.SERVER_SILENT, noticeStage = "handshake"), ClientReportJson.parseQueueLine(ClientReportJson.queueLine(record))!!.line)
         ReportChecks.v4Live = false
         assertEquals(3, failed(LineFacts()).schema)
+    }
+
+    /** Schema 7 (intake 2026-12-30): the object `attempt`, every key optional, no word outside the contract, both ways through the queue. */
+    @Test
+    fun whatStoodAroundAnAttemptGoesAsSchema7() {
+        ReportChecks.v4Live = true
+        ReportChecks.phaseLive = true
+        val around = AttemptBlock(AttemptBlock.FALLBACK, limitMs = 20_000, networkAgeMs = 4_200, screenOn = false, tunnelLine = AttemptBlock.SAME)
+        val record = failed(LineFacts("2b490e866ec4", "v4", phase = LineFacts.START, attempt = around))
+        assertFalse("not before the intake takes it", ClientReportContract.isValid(record))
+        ReportChecks.attemptLive = true
+        assertTrue(ClientReportContract.isValid(record))
+        assertEquals(6, record.copy(line = record.line.copy(attempt = AttemptBlock.EMPTY)).schema)
+        val back = ClientReportJson.parseQueueLine(ClientReportJson.queueLine(record))!!
+        assertEquals(around, back.line.attempt)
+        val sent = ((Json.parseToJsonElement(ClientReportJson.batch(installId, app, listOf(back), "direct")) as JsonObject)["reports"] as JsonArray).single() as JsonObject
+        assertEquals("7", sent["schema"]!!.jsonPrimitive.content)
+        assertEquals("""{"trigger":"fallback","limit_ms":20000,"network_age_ms":4200,"screen":"off","tunnel_line":"same"}""", sent["attempt"].toString())
+        for (bad in listOf(AttemptBlock("later"), AttemptBlock(limitMs = 600_001), AttemptBlock(networkAgeMs = 86_400_001), AttemptBlock(tunnelLine = "mine"))) {
+            assertFalse(bad.toString(), ClientReportContract.isValid(record.copy(line = record.line.copy(attempt = bad))))
+        }
+        ReportChecks.attemptLive = false
+        assertEquals(LineFacts("2b490e866ec4", "v4", phase = LineFacts.START), ClientReportJson.parseQueueLine(ClientReportJson.queueLine(record))!!.line)
     }
 
     /** Schema 6 (intake 2026-12-23): the rules the intake wrote down, both ways through the queue; same cases as Windows. */

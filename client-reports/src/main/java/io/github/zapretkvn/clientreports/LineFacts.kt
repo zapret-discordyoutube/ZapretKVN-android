@@ -23,15 +23,18 @@ data class LineFacts(
      * silent, [START] = every other attempt. Before it a line that died under a working connection looked exactly like a failed start.
      */
     val phase: String = "",
+    /** Client-reports schema 7: what stood around the attempt ([AttemptBlock]). */
+    val attempt: AttemptBlock = AttemptBlock.EMPTY,
 ) {
-    val isEmpty: Boolean get() = keyFp.isEmpty() && ipFamily.isEmpty() && prevReportId.isEmpty() && coreErr.isEmpty() && notice.isEmpty() && noticeStage.isEmpty() && phase.isEmpty()
+    val isEmpty: Boolean get() = keyFp.isEmpty() && ipFamily.isEmpty() && prevReportId.isEmpty() && coreErr.isEmpty() && notice.isEmpty() && noticeStage.isEmpty() && phase.isEmpty() && attempt.isEmpty
     val isValid: Boolean
         get() = (keyFp.isEmpty() || FP.matches(keyFp)) && (ipFamily.isEmpty() || ipFamily in ReportChecks.IP_FAMILIES) &&
             (prevReportId.isEmpty() || ClientReportContract.isReportId(prevReportId)) &&
             (coreErr.isEmpty() || coreErr in ReportChecks.CORE_ERRS) &&
             (notice.isEmpty() || notice in FailureNotice.CODES) &&
             (noticeStage.isEmpty() || (noticeStage in ClientReportContract.STEPS && notice.isNotEmpty() && notice != FailureNotice.NONE)) &&
-            (phase.isEmpty() || (ReportChecks.phaseLive && (phase == START || phase == RUNNING)))
+            (phase.isEmpty() || (ReportChecks.phaseLive && (phase == START || phase == RUNNING))) &&
+            (attempt.isEmpty || (ReportChecks.attemptLive && attempt.isValid))
 
     companion object {
         const val START = "start"

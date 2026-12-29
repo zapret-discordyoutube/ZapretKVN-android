@@ -16,6 +16,7 @@ import io.github.zapretkvn.android.network.probes.VpnHealthTimeoutException
 import io.github.zapretkvn.android.network.probes.VpnServerSilentException
 import io.github.zapretkvn.android.clientreports.HealthCheckFact
 import io.github.zapretkvn.android.clientreports.ProbeTargets
+import io.github.zapretkvn.clientreports.AttemptBlock
 import io.github.zapretkvn.clientreports.AttemptFacts
 import io.github.zapretkvn.networkbootstrap.CodedFailure
 import kotlinx.coroutines.CancellationException
@@ -34,7 +35,17 @@ internal class SessionHealthVerifier(private val container: AppContainer) {
         config: ParsedConfig,
         dnsServer: String,
         reportStages: Boolean,
+        /** Who began this attempt ([AttemptBlock.trigger]). */
+        trigger: String,
     ): HealthCheckResult {
+        val around = AttemptBlock(
+            trigger = trigger,
+            limitMs = VpnHealthPipeline.HEALTH_TIMEOUT_MILLIS,
+            networkAgeMs = session.networkMonitor.networkAgeMillis?.coerceIn(0, AttemptBlock.MAX_NETWORK_AGE_MS),
+            screenOn = container.screenOn(),
+        )
+        fun reportAttempt(session: CoreSession, config: ParsedConfig, startedAt: Long, startedElapsed: Long, facts: AttemptFacts) =
+            this.reportAttempt(session, config, startedAt, startedElapsed, facts.copy(attempt = around))
         val startedAt = System.currentTimeMillis()
         val startedElapsed = android.os.SystemClock.elapsedRealtime()
         val result = try {

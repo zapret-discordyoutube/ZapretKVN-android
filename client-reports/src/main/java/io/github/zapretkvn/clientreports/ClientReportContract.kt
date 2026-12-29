@@ -31,6 +31,8 @@ object ClientReportContract {
     const val SCHEMA_V4 = 4
     /** Schema 6 (agreed with the intake 2026-12-23) = 5 plus the optional `phase` ([LineFacts.phase]); schema 5 (`shared_devices`) is Windows only. */
     const val SCHEMA_V6 = 6
+    /** Schema 7 (live 2026-12-30) = 6 plus the optional object `attempt` ([AttemptBlock]); a request of these may hold 208 KB, 50 reports as before. */
+    const val SCHEMA_V7 = 7
     const val LEGACY_SCHEMA = 2
     const val MAX_BATCH = 50
     const val MAX_ELAPSED_MS = 600_000L
@@ -298,6 +300,7 @@ data class AttemptRecord(
         get() = when {
             carrier.isEmpty() -> ClientReportContract.LEGACY_SCHEMA
             !ReportChecks.v4Live -> ClientReportContract.SCHEMA
+            !line.attempt.isEmpty -> ClientReportContract.SCHEMA_V7
             line.phase.isNotEmpty() -> ClientReportContract.SCHEMA_V6
             else -> ClientReportContract.SCHEMA_V4
         }
@@ -430,6 +433,7 @@ object ClientReportJson {
         if (line.notice.isNotEmpty()) put("notice", line.notice)
         if (line.noticeStage.isNotEmpty()) put("notice_stage", line.noticeStage)
         if (line.phase.isNotEmpty()) put("phase", line.phase)
+        if (!line.attempt.isEmpty) put("attempt", line.attempt.json())
     }
 
     fun queueLine(record: AttemptRecord): String = buildJsonObject {
@@ -458,6 +462,7 @@ object ClientReportJson {
                     put("kf", record.line.keyFp); put("if", record.line.ipFamily); put("pr", record.line.prevReportId); put("ce", record.line.coreErr)
                     put("no", record.line.notice); put("ns", record.line.noticeStage)
                     if (record.line.phase.isNotEmpty()) put("ph", record.line.phase)
+                    if (!record.line.attempt.isEmpty) put("at", record.line.attempt.json())
                 })
             }
         }
@@ -494,7 +499,8 @@ object ClientReportJson {
             complete = (json["z"] as? JsonPrimitive)?.takeIf { !it.isString }?.content?.toBooleanStrictOrNull(),
             line = (json["l"] as? JsonObject)?.let { l ->
                 fun field(key: String) = (l[key] as? JsonPrimitive)?.takeIf { it.isString }?.content.orEmpty()
-                LineFacts(field("kf"), field("if"), field("pr"), field("ce"), field("no"), field("ns"), if (ReportChecks.phaseLive) field("ph") else "")
+                LineFacts(field("kf"), field("if"), field("pr"), field("ce"), field("no"), field("ns"), if (ReportChecks.phaseLive) field("ph") else "",
+                    if (ReportChecks.attemptLive) AttemptBlock.parse(l["at"] as? JsonObject) else AttemptBlock.EMPTY)
             } ?: LineFacts(),
         ).let { record ->
             // A line written while the v4 fields were live, read where they are off: the fields go, the report stays.

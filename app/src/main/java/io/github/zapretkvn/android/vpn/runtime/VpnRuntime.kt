@@ -490,7 +490,7 @@ internal class VpnRuntime(
         forgetAutomaticReplacement()
         supervisor.reset()
         terminalError = false
-        controller.beginConnectionDiagnostic(token, "user_start", message.profileId)
+        controller.beginConnectionDiagnostic(token, SessionStarter.USER_START, message.profileId)
         // The person's own start: an ordinary profile is where the app goes when the home computer is out of reach.
         scope.launch { runCatching { homeLan.onConnected(message.profileId) } }
         controller.startConnectionDiagnosticStage(token, "profile", "Профиль и область приложений")

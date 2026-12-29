@@ -693,7 +693,8 @@ internal class ServerSwitchCoordinator(
         if (VpnTestHooks.consumeSwitchVerificationSuccess()) return
         val dnsServer = session.platform().internalDnsServer
             ?: throw IllegalStateException("libbox не передал внутренний DNS TUN.")
-        healthVerifier.verify(session, ParsedConfig.parse(candidateJson), dnsServer, reportStages = false)
+        val trigger = if (operationKind == Operation.Select) io.github.zapretkvn.clientreports.AttemptBlock.SWITCH else io.github.zapretkvn.clientreports.AttemptBlock.FAILOVER
+        healthVerifier.verify(session, ParsedConfig.parse(candidateJson), dnsServer, reportStages = false, trigger = trigger)
     }
 
     // ---- Пассивный детектор «связь пропала при статусе Подключено» ----
