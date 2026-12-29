@@ -1,0 +1,43 @@
+diff --git a/daemon/started_service.go b/daemon/started_service.go
+index 901b980f126dc5fe6a69774bcbca7e7791ed8895..1760660164a0f562652ffaf7dab0432e5f495f1d 100644
+--- a/daemon/started_service.go
++++ b/daemon/started_service.go
+@@ -516,6 +516,12 @@ func (s *StartedService) ProxyTraffic() (uplinkTotal int64, downlinkTotal int64,
+ // NaiveServerAnswered — прислал ли сервер хоть одного naive-outbound этого запуска хоть байт (forwarder получил ответ TLS). Приложение
+ // отличает по нему медленную линию от молчащей на старте: stock-клиент отвечает на CONNECT только после всей сессии к серверу.
+ func (s *StartedService) NaiveServerAnswered() bool {
++	return s.NaiveServerAnsweredBy("")
++}
++
++// NaiveServerAnsweredBy is the same for the line with this tag alone ("" = any): beside a silent line the app asks others, and their
++// answer says nothing about the silent one.
++func (s *StartedService) NaiveServerAnsweredBy(tag string) bool {
+ 	s.serviceAccess.RLock()
+ 	nowService := s.instance
+ 	s.serviceAccess.RUnlock()
+@@ -523,6 +529,9 @@ func (s *StartedService) NaiveServerAnswered() bool {
+ 		return false
+ 	}
+ 	for _, out := range nowService.instance.Outbound().Outbounds() {
++		if tag != "" && out.Tag() != tag {
++			continue
++		}
+ 		if answered, ok := out.(interface{ ServerAnswered() bool }); ok && answered.ServerAnswered() {
+ 			return true
+ 		}
+diff --git a/experimental/libbox/command_server.go b/experimental/libbox/command_server.go
+index d3040941e08258f6d373c7b2cf7c88a958e1f797..cfce177869f1258b5b8d9707818a8a34ecd509c4 100644
+--- a/experimental/libbox/command_server.go
++++ b/experimental/libbox/command_server.go
+@@ -278,6 +278,11 @@ func (s *CommandServer) NaiveServerAnswered() bool {
+ 	return s.StartedService.NaiveServerAnswered()
+ }
+ 
++// NaiveServerAnsweredBy — то же про одну линию (см. daemon.StartedService.NaiveServerAnsweredBy).
++func (s *CommandServer) NaiveServerAnsweredBy(tag string) bool {
++	return s.StartedService.NaiveServerAnsweredBy(tag)
++}
++
+ // KeepConnections — столько миллисекунд смена сервера в селекторе не рвёт открытые соединения: они доживают на прежнем
+ // сервере, новые идут на выбранный (см. group.Selector.KeepFor).
+ func (s *CommandServer) KeepConnections(groupTag string, millis int64) error {

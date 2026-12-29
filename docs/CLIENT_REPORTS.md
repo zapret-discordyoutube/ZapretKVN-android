@@ -226,8 +226,10 @@ Inside the tunnel anything is invisible to DPI as a separate probe:
   connectivity-check name (`generate_204`) by the literal address our DoH gave (`tunnel_a`, no DNS in the tunnel)
   and by name (`tunnel_b`, DNS through the tunnel) over the VPN network, and the same two over the non-VPN network
   (`direct_a`/`direct_b`). Only while the same session still serves the same server (`stillServing`, passed by
-  `SessionHealthVerifier`): after a failover the tunnel would test another server. No probe of the server's path
-  then: the tunnel proved it.
+  `SessionHealthVerifier`): after a failover the tunnel would test another server. Since 0.7.41 the line is compared before
+  and after every probe and a foreign answer is dropped: up to 0.7.40 it was asked once, before the first copy was sent,
+  so most `tunnel_*` = `answered` after a failed start came through the NEXT line and say nothing about the failed one.
+  No probe of the server's path then: the tunnel proved it.
   Results (vpnbot 2026-11-19): through the VPN the TUN served by sing-box completes the connect itself, so a RST or
   EOF there is `reset` (the core dropped the flow: its link to the server or the server's own outbound), never
   `refused`; over the non-VPN network `refused` is only a RST to the SYN. A failed name lookup is `timeout` after

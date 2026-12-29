@@ -31,7 +31,11 @@ internal class NoDataProbe(
     private val random: Random,
     private val trusted: TrustedDohResolver = TrustedDohResolver(),
 ) {
-    suspend fun run(): Map<String, ReportCheck> = withContext(Dispatchers.IO) {
+    /**
+     * [onLine]: the tunnel still leads through the line the failure is about. The app may take another line within a second of a failure, and until
+     * 0.7.40 the answers of that line were sent as if the failed one were alive; now an answer counts only when the line is the same before and after.
+     */
+    suspend fun run(onLine: () -> Boolean = { true }): Map<String, ReportCheck> = withContext(Dispatchers.IO) {
         val tunnel = vpn() ?: return@withContext emptyMap()
         val direct = physical()
         val (name, path) = ENDPOINTS.random(random)
@@ -57,6 +61,8 @@ internal class NoDataProbe(
         }
         val found = LinkedHashMap<String, ReportCheck>()
         plan.forEach { (probe, work) ->
+            val throughTunnel = probe.startsWith("tunnel_")
+            if (throughTunnel && !onLine()) return@forEach
             val started = SystemClock.elapsedRealtime()
             val progress = Progress()
             val result = try {
@@ -66,10 +72,11 @@ internal class NoDataProbe(
             } catch (error: IOException) {
                 val millis = SystemClock.elapsedRealtime() - started
                 lookupResult(progress.stage, millis)
-                    ?: ProbeErrors.result(error, connected = connectedFor(progress.stage, tunnel = probe.startsWith("tunnel_")))
+                    ?: ProbeErrors.result(error, connected = connectedFor(progress.stage, tunnel = throughTunnel))
             } catch (_: Exception) {
                 ReportChecks.UNKNOWN
             }
+            if (throughTunnel && !onLine()) return@forEach
             found[probe] = ReportCheck(result, ReportChecks.clampMillis(SystemClock.elapsedRealtime() - started))
         }
         found

@@ -34,16 +34,15 @@ internal class SessionHealthVerifier(private val container: AppContainer) {
         config: ParsedConfig,
         dnsServer: String,
         reportStages: Boolean,
-        firstAnswerCapMillis: Long = VpnHealthPipeline.NO_FIRST_ANSWER_CAP,
     ): HealthCheckResult {
         val startedAt = System.currentTimeMillis()
         val startedElapsed = android.os.SystemClock.elapsedRealtime()
         val result = try {
-            withListedServer(session, config, reportStages) { runPipeline(session, config, dnsServer, reportStages, firstAnswerCapMillis) }
+            withListedServer(session, config, reportStages) { runPipeline(session, config, dnsServer, reportStages) }
         } catch (cancelled: CancellationException) {
             // Бюджет запуска кончился на проверке: сервер не дал рабочего трафика за отведённое время.
-            // Это отказ, а не отмена; отмена — переключение или остановка.
-            val facts = if (cancelled is StartupBudgetExhausted) {
+            // Это отказ, а не отмена; отмена — переключение или остановка. Отказ и линия, которую обогнала запасная (StartRace).
+            val facts = if (cancelled is StartupBudgetExhausted || cancelled is OvertakenBySpare) {
                 failureFacts(session, config, cancelled, startedElapsed).let {
                     it.copy(trafficFailed = true, health = it.health ?: HealthCheckFact.of(cancelled, waitedSince(startedElapsed)))
                 }
@@ -113,20 +112,19 @@ internal class SessionHealthVerifier(private val container: AppContainer) {
         config: ParsedConfig,
         dnsServer: String,
         reportStages: Boolean,
-        firstAnswerCapMillis: Long,
     ): HealthCheckResult {
         val controller = container.vpnController
         val token = session.generation
-        // A naive line whose server already took the stream keeps the whole start window (StartRescue); other lines keep the fast failover cap.
+        // A naive line whose server already took the stream keeps the whole start window (StartRescue).
         val rescueByAcceptance = io.github.zapretkvn.android.network.probes.StartRescue.appliesTo(selected(session, config)?.second)
         if (rescueByAcceptance && reportStages) {
             // How the naive server's answer stood when the check ended: the evidence for StartRescue in every naive attempt, whichever way it went.
-            return try { verifyOnPipeline(session, config, dnsServer, reportStages, firstAnswerCapMillis, controller, token) } finally {
+            return try { verifyOnPipeline(session, config, dnsServer, reportStages, controller, token) } finally {
                 controller.startConnectionDiagnosticStage(token, NAIVE_ANSWER_END_STAGE, "Ответ сервера naive к концу проверки")
-                controller.finishConnectionDiagnosticStage(token, NAIVE_ANSWER_END_STAGE, DiagnosticStageStatus.Success, "answered=${session.naiveServerAnswered()}")
+                controller.finishConnectionDiagnosticStage(token, NAIVE_ANSWER_END_STAGE, DiagnosticStageStatus.Success, "answered=${session.naiveServerAnswered(selected(session, config)?.first.orEmpty())}")
             }
         }
-        return verifyOnPipeline(session, config, dnsServer, reportStages, firstAnswerCapMillis, controller, token)
+        return verifyOnPipeline(session, config, dnsServer, reportStages, controller, token)
     }
 
     private suspend fun verifyOnPipeline(
@@ -134,19 +132,20 @@ internal class SessionHealthVerifier(private val container: AppContainer) {
         config: ParsedConfig,
         dnsServer: String,
         reportStages: Boolean,
-        firstAnswerCapMillis: Long,
         controller: io.github.zapretkvn.android.vpn.VpnController,
         token: Long,
     ): HealthCheckResult {
         val rescueByAcceptance = io.github.zapretkvn.android.network.probes.StartRescue.appliesTo(selected(session, config)?.second)
+        // The warmth of THIS line: until 0.7.40 any byte of the session counted, so a line taken after another one had worked got a single
+        // DNS question instead of its 14.5 s, and was dropped cold (field: 46-67 % of the changes failed, 27 % of the repeats).
+        val before = session.proxyDownlink() ?: 0L
         return container.vpnHealthPipeline.verify(
             mode = session.runtimeDnsMode,
             internalDnsServer = dnsServer,
             proxyIpFamily = BootstrapConfig.selectedProxyIpFamily(config),
             strictPrivateDns = session.networkPolicyKey.strictPrivateDns,
-            transportWarm = session::proxyTrafficSeen,
-            serverAccepted = if (rescueByAcceptance) acceptedSignal(session, token, reportStages) else ({ false }),
-            firstAnswerCapMillis = firstAnswerCapMillis,
+            transportWarm = { session.proxyDownlink().let { it == null || it > before } },
+            serverAccepted = if (rescueByAcceptance) acceptedSignal(session, selected(session, config)?.first.orEmpty(), token, reportStages) else ({ false }),
             onNetworkLease = { identity -> controller.recordConnectionVpnNetwork(token, identity.toString()) },
             onNetworkLost = { controller.recordConnectionVpnNetwork(token, lost = true) },
             onStageStarted = { stage ->
@@ -175,11 +174,11 @@ internal class SessionHealthVerifier(private val container: AppContainer) {
      * The StartRescue signal of a naive line, and the evidence that it acted: the first time a decision finds the server has taken a
      * stream, the attempt gets a `server_accepted` stage with the moment it was seen (diagnostics and the reports read the stages).
      */
-    private fun acceptedSignal(session: CoreSession, token: Long, reportStages: Boolean): () -> Boolean {
+    private fun acceptedSignal(session: CoreSession, tag: String, token: Long, reportStages: Boolean): () -> Boolean {
         val startedElapsed = android.os.SystemClock.elapsedRealtime()
         val noted = java.util.concurrent.atomic.AtomicBoolean(false)
         return {
-            val yes = session.naiveServerAnswered()
+            val yes = session.naiveServerAnswered(tag)
             // The first time a decision asks, the answer goes into the attempt either way: «answered» explains a rescue, «silent» a fast failover.
             if (reportStages && noted.compareAndSet(false, true)) {
                 val controller = container.vpnController

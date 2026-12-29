@@ -19,6 +19,7 @@ internal object OutboundFailureLogParser {
         Regex("outbound/([^\\[\\r\\n]+)\\[([^]\\r\\n]+)]", RegexOption.IGNORE_CASE)
 
     fun all(messages: List<String>): List<TaggedOutboundLine> = messages.mapNotNull { message ->
+        if (!message.contains("outbound/", ignoreCase = true)) return@mapNotNull null
         val match = pattern.find(message) ?: return@mapNotNull null
         val type = match.groupValues[1].trim().lowercase(Locale.ROOT)
         val tag = match.groupValues[2].trim()

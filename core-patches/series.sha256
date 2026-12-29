@@ -66,3 +66,5 @@ f23db799b31f5c03cd24e2865d4c12507e5306f802cee5be9ecea86618baac07  core-patches/0
 f16f08cff5895ee0b13ff55196603331d5ad4018a5b0b10e08ebd9ccb229f638  core-patches/0066-naive-udp-over-tcp.patch
 231ecae16a22f917dbd35f442fd9a88a1cd51aae3da96749b075bd63bc9cd989  core-patches/0067-naive-packets-have-their-own-connection.patch
 efdc4f1993c5d1ca881a31abe99b81f78e2d3e7e787c6bf5e9bde6dbe4800dec  core-patches/0068-numbers-about-the-packets-of-a-line.patch
+57ad0de10bfd003c183be195cee682f32ba3cf1acf2463f3d04bf5eaa43686d4  core-patches/0069-sing-box-1-14-12.patch
+3a8855daff13fe712764485b6a8bf20617e87edac3dfccbe5e4db8038bca8702  core-patches/0070-naive-server-answered-by-line.patch

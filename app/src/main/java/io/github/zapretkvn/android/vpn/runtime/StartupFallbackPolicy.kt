@@ -81,6 +81,9 @@ internal object StartupFallbackPolicy {
      */
     const val MAX_CANDIDATES_PER_START = 3
 
+    /** Lines asked beside a silent selected one ([StartRace]): enough for an answer, not a round over the pool. */
+    const val SPARES_ASKED = 2
+
     private const val MAX_FULL_CHECKS = 2
 }
 

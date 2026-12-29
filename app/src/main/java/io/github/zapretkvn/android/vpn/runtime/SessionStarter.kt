@@ -57,6 +57,7 @@ import io.github.zapretkvn.android.network.policyKey
 import io.github.zapretkvn.android.network.probes.HealthCheckResult
 import io.github.zapretkvn.android.network.probes.VpnHealthPipeline
 import io.github.zapretkvn.android.network.probes.VpnHealthStageOutcome
+import io.github.zapretkvn.android.network.probes.VpnServerSilentException
 import io.github.zapretkvn.android.platform.AndroidPlatformAdapter
 import io.github.zapretkvn.android.platform.VpnSystemPolicyDetector
 import io.github.zapretkvn.android.routing.GlobalRoutingPolicy
@@ -1017,14 +1018,37 @@ internal class SessionStarter(
 
     private class VerifiedServer(val health: HealthCheckResult, val switched: Boolean)
 
-    /** The selected server has at least one replacement in its group that the start would try. */
-    private fun hasFallbackCandidates(session: CoreSession, failedBefore: String?): Boolean {
-        val plan = FailoverPlanner.plan(session.profileConfig, session.runtimeSelections(), session.primaryGroupTag) ?: return false
-        return PathSupervisor.rank(
-            plan,
-            container.serverLatencyStore.failoverHints(session.profileId),
-            excluded = setOfNotNull(failedBefore),
-        ).isNotEmpty()
+    /**
+     * The check of the selected line, with the lines that could replace it asked beside it after the head start ([StartRace]). [onOvertaken]
+     * is told which line answered first; the selected one then fails as a silent server.
+     */
+    private suspend fun verifySelected(
+        session: CoreSession,
+        selected: ParsedConfig,
+        dnsServer: String,
+        failedBefore: String?,
+        onOvertaken: (String) -> Unit,
+    ): HealthCheckResult {
+        val plan = if (hopActedInAttempt) null else FailoverPlanner.plan(session.profileConfig, session.runtimeSelections(), session.primaryGroupTag)
+        val spares = plan?.let {
+            PathSupervisor.rank(it, container.serverLatencyStore.failoverHints(session.profileId), excluded = setOfNotNull(failedBefore))
+        }.orEmpty().take(StartupFallbackPolicy.SPARES_ASKED)
+        if (plan == null || spares.isEmpty()) return verifyServer(session, selected, dnsServer)
+        val before = session.proxyDownlink() ?: 0L
+        val end = StartRace.run(
+            answering = { (session.proxyDownlink() ?: 0L) > before || session.naiveServerAnswered(plan.currentId) },
+            spare = {
+                controller.startConnectionDiagnosticStage(session.generation, "spare_lines", "Сервер молчит: проверяем запасные, не бросая его")
+                StartRace.firstAlive(spares.map { it.id }) { line -> session.checkServerFirst(plan.groupTag, line) == RelayVerdict.Alive }
+            },
+        ) { verifyServer(session, selected, dnsServer) }
+        return when (end) {
+            is StartRace.Outcome.Finished -> end.result.getOrThrow()
+            is StartRace.Outcome.Overtaken -> {
+                onOvertaken(end.by)
+                throw VpnServerSilentException(OvertakenBySpare())
+            }
+        }
     }
 
     /** Та же проверка DNS/HTTPS для выбранного сервера и для каждого кандидата. */
@@ -1035,9 +1059,7 @@ internal class SessionStarter(
         session: CoreSession,
         config: ParsedConfig,
         dnsServer: String,
-        firstAnswerCapMillis: Long = VpnHealthPipeline.NO_FIRST_ANSWER_CAP,
-    ): HealthCheckResult =
-        healthVerifier.verify(session, config, dnsServer, reportStages = true, firstAnswerCapMillis = firstAnswerCapMillis)
+    ): HealthCheckResult = healthVerifier.verify(session, config, dnsServer, reportStages = true)
 
     /**
      * Проверяет выбранный сервер; если мёртв именно он
@@ -1059,16 +1081,9 @@ internal class SessionStarter(
         failedBefore: String?,
     ): VerifiedServer {
         verifyKnownDeadFirst(session, dnsServer, budget, failedBefore)?.let { return it }
-        // Fast failover (owner 2026-11-29): the selected line of a start that has other lines to go to gets one cold round
-        // (5 s) to answer; a fallback candidate below keeps the whole cold budget, because a cold healthy line measured
-        // on the emulator needed more than 5 s and was wrongly dropped with the cap.
-        val firstCap = if (!hopActedInAttempt && hasFallbackCandidates(session, failedBefore)) {
-            VpnHealthPipeline.FIRST_ANSWER_DEADLINE_MILLIS
-        } else {
-            VpnHealthPipeline.NO_FIRST_ANSWER_CAP
-        }
+        var answeredFirst: String? = null
         val failure = try {
-            val health = verifyServer(session, selected, dnsServer, firstCap)
+            val health = verifySelected(session, selected, dnsServer, failedBefore) { answeredFirst = it }
             FailoverPlanner.plan(session.profileConfig, session.runtimeSelections(), session.primaryGroupTag)?.let { session.recordWorked(it.currentId) }
             return VerifiedServer(health, switched = false)
         } catch (cancelled: CancellationException) {
@@ -1090,7 +1105,7 @@ internal class SessionStarter(
             plan,
             container.serverLatencyStore.failoverHints(session.profileId),
             excluded = setOfNotNull(failedBefore),
-        ).take(StartupFallbackPolicy.MAX_CANDIDATES_PER_START)
+        ).sortedByDescending { it.id == answeredFirst }.take(StartupFallbackPolicy.MAX_CANDIDATES_PER_START)
         val verifyMillis = VpnHealthPipeline.HEALTH_TIMEOUT_MILLIS
         val switched = budget.apart(StartupFallbackPolicy.budgetMillis(verifyMillis)) {
             fallbackTo(candidates, session, plan, dnsServer, budget, verifyMillis, dead)

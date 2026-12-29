@@ -404,7 +404,7 @@ internal class ClientReporter(
         if (noData) {
             pending.checking = true
             publish(pending)
-            runCatching { noDataProbe?.run() }.getOrNull()?.let { pending.checks.putAll(it) }
+            runCatching { noDataProbe?.run { pending.stillServing?.invoke() == true } }.getOrNull()?.let { pending.checks.putAll(it) }
         } else if (path && target != null && probe != null) {
             pending.checking = true
             publish(pending)

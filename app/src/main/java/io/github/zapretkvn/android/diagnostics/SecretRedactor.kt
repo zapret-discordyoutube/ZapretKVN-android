@@ -28,9 +28,9 @@ object SecretRedactor {
      */
     fun redactInline(text: String): String {
         val lower = text.lowercase()
-        if (SECRET_WORDS.none { lower.contains(it) } && !text.contains("://") && !text.contains("-----BEGIN") && !text.contains('@') &&
-            (text.length < UUID_LENGTH || !text.contains('-'))
-        ) return text
+        if (SECRET_WORDS.none { lower.contains(it) } && !text.contains("://") && !text.contains("-----BEGIN") && !text.contains('@') && !mayHoldUuid(text)) {
+            return text
+        }
         var result = text
         if (result.contains("://")) result = URI.replace(result, MASK)
         if (result.contains('@')) result = EMAIL.replace(result, MASK)
@@ -48,7 +48,7 @@ object SecretRedactor {
                 } else match.value
             }
         }
-        if (result.length >= UUID_LENGTH && result.contains('-')) result = UUID.replace(result, MASK)
+        if (mayHoldUuid(result)) result = UUID.replace(result, MASK)
         if (keyword && result.contains('"')) {
             result = JSON_SECRET.replace(result) { match -> "${match.groupValues[1]}$MASK${match.groupValues[3]}" }
         }
@@ -96,7 +96,15 @@ object SecretRedactor {
         .lowercase()
         .filter(Char::isLetterOrDigit)
 
-    private const val UUID_LENGTH = 36
+    /** The four dashes of a UUID, 5 apart: names of servers and hosts are full of single ones. */
+    private fun mayHoldUuid(text: String): Boolean {
+        var dash = text.indexOf('-')
+        while (dash >= 0 && dash + 15 < text.length) {
+            if (dash >= 8 && text[dash + 5] == '-' && text[dash + 10] == '-' && text[dash + 15] == '-') return true
+            dash = text.indexOf('-', dash + 1)
+        }
+        return false
+    }
 
     /** Lower-case fragments every secret-bearing key name contains (see [SECRET_KEYS] and the key alternations of the patterns). */
     private val SECRET_WORDS = listOf("token", "password", "passwd", "secret", "auth", "uuid", "obfs", "pin", "cert", "ech", "key", "short")

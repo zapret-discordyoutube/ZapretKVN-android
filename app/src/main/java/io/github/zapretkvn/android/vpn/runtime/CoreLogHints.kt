@@ -13,7 +13,7 @@ import io.github.zapretkvn.android.engines.hysteria.HysteriaFailureClassifier
  */
 internal object CoreLogHints {
     fun from(messages: List<String>): List<PathHint> =
-        OutboundFailureLogParser.all(messages).mapNotNull { line ->
+        OutboundFailureLogParser.all(messages.filterNot(::opensConnection)).mapNotNull { line ->
             // sing-box маршрутизирует все протоколы; у Hysteria строки шумнее и
             // свой фильтр ключевых слов, остальные идут по общему каталогу.
             val code = if (line.outboundType == PathSupervisor.HYSTERIA_TYPE || line.outboundType == "hy2") {
@@ -23,6 +23,9 @@ internal object CoreLogHints {
             } ?: return@mapNotNull null
             PathHint(line.outboundTag, line.outboundType, code)
         }.distinct()
+
+    /** `outbound/vless[tag]: outbound connection to host:443`: one or two for every connection of every program, never a failure. */
+    private fun opensConnection(message: String) = "]: outbound connection to " in message || "]: outbound packet connection" in message
 
     /**
      * Нетегированные отказы DNS по таймауту: `dns: exchange failed for имя. IN A: ... deadline exceeded`.
@@ -34,6 +37,7 @@ internal object CoreLogHints {
     fun dnsFailures(messages: List<String>): DnsFailureHint? {
         var names: MutableSet<String>? = null
         for (message in messages) {
+            if (" failed" !in message) continue   // cheap for the many lines that are no failure
             val match = DNS_FAILURE.find(message) ?: continue
             if (!DNS_TIMEOUT.containsMatchIn(message.substring(match.range.last + 1))) continue
             val set = names ?: mutableSetOf<String>().also { names = it }
@@ -51,6 +55,7 @@ internal object CoreLogHints {
     fun slotDnsFailures(messages: List<String>): Set<String> {
         var ids: MutableSet<String>? = null
         for (message in messages) {
+            if ("zapret-slot-dns-" !in message) continue
             val match = SLOT_DNS_FAILURE.find(message) ?: continue
             if (!DNS_TIMEOUT.containsMatchIn(message.substring(match.range.last + 1))) continue
             (ids ?: mutableSetOf<String>().also { ids = it }) += match.groupValues[1]

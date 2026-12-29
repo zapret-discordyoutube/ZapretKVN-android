@@ -9,6 +9,7 @@ package io.github.zapretkvn.android.vpn.runtime
  * are kept, never addresses. Pure: the caller decides where the lines go.
  */
 internal object WarpHopLog {
+    private const val ENTRY = "endpoint/warp[kvn-warp-entry]"
     private val RETRY = Regex("""^\w+\[(\d+)] endpoint/warp\[kvn-warp-entry]: WARP handshake did not answer at \S*?:(\d+), trying""")
     private val ANSWERED = Regex("""^\w+\[(\d+)] endpoint/warp\[kvn-warp-entry]: WARP tunnel answered at \S*?:(\d+) \(attempt (\d+)\)""")
     private val FIRST_RESPONSE = Regex("""^\w+\[(\d+)] endpoint/warp\[kvn-warp-entry]: peer\(.*\) - received handshake response""")
@@ -17,6 +18,7 @@ internal object WarpHopLog {
     private const val START_WINDOW_SECONDS = 30
 
     fun lines(messages: List<String>): List<String> = messages.mapNotNull { message ->
+        if (ENTRY !in message) return@mapNotNull null   // every line of the core comes here
         RETRY.find(message)?.let { match ->
             return@mapNotNull "вход через WARP: рукопожатие не ответило на порту ${match.groupValues[2]}, " +
                 "пробуется следующий адрес (${match.groupValues[1].toInt()} с после запуска ядра)"

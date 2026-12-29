@@ -2,6 +2,7 @@ package io.github.zapretkvn.android.clientreports
 
 import io.github.zapretkvn.android.network.probes.VpnHealthTimeoutException
 import io.github.zapretkvn.android.network.probes.VpnServerSilentException
+import io.github.zapretkvn.android.vpn.runtime.OvertakenBySpare
 import io.github.zapretkvn.android.vpn.runtime.StartupBudgetExhausted
 import io.github.zapretkvn.clientreports.ReportCheck
 import io.github.zapretkvn.clientreports.ReportChecks
@@ -17,7 +18,7 @@ import io.github.zapretkvn.clientreports.ReportChecks
 internal object HealthCheckFact {
     fun of(error: Throwable, waitedMillis: Long): ReportCheck {
         val chain = generateSequence(error) { it.cause }.take(8).toList()
-        val silent = chain.any { it is VpnHealthTimeoutException || it is StartupBudgetExhausted || it is VpnServerSilentException }
+        val silent = chain.any { it is VpnHealthTimeoutException || it is StartupBudgetExhausted || it is OvertakenBySpare || it is VpnServerSilentException }
         val result = if (silent) ReportChecks.TIMEOUT else ProbeErrors.result(error, connected = true)
         return ReportCheck(result, waitedMillis.coerceIn(0, ReportChecks.MAX_CHECK_MS))
     }

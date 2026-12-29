@@ -280,7 +280,7 @@ class SpeedHistory(
         /** Сколько байт видео должно пройти через сервер, чтобы быстрая средняя считалась доказательством. */
         const val PROOF_MIN_BYTES = 4L * 1024 * 1024
         private const val MAX_SERVERS_IN_SUMMARY = 6
-        private const val WRITE_INTERVAL_MILLIS = 60_000L
+        private const val WRITE_INTERVAL_MILLIS = 5 * 60_000L
         private const val DAY_MILLIS = 86_400_000L
         private val CACHE_NODE = Regex("""sn-[a-z0-9]+(?:-[a-z0-9]+)?""")
 

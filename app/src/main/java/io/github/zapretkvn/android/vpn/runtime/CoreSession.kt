@@ -393,20 +393,14 @@ internal class CoreSession(
      * Принять отсчёт от любого из двух клиентов. [throttle] - источник чаще, чем раз в
      * 5 с (status главной): лишние отсчёты отбрасываются.
      */
-    /**
-     * Пришёл ли через сервер хоть один байт этой сессии (итоги ядра, патч 0006). Пока
-     * нет, транспорт ещё поднимается. Без итогов ядра — true: прежнее поведение.
-     */
-    fun proxyTrafficSeen(): Boolean {
-        val totals = runCatching { server?.proxyTraffic() }.getOrNull()?.takeIf { it.available } ?: return true
-        return totals.downlinkTotal > 0
-    }
+    /** Сколько байт пришло через серверы за эту сессию (итоги ядра, патч 0006); null — ядро не говорит. */
+    fun proxyDownlink(): Long? = runCatching { server?.proxyTraffic() }.getOrNull()?.takeIf { it.available }?.downlinkTotal
 
     /**
-     * Прислал ли сервер naive-линии этого запуска хоть байт (патч ядра 0040: forwarder naive-outbound получил его ответ TLS).
+     * Прислал ли сервер naive-линии [tag] в этом запуске хоть байт (патчи ядра 0040 и 0070: forwarder naive-outbound получил его ответ TLS).
      * Это и есть «линия жива, только медленная» для [io.github.zapretkvn.android.network.probes.StartRescue]; без ядра — false.
      */
-    fun naiveServerAnswered(): Boolean = runCatching { server?.naiveServerAnswered() }.getOrNull() == true
+    fun naiveServerAnswered(tag: String): Boolean = runCatching { server?.naiveServerAnsweredBy(tag) }.getOrNull() == true
 
     /** Who uses the VPN through one inbound of the home share: the core's JSON (core patch 0047), "" when it cannot say. */
     fun inboundDevices(inbound: String): String =
