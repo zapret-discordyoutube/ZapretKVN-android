@@ -836,7 +836,7 @@ metadata и release notes в Forgejo. APK с чужим ABI, отсутству�
 - [Zapret KVN](https://t.me/bypassblock)
 - [Zapret VPN](https://t.me/vpndpi)
 - [VPN Discord YouTube](https://t.me/vpndiscordyooutube)
-- [Zapret VPN bot](https://t.me/zapretvpns_bot)
+- [Zapret VPN bot](https://t.me/zapretvpns_bot?start=kvnand_docs)
 
 ### Группировка списка серверов
 
