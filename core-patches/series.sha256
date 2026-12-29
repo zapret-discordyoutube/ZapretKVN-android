@@ -64,3 +64,4 @@ f23db799b31f5c03cd24e2865d4c12507e5306f802cee5be9ecea86618baac07  core-patches/0
 23b0a5f32f7524a12dd117e4f453b016cdf993b17c015ce2e0543a95505197be  core-patches/0064-wireguard-handshake-without-a-network.patch
 39eabaea8c0ba9a237e23ff44043dadbd17e8549d2e12b4cc1f69482a9b9acad  core-patches/0065-a-packet-without-a-way-is-refused-at-once.patch
 f16f08cff5895ee0b13ff55196603331d5ad4018a5b0b10e08ebd9ccb229f638  core-patches/0066-naive-udp-over-tcp.patch
+231ecae16a22f917dbd35f442fd9a88a1cd51aae3da96749b075bd63bc9cd989  core-patches/0067-naive-packets-have-their-own-connection.patch
