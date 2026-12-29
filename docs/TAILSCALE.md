@@ -103,6 +103,7 @@ network map (`dns_patience.go`). Until then an app that asked in the first secon
 
 ## Tests
 
+- `TailscaleReachInstrumentedTest`: the real control server of Tailscale through real lines, after every kind of restart (no account needed, the login link is the answer).
 - `TailscaleOverlayTest`, `TailnetStateTest`, `TailscalePresenterTest`, `HomeAppsTest`.
 - `TailscaleLiveInstrumentedTest#anAppPastTheVpnIsLetInForTheHomeAndKeepsItsInternet`: past the VPN nothing of the home opens; for the home
   only every way opens and the exit address stays the one of the phone; in the list of the VPN the exit is the one of the server.

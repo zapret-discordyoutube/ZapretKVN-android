@@ -2,6 +2,7 @@ package io.github.zapretkvn.android.clientreports
 
 import io.github.zapretkvn.android.diagnostics.AppCrashRecord
 import io.github.zapretkvn.android.diagnostics.AppProcessExitRecord
+import io.github.zapretkvn.android.importer.FetchTrouble
 import io.github.zapretkvn.clientreports.AppError
 import io.github.zapretkvn.clientreports.AppErrors
 import io.github.zapretkvn.clientreports.ReportChecks
@@ -76,16 +77,29 @@ internal object AppErrorFacts {
      * A subscription that could not be fetched: [status] the HTTP status when the server answered, else the transport
      * error. [ours] — the link answered with our service's header before; [route] — the way of the last try.
      */
-    fun subscription(status: Int?, error: Throwable?, ours: Boolean, route: String): AppError? {
-        val value = when {
-            status != null && status in 400..499 -> "http_4xx"
-            status != null && status in 500..599 -> "http_5xx"
-            status != null -> "http_other"
-            else -> transport(error)
-        }
-        val code = AppErrors.code("sub", value) ?: return null
-        return AppError(AppErrors.STEP_SUBSCRIPTION, code, subscription = SubscriptionFact(ours, route.takeIf { it in AppErrors.ROUTES } ?: "direct"))
+    fun subscription(status: Int?, error: Throwable?, ours: Boolean, route: String, names: SubscriptionFact? = null): AppError? {
+        val code = AppErrors.code("sub", if (status != null) http(status) else transport(error)) ?: return null
+        val way = route.takeIf { it in AppErrors.ROUTES } ?: "direct"
+        return AppError(AppErrors.STEP_SUBSCRIPTION, code, subscription = names?.copy(ours = ours, route = way) ?: SubscriptionFact(ours, way))
     }
+
+    private fun http(status: Int) = when (status) {
+        in 400..499 -> "http_4xx"
+        in 500..599 -> "http_5xx"
+        else -> "http_other"
+    }
+
+    /** The same from what the fetcher tells. The names go out for a subscription of our own service only. */
+    fun subscription(trouble: FetchTrouble, ours: Boolean): AppError? = subscription(
+        trouble.status, trouble.error, ours, trouble.route,
+        SubscriptionFact(
+            ours, trouble.route,
+            host = if (ours) trouble.host else "",
+            spare = if (ours) trouble.spare else "",
+            spareHost = if (ours) trouble.spareHost else "",
+            direct = trouble.direct?.let { transport(it) } ?: "skipped",
+        ),
+    )
 
     internal fun transport(error: Throwable?): String {
         val chain = generateSequence(error) { it.cause }.take(8).toList()

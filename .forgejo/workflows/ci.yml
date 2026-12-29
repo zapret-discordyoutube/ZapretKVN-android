@@ -1,10 +1,19 @@
 name: Android CI
 
+# The build server is shared (owner 2026-12-29: «все так или иначе надо разгружать»): a new push ends the build of the old one, words alone are not
+# built, and the native core is built again only when something it is made of has changed (scripts/verify-core-cache.sh proves the kept one).
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - 'docs/**'
+      - '**/*.md'
   pull_request:
   workflow_dispatch:
+
+concurrency:
+  group: android-ci-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build:
@@ -39,7 +48,19 @@ jobs:
             core-build/gopath/pkg/mod
           key: zapret-kvn-android-${{ hashFiles('core.properties', 'gradle/wrapper/gradle-wrapper.properties', '**/*.gradle*') }}
 
+      - name: Restore the built native core
+        id: core
+        uses: https://data.forgejo.org/actions/cache@v4
+        with:
+          path: |
+            app/libs/libbox.aar
+            app/libs/libbox.properties
+            core-build/output
+          key: zapret-kvn-core-${{ hashFiles('core.properties', 'core-patches/**', 'audit/**', 'scripts/build-core.sh', 'scripts/build-native-symbols.sh', 'scripts/core-patchset.sh') }}
+
       - name: Verify, test and build
+        env:
+          ZAPRET_CORE_CACHE_HIT: ${{ steps.core.outputs.cache-hit }}
         run: |
           set -euo pipefail
           if git grep -n -I -E -- 'git\.zapret\.moe/(api/v1/repos/)?zapretdiscordyoutube/[A-Za-z0-9._-]+-upstream' -- ':!.forgejo/workflows/ci.yml'; then

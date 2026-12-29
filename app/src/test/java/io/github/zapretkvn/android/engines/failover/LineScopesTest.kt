@@ -63,7 +63,7 @@ class LineScopesTest {
     @Test
     fun `a line whose exit takes UDP says so and every other one does not`() {
         val header = header(
-            """{"🇫🇮 Vdyirus":{"server_id":"b","product":"naive","udp":"uot2"},"🇩🇪 Titinothaha":{"server_id":"c","product":"naive","udp":"uot3"},"🇳🇱 Zosen":{"server_id":"d","product":"naive"}}""",
+            """{"🇫🇮 Vdyirus":{"server_id":"b","product":"naive","udp":"uot2-own"},"🇩🇪 Titinothaha":{"server_id":"c","product":"naive","udp":"uot2"},"🇳🇱 Zosen":{"server_id":"d","product":"naive"}}""",
         )
         val file = File(temp.root, "notes.json")
         LineNoteStore(file).update("https://x.example/a", true, header)

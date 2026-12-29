@@ -33,13 +33,26 @@ jobs:
           ref: ${{ inputs.tag }}
           persist-credentials: false
 
+      # The push of this very commit has been built and tested by «Android CI»; the same work twice was 17 hours a week. Without a green build of the
+      # commit everything is done here.
+      - name: Look for a green build of this commit
+        id: built
+        run: |
+          state="$(curl --fail --silent --show-error --proto '=https' \
+            "https://git.zapret.moe/api/v1/repos/$ZAPRET_UPDATE_REPOSITORY/commits/$(git rev-parse HEAD)/statuses?limit=50" \
+            | jq -r '[.[] | select(.context | startswith("Android CI / build"))] | sort_by(.id) | last | .status // "none"' || echo unknown)"
+          echo "Android CI of this commit: $state"
+          echo "green=$([[ "$state" == success ]] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+
       - name: Set up pinned Go
+        if: steps.built.outputs.green != 'true'
         uses: https://data.forgejo.org/actions/setup-go@v6
         with:
           go-version: 1.27.3
           cache: false
 
       - name: Restore Gradle and native build cache
+        if: steps.built.outputs.green != 'true'
         uses: https://data.forgejo.org/actions/cache@v4
         with:
           path: |
@@ -49,7 +62,21 @@ jobs:
             core-build/gopath/pkg/mod
           key: zapret-kvn-android-release-${{ hashFiles('core.properties', 'gradle/wrapper/gradle-wrapper.properties', '**/*.gradle*') }}
 
+      - name: Restore the built native core
+        id: core
+        if: steps.built.outputs.green != 'true'
+        uses: https://data.forgejo.org/actions/cache@v4
+        with:
+          path: |
+            app/libs/libbox.aar
+            app/libs/libbox.properties
+            core-build/output
+          key: zapret-kvn-core-${{ hashFiles('core.properties', 'core-patches/**', 'audit/**', 'scripts/build-core.sh', 'scripts/build-native-symbols.sh', 'scripts/core-patchset.sh') }}
+
       - name: Verify, test and build from the tagged source
+        if: steps.built.outputs.green != 'true'
+        env:
+          ZAPRET_CORE_CACHE_HIT: ${{ steps.core.outputs.cache-hit }}
         run: scripts/ci-build.sh
 
       - name: Download the published Forgejo bundle

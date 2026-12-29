@@ -129,7 +129,7 @@ class AppContainer(
     }
     val importReader = AndroidImportReader(appContext)
     val subscriptionFetchJournal = SubscriptionFetchJournal()
-    val subscriptionFetcher = HttpSubscriptionFetcher(
+    val subscriptionFetcher: HttpSubscriptionFetcher = HttpSubscriptionFetcher(
         device = DeviceIdentity(
             os = "Android",
             // Отдельные OEM пишут в эти поля не-ASCII, а заголовок такое не принимает.
@@ -156,10 +156,9 @@ class AppContainer(
         // Напрямую — стеком Chromium: провайдер видит обычный Chrome, а не Conscrypt.
         browserDirect = { url, headers -> browserSubscriptionReply(url, headers) },
         // Подписка не получена: ошибка приложения с кодом и путём, без ссылки и адреса (vpnbot «app_error live»).
-        onFailure = { url, status, error, route ->
-            val ours = runCatching { subscriptionSourceStore.isService(url) }.getOrDefault(false)
-            io.github.zapretkvn.android.clientreports.AppErrorFacts.subscription(status, error, ours, route)
-                ?.let(clientReporter::onAppError)
+        onFailure = { trouble ->
+            val ours = runCatching { subscriptionSourceStore.isService(trouble.url) }.getOrDefault(false)
+            io.github.zapretkvn.android.clientreports.AppErrorFacts.subscription(trouble, ours)?.let(clientReporter::onAppError)
         },
         vpnActive = { vpnNetwork(appContext) != null },
         // Ни один путь не ответил — один раз проверить по стадиям и назвать виновника.
@@ -188,9 +187,11 @@ class AppContainer(
         // Traffic, expiry, notice, support page; a `new-url` / `new-domain` moves the link by itself (owner 2026-12-13), the old link stays as a backup.
         onProviderInfo = { url, info ->
             runCatching { subscriptionSourceStore.noteProviderInfo(url, info) }.onSuccess { moved ->
+                if (moved.isNotEmpty()) linkFollowingFetcher.moved(url, info.movedTo)
                 if (moved.isNotEmpty()) subscriptionFetchJournal.add("subscription: провайдер сообщил новый адрес подписки, ссылка заменена (${moved.size} проф.), прежняя оставлена запасной")
             }
         },
+        onNames = { url, info -> runCatching { subscriptionSourceStore.noteNames(url, info) }.onSuccess { moved -> if (moved.isNotEmpty()) linkFollowingFetcher.moved(url, info.movedTo) } },
         fallbacks = { url -> subscriptionSourceStore.fallbacks(url) },
         onServerIds = { url, serviceReply, value -> runCatching { clientReporter.serverIds.update(url, serviceReply, value); lineWeights.update(url, serviceReply, value); lineNotes.update(url, serviceReply, value) } },
         onRowCaps = { url, serviceReply, value -> runCatching { rowCaps.update(url, serviceReply, value) } },
@@ -226,7 +227,7 @@ class AppContainer(
         File(appContext.noBackupFilesDir, "pending-subscriptions"),
     )
     /** The subscription link follows the bot ([io.github.zapretkvn.android.importer.LinkDevices]); every refresh of the app goes through this fetcher. */
-    val linkFollowingFetcher = io.github.zapretkvn.android.importer.LinkFollowingFetcher(
+    val linkFollowingFetcher: io.github.zapretkvn.android.importer.LinkFollowingFetcher = io.github.zapretkvn.android.importer.LinkFollowingFetcher(
         inner = subscriptionFetcher,
         sources = subscriptionSourceStore,
         devices = io.github.zapretkvn.android.importer.LinkDeviceStore(File(appContext.noBackupFilesDir, "subscriptions/link-devices.json")),
@@ -241,6 +242,7 @@ class AppContainer(
             vpnActive = { vpnNetwork(appContext) != null },
         ),
         log = subscriptionFetchJournal::add,
+        answered = subscriptionFetcher::answeredLink,
     )
     val appSelectionStore = AppSelectionStore(appContext)
     val appCatalog = AppCatalog(appContext)

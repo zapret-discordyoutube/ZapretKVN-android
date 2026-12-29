@@ -24,6 +24,8 @@ data class SubscriptionProviderInfo(
     val movedTo: String = "",
     /** A backup link to try when the main one fails (`fallback-url`); empty = none. */
     val fallbackUrl: String = "",
+    /** All the names the subscription answers under now (`fallback-domains`, [SpareNames]); null = the reply did not say. */
+    val spareNames: List<String>? = null,
     /** Whether the reply carried `subscription-userinfo` at all (an all-zero line still means "unlimited, never expires"). */
     val hasUsage: Boolean = false,
     /**
@@ -51,7 +53,7 @@ data class SubscriptionProviderInfo(
         /** Header names this module reads; the transports keep only these values of a reply. */
         val HEADERS = setOf(
             "subscription-userinfo", "announce", "support-url", "profile-web-page-url",
-            "new-url", "new-domain", "fallback-url", "moved-permanently-to",
+            "new-url", "new-domain", "fallback-url", "moved-permanently-to", SpareNames.HEADER,
         )
 
         private val COMMENT = Regex("""^\s*(?://|#)\s*([A-Za-z][A-Za-z0-9-]*)\s*:\s*(.*?)\s*$""")
@@ -83,6 +85,7 @@ data class SubscriptionProviderInfo(
                 webPageUrl = values["profile-web-page-url"]?.let(::webUrl).orEmpty(),
                 movedTo = moved(values, currentUrl),
                 fallbackUrl = values["fallback-url"]?.let(::subscriptionUrl)?.takeUnless { sameLink(it, currentUrl) }.orEmpty(),
+                spareNames = SpareNames.parse(values[SpareNames.HEADER]),
                 hasUsage = usage != null,
                 hasTraffic = usage != null && TRAFFIC_KEYS.any(usage::containsKey),
             )

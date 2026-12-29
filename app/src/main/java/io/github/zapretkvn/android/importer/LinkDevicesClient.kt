@@ -24,18 +24,25 @@ class LinkDevicesClient(
 ) {
     private val pausedUntil = mutableMapOf<String, Long>()
 
-    /** [link] must be the one that has just answered: a working link is the proof that the device is the person's. */
-    fun bind(link: String): DevicesAnswer {
+    /** [link] must be the one that has just answered: a working link is the proof that the device is the person's. [origin]: the name that answered. */
+    fun bind(link: String, origin: String? = null): DevicesAnswer {
         val our = OurLink.of(link) ?: return LATER
         val json = buildJsonObject {
             put("schema", 1)
             put("link", LinkDevices.bare(link))
             put("platform", "android")
         }
-        return send(our.origin + "/devices/v1/bind", "", json.toString())
+        return send((origin ?: our.origin) + "/devices/v1/bind", "", json.toString())
     }
 
-    fun links(origin: String, credential: String): DevicesAnswer = send("$origin/devices/v1/links", credential, null)
+    /** [origins]: the names of the service, the one to ask first first; the next ones as with the subscription itself ([SpareNames.race]). */
+    fun links(origins: List<String>, credential: String): DevicesAnswer = try {
+        SpareNames.race(origins) { origin -> send("$origin/devices/v1/links", credential, null).also { if (it.reply == DevicesReply.Later && origins.size > 1) throw NoAnswer() } }.value
+    } catch (_: NoAnswer) {
+        LATER
+    }
+
+    private class NoAnswer : IOException()
 
     private fun send(url: String, credential: String, json: String?): DevicesAnswer {
         val door = url + credential.hashCode() + json.hashCode()
@@ -124,8 +131,14 @@ class LinkFollowingFetcher(
     private val client: LinkDevicesClient,
     private val live: () -> Boolean = { LinkDevices.LIVE },
     private val log: (String) -> Unit = {},
+    /** The link of the subscription that answers now, see [HttpSubscriptionFetcher.answeredLink]. */
+    private val answered: (String) -> String = { it },
 ) : SubscriptionFetcher {
     private val lock = Any()
+
+    /** Where the doors of the service are for [url]: the name that answered last, the link's own, the spare ones. */
+    private fun origins(url: String): List<String> =
+        (listOf(answered(url), url) + sources.fallbacks(url)).mapNotNull { OurLink.of(it)?.origin }.distinct()
 
     override fun fetch(source: SubscriptionSource): String {
         if (!live() || OurLink.of(source.url) == null || !sources.isService(source.url)) return inner.fetch(source)
@@ -142,6 +155,11 @@ class LinkFollowingFetcher(
         return text
     }
 
+    /** The subscription answers under another name now: the key of this device goes along with the link. */
+    fun moved(old: String, new: String) {
+        devices.get(old)?.let { devices.move(old, new, it) }
+    }
+
     /** Binds this device for every stored link of our service that has no key yet: called when a subscription is added or replaced. */
     fun bindStored() {
         if (!live()) return
@@ -152,10 +170,10 @@ class LinkFollowingFetcher(
 
     /** The link to use now, and what to tell the person should it fail (empty = the ordinary words). */
     private fun follow(url: String): Pair<String, String> {
-        val our = OurLink.of(url) ?: return url to ""
+        if (OurLink.of(url) == null) return url to ""
         val device = devices.get(url) ?: return url to ""
         if (device.credential.isEmpty()) return url to if (device.refused) LinkDevices.BIND_AGAIN else ""
-        val answer = client.links(our.origin, device.credential)
+        val answer = client.links(origins(url), device.credential)
         return when (answer.reply) {
             DevicesReply.Refused -> {
                 sources.urls().filter { devices.get(it)?.credential == device.credential }.forEach { devices.put(it, LinkDevice(refused = true)) }
@@ -193,13 +211,13 @@ class LinkFollowingFetcher(
         if (url !in urls || !sources.isService(url) || devices.get(url) != null) return@synchronized
         val known = urls.filter { OurLink.of(it)?.origin == our.origin }.mapNotNull { devices.get(it)?.credential?.takeIf(String::isNotEmpty) }.distinct()
         for (credential in known) {
-            val mine = client.links(our.origin, credential)
+            val mine = client.links(origins(url), credential)
             val link = mine.links.firstOrNull { LinkDevices.sameLink(it.url, url) } ?: continue
             devices.put(url, LinkDevice(credential, link.slot))
             return@synchronized
         }
         if (!devices.canKeep()) return@synchronized
-        val bound = client.bind(url)
+        val bound = client.bind(url, OurLink.of(answered(url))?.origin)
         if (bound.reply != DevicesReply.Ok || bound.credential.isEmpty()) return@synchronized
         if (devices.put(url, LinkDevice(bound.credential))) log("subscription: если ссылку сменят в боте, приложение возьмёт новую само")
     }

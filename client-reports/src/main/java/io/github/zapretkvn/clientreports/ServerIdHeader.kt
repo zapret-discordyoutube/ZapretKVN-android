@@ -20,14 +20,18 @@ import kotlinx.serialization.json.intOrNull
  */
 /**
  * [byHand]: the line has a Russian exit without any bypass, only the person may choose it. [short] stands under the name, [full] on the page of the line.
- * [packets]: the exit of this NaiveProxy line takes UDP apart (`udp` = "uot2", 2026-12-28), so calls and games may go through it.
+ * [packets]: the exit of this NaiveProxy line takes UDP apart (`udp` = "uot2-own", 2026-12-29), so calls and games may go through it.
  */
 data class LineNote(val byHand: Boolean, val short: String, val full: String, val packets: Boolean = false) {
     companion object {
         const val RUSSIA_ONLY = "ru_only"
 
-        /** UDP over TCP version 2 of sing. Any other word is a protocol this app does not know, and the line stays without UDP. */
-        const val UDP_OVER_TCP = "uot2"
+        /**
+         * UDP over TCP version 2 of sing, in a connection of its own. Any other word is a protocol this app does not know, and the line stays without UDP.
+         * The word was "uot2" in 0.7.40, which leads the packets through the connection of the downloads, where a call waits for seconds: the service never
+         * says it, so that version stays without UDP.
+         */
+        const val UDP_OVER_TCP = "uot2-own"
     }
 }
 

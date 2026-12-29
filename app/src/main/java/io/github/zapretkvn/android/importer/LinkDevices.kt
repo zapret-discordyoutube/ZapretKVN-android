@@ -111,7 +111,10 @@ object LinkDevices {
     /** The link without the name of the profile after «#». */
     fun bare(url: String): String = url.substringBefore('#').trim().trimEnd('/')
 
-    fun sameLink(a: String, b: String): Boolean = bare(a) == bare(b)
+    /** One link of the person, whatever name of the service stands in it: the names change when they are blocked (2026-12-29), which is no change of the link. */
+    fun sameLink(a: String, b: String): Boolean = bare(a) == bare(b) || OurLink.of(bare(a)) != null && OurLink.of(bare(b)) != null && path(a) == path(b)
+
+    private fun path(url: String): String? = runCatching { URI(bare(url)).rawPath }.getOrNull()
 
     private fun JsonObject?.text(key: String): String = (this?.get(key) as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull.orEmpty()
 }

@@ -28,6 +28,22 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
 
+/**
+ * A subscription did not answer under its own link, for the report about it: neither a link nor an address of the person. [host] is the name in the link,
+ * [error] and [status] its failure, [route] the last way (direct | tunnel), [direct] how the way past the VPN failed (null: there was none), [spare] helped |
+ * failed | none, [spareHost] the name that helped.
+ */
+class FetchTrouble(
+    val url: String,
+    val host: String,
+    val status: Int?,
+    val error: Throwable,
+    val route: String,
+    val direct: Throwable?,
+    val spare: String,
+    val spareHost: String = "",
+)
+
 fun interface SubscriptionFetcher {
     fun fetch(source: SubscriptionSource): String
 }
@@ -66,7 +82,9 @@ class HttpSubscriptionFetcher(
     private val onUpdateInterval: (url: String, hours: Int?) -> Unit = { _, _ -> },
     // What the reply says about the subscription itself (traffic, expiry, notice, support page, a move to a new link, a backup link).
     private val onProviderInfo: (url: String, info: SubscriptionProviderInfo) -> Unit = { _, _ -> },
-    // The provider's backup links for this link (fallback-url, the old link after a move), tried when the link itself fails.
+    /** The subscription has ended: only its names count, what it said about traffic and dates before stays. */
+    private val onNames: (url: String, info: SubscriptionProviderInfo) -> Unit = { _, _ -> },
+    // The other links of this subscription (`fallback-domains`, fallback-url, the old link after a move), asked when the link itself is silent or fails.
     private val fallbacks: (url: String) -> List<String> = { emptyList() },
     // Ответ подписки получен: заголовок id серверов каталога ([SERVER_IDS_HEADER]) для отчётов о подключениях.
     private val onServerIds: (url: String, serviceReply: Boolean, value: String?) -> Unit = { _, _, _ -> },
@@ -76,7 +94,7 @@ class HttpSubscriptionFetcher(
     private val onWarpAccount: (url: String, serviceReply: Boolean, value: String?, edges: String?) -> Unit = { _, _, _, _ -> },
     // Подписка не получена после попытки по сети: HTTP-статус ответа (null — ответа не было), ошибка и путь
     // последней попытки (direct | tunnel) — для отчёта об ошибке приложения (ни адреса, ни ссылки).
-    private val onFailure: (url: String, status: Int?, error: Throwable, route: String) -> Unit = { _, _, _, _ -> },
+    private val onFailure: (FetchTrouble) -> Unit = {},
     // VPN поднят: «сеть по умолчанию» — туннель.
     private val vpnActive: () -> Boolean = { false },
 ) : SubscriptionFetcher {
@@ -84,47 +102,111 @@ class HttpSubscriptionFetcher(
     private class Track {
         var path: Path? = null
         var status: Int? = null
+        /** How the way past the VPN failed; null: it was not gone or it answered. */
+        var direct: Throwable? = null
+        /** The VPN is on and there is no network under it: nothing can answer, and that says nothing about the name. */
+        var offline = false
     }
 
+    /** The link that answered last instead of the stored one: asked first the next time. For the life of the process. */
+    private val answered = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+    /** The link of [url] that answers now: another name when the stored one did not. */
+    fun answeredLink(url: String): String = answered[url] ?: url
+
+    /**
+     * The stored link and its spare ones ([SpareNames]). Whatever name answers, the reply belongs to the subscription [SubscriptionSource.url]: its marks,
+     * dates and notes are kept under the stored link. The stored link itself changes only by a move, and only to a name that has answered this device.
+     */
     override fun fetch(source: SubscriptionSource): String {
-        try {
-            return fetchOnce(source)
+        val spare = runCatching { fallbacks(source.url) }.getOrDefault(emptyList())
+        val links = (listOfNotNull(answered[source.url]?.takeIf { it in spare }, source.url) + spare).distinct()
+        val tracks = java.util.concurrent.ConcurrentHashMap<String, Track>()
+        val won = try {
+            SpareNames.race(links, isAnswer = { it is AccessLost }) { link ->
+                if (link != source.url) log("subscription: спрашиваю подписку по запасному имени")
+                fetchTracked(source.copy(url = link), Track().also { tracks[link] = it }, source.url)
+            }
+        } catch (ended: AccessLost) {
+            runCatching { onAccessLost(source.url, ended.answer.reply.renewUrl, ended.answer.reply.renewWebUrl) }
+            runCatching { onNames(source.url, proven(source, ended.answer)) }
+            throw ImportException(ACCESS_LOST_MESSAGE).also { fail(source.url, tracks, it, links) }
+        } catch (transport: IOException) {
+            fail(source.url, tracks, transport, links)
+            throw explained(source.url, transport)
+        } catch (error: ImportException) {
+            throw error.also { fail(source.url, tracks, it, links) }
+        }
+        if (won.link == source.url) answered -= source.url
+        else {
+            answered[source.url] = won.link
+            won.failed[source.url]?.let { fail(source.url, tracks, it, links, won.link) }
+            log("subscription: ответило запасное имя подписки")
+        }
+        accept(source, won.value)
+        return won.value.text
+    }
+
+    private fun fail(url: String, tracks: Map<String, Track>, error: Throwable, links: List<String>, helped: String = "") {
+        val track = tracks[url]?.takeUnless { it.offline } ?: return
+        fun host(link: String) = runCatching { URI(link).host }.getOrNull().orEmpty().lowercase()
+        val route = when (track.path ?: return) {
+            Path.Direct -> "direct"
+            Path.Tunnel -> "tunnel"
+            Path.Default -> if (runCatching(vpnActive).getOrDefault(false)) "tunnel" else "direct"
+        }
+        val spare = if (helped.isNotEmpty()) "helped" else if (links.size > 1) "failed" else "none"
+        runCatching { onFailure(FetchTrouble(url, host(url), track.status, error, route, track.direct, spare, host(helped))) }
+    }
+
+    /** No name answered at all: one check by stages names who is to blame. */
+    private fun explained(url: String, transport: IOException): Exception {
+        val parsed = URI(validatedUrl(url))
+        val port = if (parsed.port > 0) parsed.port else if (parsed.scheme.equals("https", true)) 443 else 80
+        val diagnosis = runCatching { diagnose?.invoke(parsed.host.orEmpty(), port) }.getOrNull() ?: return transport
+        diagnosis.logLines.forEach(log)
+        return SubscriptionUnreachableException(diagnosis.message(), transport, diagnosis.vpnUntried)
+    }
+
+    /** One answer of the subscription: [link] is the address that gave it, after the redirects. */
+    private class Answer(val reply: Reply, val text: String, val asked: String, val link: String)
+
+    private class AccessLost(val answer: Answer) : ImportException(ACCESS_LOST_MESSAGE)
+
+    /** What the answer says about the names. A move counts only when the new name has answered this device: the old one may be the only one that works here. */
+    private fun proven(source: SubscriptionSource, answer: Answer): SubscriptionProviderInfo {
+        val info = SubscriptionProviderInfo.parse(answer.reply.providerHeaders, answer.text, if (answer.link == answer.asked) source.url else answer.link)
+        val target = info.movedTo.takeIf(String::isNotEmpty) ?: return info
+        if (runCatching { validatedUrl(target) }.getOrNull() == validatedUrl(answer.asked)) return info
+        val works = try {
+            fetchTracked(source.copy(url = target), Track(), source.url)
+            true
+        } catch (_: AccessLost) {
+            true
         } catch (error: Exception) {
             if (error is kotlinx.coroutines.CancellationException) throw error
-            // The provider's backup links (`fallback-url`, and the old link after a move): tried in order when the main link fails,
-            // like Happ does; a backup that answers serves this refresh only, the stored link stays.
-            val backups = runCatching { fallbacks(source.url) }.getOrDefault(emptyList()).filter { it != source.url }
-            for (backup in backups) {
-                log("subscription: основная ссылка не ответила, пробую запасную ссылку провайдера")
-                try {
-                    return fetchOnce(source.copy(url = backup)).also { log("subscription: ответила запасная ссылка провайдера") }
-                } catch (other: Exception) {
-                    if (other is kotlinx.coroutines.CancellationException) throw other
-                }
-            }
-            throw error
+            false
         }
+        if (!works) log("subscription: новый адрес подписки отсюда не отвечает, остаюсь на прежнем")
+        return if (works) info else info.copy(movedTo = "")
     }
 
-    private fun fetchOnce(source: SubscriptionSource): String {
-        val track = Track()
-        return try {
-            fetchTracked(source, track)
-        } catch (error: Exception) {
-            val path = track.path
-            if (path != null && error !is kotlinx.coroutines.CancellationException) {
-                val route = when (path) {
-                    Path.Direct -> "direct"
-                    Path.Tunnel -> "tunnel"
-                    Path.Default -> if (runCatching(vpnActive).getOrDefault(false)) "tunnel" else "direct"
-                }
-                runCatching { onFailure(source.url, track.status, error, route) }
-            }
-            throw error
+    private fun accept(source: SubscriptionSource, answer: Answer) {
+        val reply = answer.reply
+        val serviceReply = isServiceReply(reply.headerNames)
+        val info = runCatching { proven(source, answer) }.getOrDefault(SubscriptionProviderInfo.EMPTY)
+        // After a move the same words are kept under the new link too: the profile is bound to it from now on.
+        for (url in listOf(source.url, info.movedTo).filter(String::isNotEmpty)) {
+            onServiceMarker(url, serviceReply)
+            onUpdateInterval(url, reply.updateIntervalHours)
+            onServerIds(url, serviceReply, reply.serverIds)
+            onRowCaps(url, serviceReply, reply.rowCaps)
         }
+        onWarpAccount(source.url, serviceReply, reply.warpAccount, reply.warpEdges)
+        runCatching { onProviderInfo(source.url, info) }
     }
 
-    private fun fetchTracked(source: SubscriptionSource, track: Track): String {
+    private fun fetchTracked(source: SubscriptionSource, track: Track, stored: String): Answer {
         val url = validatedUrl(source.url)
         val parsed = URI(url)
         val host = parsed.host.orEmpty()
@@ -136,17 +218,18 @@ class HttpSubscriptionFetcher(
         // прочитал бы целиком. Такая ссылка идёт только через туннель, напрямую — никогда.
         if (exposesCleartext(url)) {
             log("subscription $tag: http:// — только через туннель")
-            return fetchVia(source, Path.Tunnel, track)
+            return fetchVia(source, Path.Tunnel, track, stored)
         }
         val direct = directAvailable()
         val vpnUp = runCatching(vpnActive).getOrDefault(false)
+        track.offline = vpnUp && !direct
         log("subscription $tag: загрузка начата, VPN=${if (vpnUp) "есть" else "нет"}, прямой путь=${if (direct) "есть" else "нет"}")
         // Through the VPN first when it is up, then direct (owner 2026-12-03: «make the subscription loading go THROUGH THE PROXY VPN FIRST
         // and then directly», «it's better this way, safer»: the provider never sees the request). The tunnel's own rule pins the
         // subscription hosts of this app to the VPN (RuntimeConfigBuilder.ownFetchRule), so a Russian host does not leave «directly» inside it.
         if (vpnUp) {
             try {
-                return fetchVia(source, Path.Tunnel, track).also { log("subscription $tag: ответ получен через VPN за ${elapsed()} с") }
+                return fetchVia(source, Path.Tunnel, track, stored).also { log("subscription $tag: ответ получен через VPN за ${elapsed()} с") }
             } catch (transport: IOException) {
                 log(
                     "subscription $tag: ответа нет через VPN за ${elapsed()} с: " +
@@ -160,13 +243,14 @@ class HttpSubscriptionFetcher(
         }
         if (direct) {
             try {
-                return fetchVia(source, Path.Direct, track).also { log("subscription $tag: ответ получен напрямую за ${elapsed()} с") }
+                return fetchVia(source, Path.Direct, track, stored).also { log("subscription $tag: ответ получен напрямую за ${elapsed()} с") }
             } catch (transport: IOException) {
                 // No response reached us on the direct (non-VPN) path — only
                 // this "no answer" case is retried through the default network,
                 // which is the VPN tunnel when connected. A real HTTP answer
                 // (ImportException, e.g. a 404 for a revoked link) is
                 // authoritative and propagates instead of being masked here.
+                track.direct = transport
                 log(
                     "subscription $tag: ответа нет напрямую за ${elapsed()} с: " +
                         "${FetchMasking.redactHost(transport.message.orEmpty(), host)} [${transport.javaClass.simpleName}]",
@@ -174,16 +258,13 @@ class HttpSubscriptionFetcher(
             }
         }
         try {
-            return fetchVia(source, Path.Default, track).also { log("subscription $tag: ответ получен через сеть по умолчанию за ${elapsed()} с") }
+            return fetchVia(source, Path.Default, track, stored).also { log("subscription $tag: ответ получен через сеть по умолчанию за ${elapsed()} с") }
         } catch (transport: IOException) {
             log(
                 "subscription $tag: ответа нет и по умолчанию за ${elapsed()} с: " +
                     "${FetchMasking.redactHost(transport.message.orEmpty(), host)} [${transport.javaClass.simpleName}]",
             )
-            val diagnosis = runCatching { diagnose?.invoke(host, port) }.getOrNull()
-                ?: throw transport
-            diagnosis.logLines.forEach(log)
-            throw SubscriptionUnreachableException(diagnosis.message(), transport, diagnosis.vpnUntried)
+            throw transport
         }
     }
 
@@ -195,7 +276,8 @@ class HttpSubscriptionFetcher(
         Path.Tunnel -> tunnelConnection(url) ?: throw ImportException(CLEARTEXT_NEEDS_TUNNEL)
     }
 
-    private fun fetchVia(source: SubscriptionSource, path: Path, track: Track): String {
+    /** [stored]: the link of the subscription, whatever name is asked here. */
+    private fun fetchVia(source: SubscriptionSource, path: Path, track: Track, stored: String): Answer {
         track.path = path
         track.status = null
         var current = validatedUrl(source.url)
@@ -205,7 +287,7 @@ class HttpSubscriptionFetcher(
             // на редиректе к чужому хосту он снимается, как браузеры снимают Authorization.
             val sameOrigin = URI(current).host.orEmpty().equals(origin, ignoreCase = true)
             val effective = if (sameOrigin) source else source.copy(sendHwid = false, hwid = "")
-            val headers = SubscriptionIdentity.requestHeaders(effective, device, appVersion, ownService = sameOrigin && isService(source.url))
+            val headers = SubscriptionIdentity.requestHeaders(effective, device, appVersion, ownService = sameOrigin && isService(stored))
             val reply = exchange(current, path, headers)
             if (reply.status in REDIRECT_CODES) {
                 if (redirectIndex == MAX_REDIRECTS) {
@@ -230,8 +312,7 @@ class HttpSubscriptionFetcher(
             val namesPayment = !reply.renewUrl.isNullOrBlank() || !reply.renewWebUrl.isNullOrBlank()
             if (reply.outcome.equals(OUTCOME_ACCESS_LOST, ignoreCase = true) || reply.status == 403 && namesPayment) {
                 track.status = reply.status
-                runCatching { onAccessLost(source.url, reply.renewUrl, reply.renewWebUrl) }
-                throw ImportException(ACCESS_LOST_MESSAGE)
+                throw AccessLost(Answer(reply, "", validatedUrl(source.url), current))
             }
             if (reply.status !in 200..299) {
                 track.status = reply.status
@@ -245,15 +326,7 @@ class HttpSubscriptionFetcher(
             SubscriptionIdentity.describeHwidRefusal(reply.status, reply.headerNames)
                 ?.let { throw ImportException(FetchJudge.answeredMessage(reply.status, it)) }
             val body = reply.body ?: throw ImportException("Подписка больше 4 МБ.")
-            val text = body.toString(Charsets.UTF_8)
-            val serviceReply = isServiceReply(reply.headerNames)
-            onServiceMarker(source.url, serviceReply)
-            onUpdateInterval(source.url, reply.updateIntervalHours)
-            onServerIds(source.url, serviceReply, reply.serverIds)
-            onRowCaps(source.url, serviceReply, reply.rowCaps)
-            onWarpAccount(source.url, serviceReply, reply.warpAccount, reply.warpEdges)
-            runCatching { onProviderInfo(source.url, SubscriptionProviderInfo.parse(reply.providerHeaders, text, current)) }
-            return text
+            return Answer(reply, body.toString(Charsets.UTF_8), validatedUrl(source.url), current)
         }
         throw ImportException("Не удалось получить подписку.")
     }
@@ -466,9 +539,25 @@ class SubscriptionSourceStore(
             val previous = stored[hash]
             // A move notice stays for three days after the move, also across later refreshes of the new link.
             val keep = previous?.takeIf { it.movedNotice.isNotEmpty() && nowMillis - it.movedAtMillis < MOVE_NOTICE_MILLIS }
-            var kept = info.copy(movedTo = "", fallbackUrl = "", movedNotice = keep?.movedNotice.orEmpty(), movedAtMillis = keep?.movedAtMillis ?: 0)
+            val kept = info.copy(movedTo = "", fallbackUrl = "", spareNames = null, movedNotice = keep?.movedNotice.orEmpty(), movedAtMillis = keep?.movedAtMillis ?: 0)
+            if (kept.isEmpty) writeInfos(stored - hash) else if (previous != kept) writeInfos(stored + (hash to kept))
+            applyNames(url, hash, info, nowMillis).also { if (it.isEmpty()) publishServiceIds(read(), readMarks()) }
+        }
+    }
+
+    /** The subscription has ended and its reply still names where it answers: the names are taken, everything else stays as it was. */
+    fun noteNames(url: String, info: SubscriptionProviderInfo, nowMillis: Long = System.currentTimeMillis()): Set<String> = runBlocking {
+        mutex.withLock { urlHash(url)?.let { applyNames(url, it, info, nowMillis) }.orEmpty() }
+    }
+
+    /** The spare links of a reply and its move ([HttpSubscriptionFetcher] has proven the new name). A list of names is the whole truth: what it leaves out is dead. */
+    private fun applyNames(url: String, hash: String, info: SubscriptionProviderInfo, nowMillis: Long): Set<String> {
             val backups = readBackups().toMutableMap()
-            if (info.fallbackUrl.isNotEmpty()) {
+            val names = info.spareNames
+            if (names != null) {
+                val links = SpareNames.links(url, names)
+                if (links.isEmpty()) backups -= hash else backups[hash] = links
+            } else if (info.fallbackUrl.isNotEmpty()) {
                 val list = backups[hash].orEmpty()
                 if (info.fallbackUrl !in list) backups[hash] = (listOf(info.fallbackUrl) + list).take(MAX_BACKUPS)
             }
@@ -482,20 +571,21 @@ class SubscriptionSourceStore(
                     val next = entries.mapValues { (id, binding) -> if (id in moved) binding.copy(source = binding.source.copy(url = target)) else binding }
                     val newHash = urlHash(target)
                     if (newHash != null) {
-                        backups[newHash] = (backups[hash].orEmpty() + normalized).distinct().filter { it != target }.take(MAX_BACKUPS)
-                        kept = kept.copy(movedNotice = runCatching { URI(target).host }.getOrNull().orEmpty(), movedAtMillis = nowMillis)
-                        writeInfos(stored - hash + (newHash to kept))
+                        backups[newHash] = if (names != null) SpareNames.links(target, names) else (backups[hash].orEmpty() + normalized).distinct().filter { it != target }.take(MAX_BACKUPS)
+                        backups -= hash
+                        val infos = readInfos()
+                        val notice = (infos[hash] ?: SubscriptionProviderInfo.EMPTY).copy(movedNotice = runCatching { URI(target).host }.getOrNull().orEmpty(), movedAtMillis = nowMillis)
+                        writeInfos(infos - hash + (newHash to notice))
+                        readMarks().let { if (hash in it) writeMarks(it - hash + newHash) }
+                        readIntervals().let { all -> all[hash]?.let { writeIntervals(all - hash + (newHash to it)) } }
                     }
-                    writeBackups(backups)
+                    writeBackups(backups.filterValues { it.isNotEmpty() })
                     write(next)
-                    return@withLock moved
+                    return moved
                 }
             }
-            if (kept.isEmpty) writeInfos(stored - hash) else if (previous != kept) writeInfos(stored + (hash to kept))
             if (backups != readBackups()) writeBackups(backups)
-            publishServiceIds(entries, readMarks())
-            moved
-        }
+            return moved
     }
 
     /** The stored links, each once. Blocking (IO thread). */

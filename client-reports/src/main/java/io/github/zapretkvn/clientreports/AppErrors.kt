@@ -25,8 +25,21 @@ data class AppError(
     val subscription: SubscriptionFact? = null,
 )
 
-/** Only with step `subscription`: whether it is our service's subscription and which way it was fetched. */
-data class SubscriptionFact(val ours: Boolean, val route: String)
+/**
+ * Only with step `subscription`: whether it is our service's subscription and which way the last try went ([route] `tunnel` = a VPN was on, the way past it
+ * had failed before). [direct]: how the way past the VPN ended. For a subscription of ours only (schema 4, owner 2026-12-29: «мы сами должны видеть, что
+ * у людей не открывается подписка»): [host] the name of the service that did not answer, [spare] whether another one helped, [spareHost] which.
+ */
+data class SubscriptionFact(
+    val ours: Boolean,
+    val route: String,
+    val host: String = "",
+    val spare: String = "",
+    val spareHost: String = "",
+    val direct: String = "",
+) {
+    internal val extended: Boolean get() = host.isNotEmpty() || spare.isNotEmpty() || direct.isNotEmpty()
+}
 
 /** One pending app error: [count] repeats since the last send, the first at [occurredAtMillis]. */
 data class AppErrorRecord(
@@ -42,6 +55,9 @@ data class AppErrorRecord(
 object AppErrors {
     const val KIND = "app_error"
     const val SCHEMA = 1
+
+    /** With the names of a subscription in it ([SubscriptionFact]). */
+    const val SCHEMA_NAMES = 4
     const val STEP_START = "start"
     const val STEP_SUBSCRIPTION = "subscription"
     const val STEP_UPDATE = "update"
@@ -50,6 +66,9 @@ object AppErrors {
     const val STEP_STORAGE = "storage"
     val STEPS = setOf(STEP_START, STEP_SUBSCRIPTION, STEP_UPDATE, STEP_PERMISSION, STEP_CRASH, STEP_STORAGE)
     val ROUTES = setOf("direct", "proxy", "tunnel")
+    val SPARE = setOf("helped", "failed", "none")
+    val DIRECT = setOf("dns", "timeout", "tls", "reset", "refused", "unreachable", "http_4xx", "http_5xx", "other", "skipped")
+    private val HOST = Regex("^(?:[a-z0-9-]{1,63}\\.)+[a-z0-9-]{2,63}$")
     const val MAX_COUNT = 100_000
     const val MAX_FRAMES = 16
 
@@ -82,13 +101,18 @@ object AppErrors {
     fun isValid(error: AppError): Boolean =
         error.step in STEPS && CODE.matches(error.code) && error.frames.size <= MAX_FRAMES &&
             error.frames.all(FRAME::matches) &&
-            (error.subscription == null || error.step == STEP_SUBSCRIPTION && error.subscription.route in ROUTES)
+            (error.subscription == null || error.step == STEP_SUBSCRIPTION && error.subscription.route in ROUTES && names(error.subscription))
+
+    private fun names(fact: SubscriptionFact): Boolean =
+        (fact.direct.isEmpty() || fact.direct in DIRECT) && (fact.spare.isEmpty() || fact.spare in SPARE) &&
+            (fact.ours || fact.host.isEmpty() && fact.spareHost.isEmpty()) && // the name of a foreign provider is nobody's business
+            listOf(fact.host, fact.spareHost).all { it.isEmpty() || HOST.matches(it) } && (fact.spareHost.isEmpty() || fact.spare == "helped")
 
     /** The record of the batch body: exactly the contract's fields, `occurred_at` in the ingest's time. */
     fun json(installId: String, appName: String, platform: String, record: AppErrorRecord, sentVia: String, clockOffsetMillis: Long): JsonObject =
         buildJsonObject {
             put("kind", KIND)
-            put("schema", SCHEMA)
+            put("schema", if (record.error.subscription?.extended == true) SCHEMA_NAMES else SCHEMA)
             put("install_id", installId)
             put("report_id", record.reportId)
             put("app", buildJsonObject {
@@ -107,13 +131,17 @@ object AppErrors {
                 put("subscription", buildJsonObject {
                     put("ours", fact.ours)
                     put("route", fact.route)
+                    if (fact.host.isNotEmpty()) put("host", fact.host)
+                    if (fact.spare.isNotEmpty()) put("spare", fact.spare)
+                    if (fact.spareHost.isNotEmpty()) put("spare_host", fact.spareHost)
+                    if (fact.direct.isNotEmpty()) put("direct", fact.direct)
                 })
             }
             ClientReportJson.commonDetails(record.details).forEach { (key, value) -> put(key, value) }
         }
 
     internal fun key(error: AppError): String =
-        listOf(error.step, error.code, error.frames.joinToString(","), error.subscription?.let { "${it.ours}/${it.route}" }.orEmpty())
+        listOf(error.step, error.code, error.frames.joinToString(","), error.subscription?.let { listOf(it.ours, it.route, it.host, it.spare, it.spareHost, it.direct).joinToString("/") }.orEmpty())
             .joinToString("|")
 }
 
@@ -234,6 +262,10 @@ class AppErrorStore(private val file: File, private val now: () -> Long = System
         record.error.subscription?.let {
             put("ours", it.ours)
             put("route", it.route)
+            put("host", it.host)
+            put("spare", it.spare)
+            put("spare_host", it.spareHost)
+            put("direct", it.direct)
         }
         put("count", record.count)
         put("t", record.occurredAtMillis)
@@ -249,7 +281,7 @@ class AppErrorStore(private val file: File, private val now: () -> Long = System
             step = text("step"),
             code = text("code"),
             frames = (obj["frames"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content },
-            subscription = (obj["ours"] as? JsonPrimitive)?.booleanOrNull?.let { SubscriptionFact(it, route) },
+            subscription = (obj["ours"] as? JsonPrimitive)?.booleanOrNull?.let { SubscriptionFact(it, route, text("host"), text("spare"), text("spare_host"), text("direct")) },
         )
         if (!AppErrors.isValid(error) || !ClientReportContract.isReportId(text("id"))) return null
         AppErrorRecord(
