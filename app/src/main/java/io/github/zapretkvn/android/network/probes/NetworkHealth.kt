@@ -930,7 +930,7 @@ class VpnHealthPipeline internal constructor(
         ) { endpoint ->
             val startedAt = SystemClock.elapsedRealtime()
             try {
-                httpsProbeOne(vpnNetwork, endpoint, proxyIpFamily)
+                patientProbe(vpnNetwork, endpoint, proxyIpFamily, deadlineElapsedRealtimeMillis - startedAt - HttpsRescueBudget.DEADLINE_MARGIN_MILLIS)
             } catch (error: Throwable) {
                 failedAfterMillis[endpoint.code] = SystemClock.elapsedRealtime() - startedAt
                 throw error
@@ -957,6 +957,24 @@ class VpnHealthPipeline internal constructor(
                 )
             }
         }
+    }
+
+    /**
+     * One request that keeps its connection for all the time there is. Until 0.7.40 it was cut after 4 s and begun anew, and the system client
+     * went through eight addresses of one site, 2 s each: a line that needs 5-6 s for its first exchange (a round trip of 1.3 s, or a lost packet
+     * on a mobile network) never got there, and the slow-tunnel rescue found no time left (emulator 2026-12-29, VLESS over a slowed network: 0 of 5
+     * starts, 64 s each). What covers a lost packet are the other requests of the race beside it.
+     */
+    private suspend fun patientProbe(
+        vpnNetwork: Network,
+        endpoint: ManagedHealthEndpoint,
+        proxyIpFamily: ProxyIpFamily,
+        wallMillis: Long,
+    ): Int {
+        val limit = wallMillis.coerceAtLeast(HTTPS_ENDPOINT_TIMEOUT_MILLIS.toLong())
+        return withTimeoutOrNull(limit) {
+            httpsProbeOne(vpnNetwork, endpoint, proxyIpFamily, rescueResolver, limit.toInt())
+        } ?: throw SocketTimeoutException("no response within $limit ms")
     }
 
     /**
@@ -1059,23 +1077,18 @@ class VpnHealthPipeline internal constructor(
         vpnNetwork: Network,
         endpoint: ManagedHealthEndpoint,
         proxyIpFamily: ProxyIpFamily,
-        hostResolver: BootstrapResolver = resolver,
-        timeoutMillis: Int = HTTPS_ENDPOINT_TIMEOUT_MILLIS,
+        hostResolver: BootstrapResolver,
+        timeoutMillis: Int,
     ): Int {
-        if (proxyIpFamily == ProxyIpFamily.Ipv4Only || proxyIpFamily == ProxyIpFamily.Ipv6Only) {
-            val addresses = hostResolver.resolve(vpnNetwork, endpoint.host)
-            val address = selectHealthAddress(addresses, proxyIpFamily)
-                ?: throw VpnHealthAddressFamilyException(
-                    requiredFamily = proxyIpFamily,
-                    endpointCode = endpoint.code,
-                    answerCount = addresses.size,
-                )
-            return withProbeSockets { register ->
-                httpsProbeOnePinned(vpnNetwork, endpoint, address, timeoutMillis, register)
-            }
-        }
+        val addresses = hostResolver.resolve(vpnNetwork, endpoint.host)
+        val address = selectHealthAddress(addresses, proxyIpFamily)
+            ?: throw VpnHealthAddressFamilyException(
+                requiredFamily = proxyIpFamily,
+                endpointCode = endpoint.code,
+                answerCount = addresses.size,
+            )
         return withProbeSockets { register ->
-            httpsProbeOneDefault(vpnNetwork, endpoint, timeoutMillis, register)
+            httpsProbeOnePinned(vpnNetwork, endpoint, address, timeoutMillis, register)
         }
     }
 
@@ -1112,29 +1125,6 @@ class VpnHealthPipeline internal constructor(
             } finally {
                 watcher.cancel()
             }
-        }
-    }
-
-    private fun httpsProbeOneDefault(
-        vpnNetwork: Network,
-        endpoint: ManagedHealthEndpoint,
-        timeoutMillis: Int,
-        register: (AutoCloseable) -> Unit,
-    ): Int {
-        val connection = vpnNetwork.openConnection(URL(endpoint.url)) as HttpsURLConnection
-        register(AutoCloseable { connection.disconnect() })
-        try {
-            connection.connectTimeout = timeoutMillis
-            connection.readTimeout = timeoutMillis
-            connection.instanceFollowRedirects = false
-            connection.useCaches = false
-            connection.setRequestProperty("Connection", "close")
-            connection.requestMethod = "GET"
-            val status = connection.responseCode
-            if (status !in HTTP_REACHABLE_STATUS_RANGE) throw UnexpectedHttpsStatus(status)
-            return status
-        } finally {
-            connection.disconnect()
         }
     }
 
@@ -1428,5 +1418,5 @@ internal fun selectHealthAddress(
     ProxyIpFamily.Ipv6Only -> addresses.firstOrNull { it is Inet6Address }
     ProxyIpFamily.DualStack,
     ProxyIpFamily.Unspecified,
-    -> addresses.firstOrNull()
+    -> addresses.firstOrNull { it is Inet4Address } ?: addresses.firstOrNull()
 }

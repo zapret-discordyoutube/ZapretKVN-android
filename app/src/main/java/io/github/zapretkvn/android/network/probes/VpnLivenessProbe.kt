@@ -34,9 +34,10 @@ internal sealed interface LivenessResult {
  * сервер, выбранный прямо сейчас. Только generate_204 — политика узлов
  * отклоняет DoH и сервисы определения IP.
  *
- * Эндпоинты перебираются подряд: второй запрос и есть повтор. После обрыва
- * QUIC Hysteria переподключается на следующем потоке, поэтому один
- * неудачный запрос сервер мёртвым не делает.
+ * Запросы идут внахлёст, каждый новый через [STAGGER_MILLIS], и ни один не обрывается до общего срока: повтор
+ * лечит потерянный пакет и обрыв QUIC (Hysteria переподключается на следующем потоке), а медленной линии хватает
+ * времени на первый обмен. До 0.7.40 запрос обрывался через 4 с и начинался заново: линия с кругом 1,3 с, живая и
+ * с данными, не успевала ответить никогда и считалась мёртвой.
  */
 class VpnLivenessProbe(
     private val vpnNetworks: VpnNetworkProvider,
@@ -56,18 +57,18 @@ class VpnLivenessProbe(
         val requests = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         val result = try {
             withTimeoutOrNull(BUDGET_MILLIS) {
-                for (endpoint in ManagedHealthProbe.endpoints.take(MAX_ATTEMPTS)) {
+                val race = HealthProbeRace.firstSuccess(ManagedHealthProbe.endpoints, STAGGER_MILLIS) { endpoint ->
                     val started = System.nanoTime()
-                    val outcome = requests.async { request(network, endpoint.url) }.await()
-                    if (outcome == null) {
-                        return@withTimeoutOrNull LivenessResult.Alive(
-                            endpoint.code,
-                            (System.nanoTime() - started) / 1_000_000,
-                        )
-                    }
-                    failures += "${endpoint.code}:$outcome"
+                    requests.async { request(network, endpoint.url) }.await()?.let { reason -> throw IOException(reason) }
+                    (System.nanoTime() - started) / 1_000_000
                 }
-                null
+                when (race) {
+                    is HealthProbeRace.Outcome.Success -> LivenessResult.Alive(race.candidate.code, race.value)
+                    is HealthProbeRace.Outcome.AllFailed -> {
+                        race.failures.forEach { (endpoint, error) -> failures += "${endpoint.code}:${error.message}" }
+                        null
+                    }
+                }
             }
         } finally {
             requests.cancel()
@@ -83,8 +84,8 @@ class VpnLivenessProbe(
             return error.javaClass.simpleName
         }
         return try {
-            connection.connectTimeout = CONNECT_TIMEOUT_MILLIS
-            connection.readTimeout = READ_TIMEOUT_MILLIS
+            connection.connectTimeout = BUDGET_MILLIS.toInt()
+            connection.readTimeout = BUDGET_MILLIS.toInt()
             connection.instanceFollowRedirects = false
             connection.useCaches = false
             connection.setRequestProperty("Connection", "close")
@@ -101,9 +102,7 @@ class VpnLivenessProbe(
 
     private companion object {
         const val NETWORK_WAIT_MILLIS = 3_000L
-        const val CONNECT_TIMEOUT_MILLIS = 4_000
-        const val READ_TIMEOUT_MILLIS = 4_000
-        const val MAX_ATTEMPTS = 2
+        const val STAGGER_MILLIS = 2_000L
         const val BUDGET_MILLIS = 12_000L
     }
 }
