@@ -104,8 +104,8 @@ class AppContainer(
 ) {
     val appContext: Context = context.applicationContext
 
-    /** Whether the screen is on right now (a fact of a report, [io.github.zapretkvn.clientreports.AttemptBlock]). */
-    internal fun screenOn(): Boolean? = appContext.getSystemService(android.os.PowerManager::class.java)?.isInteractive
+    /** Whether the screen is on, as the VPN service last heard it (a fact of a report, [io.github.zapretkvn.clientreports.AttemptBlock]); null = not heard yet. */
+    @Volatile internal var screenOn: Boolean? = null
     val libboxRuntime = LibboxRuntime(appContext)
     val configValidator = LibboxConfigValidator()
     val profileStore = ProfileStore(

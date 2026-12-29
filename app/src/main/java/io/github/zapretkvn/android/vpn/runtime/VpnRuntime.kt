@@ -292,6 +292,7 @@ internal class VpnRuntime(
 
     fun onScreenInteractive(interactive: Boolean) {
         screenInteractive = interactive
+        container.screenOn = interactive
         switching.onScreenInteractive(interactive)
         postCall { sessions.active()?.onScreenInteractive(interactive) }
     }

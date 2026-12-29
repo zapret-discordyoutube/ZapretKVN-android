@@ -42,7 +42,7 @@ internal class SessionHealthVerifier(private val container: AppContainer) {
             trigger = trigger,
             limitMs = VpnHealthPipeline.HEALTH_TIMEOUT_MILLIS,
             networkAgeMs = session.networkMonitor.networkAgeMillis?.coerceIn(0, AttemptBlock.MAX_NETWORK_AGE_MS),
-            screenOn = container.screenOn(),
+            screenOn = container.screenOn,
         )
         fun reportAttempt(session: CoreSession, config: ParsedConfig, startedAt: Long, startedElapsed: Long, facts: AttemptFacts) =
             this.reportAttempt(session, config, startedAt, startedElapsed, facts.copy(attempt = around))

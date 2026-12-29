@@ -634,6 +634,8 @@ internal class CoreSession(
      */
     fun onScreenInteractive(interactive: Boolean) {
         screenInteractive = interactive
+        coreLog?.pace(interactive, eager = diagnosticLogTap.enabled)
+        runCatching { Libbox.setProcessors(if (interactive) 0 else SCREEN_OFF_PROCESSORS) }
         if (closing.get()) return
         scope.launch { reconcileTrafficClient() }
     }
@@ -976,7 +978,7 @@ internal class CoreSession(
             diagnostics = diagnosticLogTap,
         )
         try {
-            coreLog = CoreLogPump(core, lines::accept).also { it.pace(screenOn, eager = diagnosticLogTap.enabled) }
+            coreLog = CoreLogPump(core, lines::accept).also { it.pace(screenInteractive, eager = diagnosticLogTap.enabled) }
             RuntimeLog.takeWaiting = takeWaiting
             runtimeErrorClientAvailable.set(true)
             if (mirror) {
@@ -993,14 +995,6 @@ internal class CoreSession(
     /** Lines of the core that wait in it: with the screen on they come with the other samples, with it off only what has to be acted on. */
     fun takeCoreLog() = coreLog?.drain()
     private val takeWaiting: () -> Unit = { takeCoreLog() }
-
-    @Volatile private var screenOn = true
-
-    fun onScreen(interactive: Boolean) {
-        screenOn = interactive
-        coreLog?.pace(interactive, eager = diagnosticLogTap.enabled)
-        runCatching { Libbox.setProcessors(if (interactive) 0 else SCREEN_OFF_PROCESSORS) }
-    }
 
     fun requireRuntimeErrorClient() {
         if (closing.get()) throw CancellationException("VPN-сессия уже закрывается.")
