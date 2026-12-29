@@ -436,6 +436,10 @@ internal class CoreSession(
     /** The main server has been silent while programs wait for their first byte; null = nowhere. */
     @Volatile var silentLineSink: ((io.github.zapretkvn.outage.SilentLine.Alarm) -> Unit)? = null
     private val silentLine = io.github.zapretkvn.outage.SilentLine()
+
+    /** The exit of the main server loses most new connections; null = nowhere. */
+    @Volatile var sickExitSink: ((io.github.zapretkvn.outage.SilentLine.Alarm) -> Unit)? = null
+    private val sickExit = io.github.zapretkvn.outage.SickExit()
     private var silentLineTag = ""
 
     /** When the newest connection through the main server that got an answer was opened (epoch). */
@@ -445,14 +449,17 @@ internal class CoreSession(
     private fun observeSilentLine(sample: RuntimeLog.FlowSample) {
         val (tag, _) = FailoverPlanner.reportedServer(profileConfig, runtimeSelections(), primaryGroupTag) ?: return
         val network = networkMonitor.current.identity.toString()
-        if ("$tag|$network" != silentLineTag) { silentLine.reset(); silentLineTag = "$tag|$network" }
+        if ("$tag|$network" != silentLineTag) { silentLine.reset(); sickExit.reset(); silentLineTag = "$tag|$network" }
         val flows = (sample.active + sample.closed).filter { it.outbound == tag && it.network == "tcp" }.map {
             io.github.zapretkvn.outage.SilentLine.Flow(
                 id = it.id, destination = it.domain.ifEmpty { it.destination }, createdAt = it.createdAtEpochMillis, closedAt = it.closedAtEpochMillis,
                 uplink = it.uplink, downlink = it.downlink,
             )
         }
-        silentLine.observe(flows, System.currentTimeMillis())?.let { silentLineSink?.invoke(it) }
+        val now = System.currentTimeMillis()
+        val silent = silentLine.observe(flows, now)
+        val sick = if (io.github.zapretkvn.outage.SickExit.ENABLED) sickExit.observe(flows, now) else null
+        if (silent != null) silentLineSink?.invoke(silent) else sick?.let { sickExitSink?.invoke(it) }
     }
 
     /**

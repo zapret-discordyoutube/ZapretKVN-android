@@ -182,7 +182,7 @@ internal class PathSupervisor(
     ): PathDecision {
         val strike = (strikes[plan.currentId] ?: 0) + 1
         strikes[plan.currentId] = strike
-        deadUntil[plan.currentId] = now + backoffMillis(strike)
+        deadUntil[plan.currentId] = maxOf(deadUntil[plan.currentId] ?: Long.MIN_VALUE, now + backoffMillis(strike))
         pruneSwitches(now)
         val candidate = candidates(plan, hints).firstOrNull()
         if (candidate == null) {
@@ -232,8 +232,8 @@ internal class PathSupervisor(
      * Серверы, не прошедшие проверку при запуске: сессия начинается на
      * резервном, и надзор не должен вернуть её на заведомо мёртвый.
      */
-    fun markDead(serverIds: Collection<String>) {
-        val until = monotonicMillis() + DEAD_SERVER_COOLDOWN_MILLIS
+    fun markDead(serverIds: Collection<String>, millis: Long = DEAD_SERVER_COOLDOWN_MILLIS) {
+        val until = monotonicMillis() + millis
         serverIds.forEach { deadUntil[it] = until }
     }
 

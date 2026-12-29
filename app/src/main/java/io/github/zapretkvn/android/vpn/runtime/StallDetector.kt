@@ -13,6 +13,9 @@ internal enum class StallKind {
 
     /** Старая загрузка ещё идёт, а ни одно новое соединение не получает ответа (то же правило, второй признак). */
     NewUnanswered,
+
+    /** The exit loses most new connections while something is still answered ([io.github.zapretkvn.outage.SickExit]). */
+    SickExit,
 }
 
 internal sealed interface StallEvent {

@@ -76,6 +76,27 @@ class VpnLivenessProbe(
         return result ?: LivenessResult.Dead(failures.joinToString(" ").ifBlank { "timeout" })
     }
 
+    /**
+     * Whether the exit of the line is sick ([io.github.zapretkvn.outage.SickExit]): all sites of the check asked at once, and one that answers is not
+     * enough, since such an exit answers for some addresses always.
+     */
+    internal suspend fun checkMost(): LivenessResult {
+        val network = withTimeoutOrNull(NETWORK_WAIT_MILLIS) { vpnNetworks.awaitActive() } ?: return LivenessResult.Unknown
+        if (runCatching { vpnNetworks.requireActive(network) }.isFailure) return LivenessResult.Unknown
+        val requests = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        try {
+            val started = System.nanoTime()
+            val asked = ManagedHealthProbe.endpoints.map { endpoint -> endpoint to requests.async { request(network, endpoint.url) } }
+            val silent = asked.filterNot { (_, answer) ->
+                val left = MOST_MILLIS - (System.nanoTime() - started) / 1_000_000
+                withTimeoutOrNull(left.coerceAtLeast(1)) { answer.await() == null } == true
+            }
+            return if (silent.size >= 2) LivenessResult.Dead("sick_exit silent=" + silent.joinToString(",") { it.first.code }) else LivenessResult.Alive("most", (System.nanoTime() - started) / 1_000_000)
+        } finally {
+            requests.cancel()
+        }
+    }
+
     /** null — ответ получен; иначе короткое имя причины отказа. */
     private fun request(network: android.net.Network, url: String): String? {
         val connection = try {
@@ -104,5 +125,6 @@ class VpnLivenessProbe(
         const val NETWORK_WAIT_MILLIS = 3_000L
         const val STAGGER_MILLIS = 2_000L
         const val BUDGET_MILLIS = 12_000L
+        const val MOST_MILLIS = 10_000L
     }
 }

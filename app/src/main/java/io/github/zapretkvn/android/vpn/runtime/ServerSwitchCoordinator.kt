@@ -436,7 +436,8 @@ internal class ServerSwitchCoordinator(
         val beside = besideDownload
         runOperation(Operation.Probe) { previous ->
             previous?.cancelAndJoin()
-            replaceStuckConnection(session, decision.serverId, beside)
+            // A new connection to the same server ends at the same exit.
+            if (suspected?.kind != StallKind.SickExit) replaceStuckConnection(session, decision.serverId, beside)
             val result = judgeLine(session, suspected)
             postToActor { onProbeDone(session, decision.episode, result) }
         }
@@ -444,6 +445,7 @@ internal class ServerSwitchCoordinator(
 
     /** The check of the line and, when it fails, what that means ([LineVerdict]). [suspected]: what started it; null = a complaint of the core. */
     private suspend fun judgeLine(session: CoreSession, suspected: StallEvent.Suspected?): LivenessResult {
+        if (suspected?.kind == StallKind.SickExit) return container.vpnLivenessProbe.checkMost()
         val early = suspected?.kind == StallKind.Waiting
         val beside = suspected?.takeIf { it.kind == StallKind.NewUnanswered }
         val unansweredSince = clock() - (beside?.silentForMillis ?: 0)
@@ -490,9 +492,11 @@ internal class ServerSwitchCoordinator(
             return
         }
         val probed = currentPlan(session)
+        val sick = result is LivenessResult.Dead && result.detail.startsWith("sick_exit")
+        val leave = !sick || probed != null && leavesSickExit(session, probed)
         val decision = supervisor.onProbeResult(
             episode = episode,
-            alive = result !is LivenessResult.Dead,
+            alive = result !is LivenessResult.Dead || !leave,
             plan = currentPlan(session),
             hints = latencyHints(session.profileId),
             carries = result is LivenessResult.Carries,
@@ -510,7 +514,10 @@ internal class ServerSwitchCoordinator(
                 timeline("VPN-сеть Android недоступна для проверки; переключения нет.")
                 if (pathStatus == PathStatus.Checking) setPathStatus(session, PathStatus.Ok, "проверка не выполнена")
             }
-            is LivenessResult.Dead -> if (decision is PathDecision.Switch) {
+            is LivenessResult.Dead -> if (!leave) {
+                timeline("Выход сервера теряет новые соединения (${result.detail}), линии с другим сервером нет: остаёмся.")
+                if (pathStatus == PathStatus.Checking) setPathStatus(session, PathStatus.Ok, "замены с другим сервером нет")
+            } else if (decision is PathDecision.Switch) {
                 reportDead(session, decision.fromId, probed?.currentType, probeCode)
             } else if (decision is PathDecision.Ignore) {
                 timeline("Сервер не отвечает (${result.detail}); подходящей замены нет, остаёмся.")
@@ -984,10 +991,29 @@ internal class ServerSwitchCoordinator(
         saveFailback(session)
     }
 
+    /**
+     * The exit is sick, so every line of the same server is out for an hour (its attacks come back after 20-60 minutes), whatever entry it has.
+     * False: no other server is left, and a line that carries something is better than none.
+     */
+    private fun leavesSickExit(session: CoreSession, plan: FailoverPlan): Boolean {
+        val server = LineScopes.lineOf(plan.currentId)?.first
+        val same = plan.targets.map { it.id }.filter { it == plan.currentId || server != null && LineScopes.lineOf(it)?.first == server }.toSet()
+        if (supervisor.candidates(plan, latencyHints(session.profileId)).none { it.id !in same }) return false
+        supervisor.markDead(same, io.github.zapretkvn.outage.SickExit.OUT_MILLIS)
+        sickLeft = plan.currentId to epochClock() + io.github.zapretkvn.outage.SickExit.OUT_MILLIS
+        return true
+    }
+
+    /** The line that was left for its exit, and until when it is not asked again. */
+    private var sickLeft: Pair<String, Long>? = null
+
     private fun noteLeftFailed(session: CoreSession, fromId: String, toId: String) {
         bindFailback(session)
         val now = epochClock()
-        if (failback.leftFailed(fromId, toId, now)) {
+        val back = failback.leftFailed(fromId, toId, now)
+        sickLeft?.takeIf { it.first == fromId }?.let { failback.postpone(it.second) }
+        sickLeft = null
+        if (back) {
             timeline(
                 "Свой ${server(fromId)} оставлен из-за сбоя: проверю его примерно через " +
                     "${maxOf(1L, (failback.nextAt - now) / 60_000L)} мин и вернусь, когда ответит.",
@@ -1320,6 +1346,12 @@ internal class ServerSwitchCoordinator(
             } else {
                 StallEvent.Suspected(StallKind.Waiting, "$asked, вниз ничего нет $seconds с", alarm.waiting, alarm.silentForMillis)
             }
+            postToActor { if (isCurrent(session) && screenInteractive) onStallEvent(session, event) }
+        }
+        session.sickExitSink = { alarm ->
+            val event = StallEvent.Suspected(
+                StallKind.SickExit, "новых соединений без ответа: ${alarm.waiting.size}, разных сайтов: ${alarm.destinations}, остальное идёт", alarm.waiting, alarm.silentForMillis,
+            )
             postToActor { if (isCurrent(session) && screenInteractive) onStallEvent(session, event) }
         }
         trafficJob?.cancel()
