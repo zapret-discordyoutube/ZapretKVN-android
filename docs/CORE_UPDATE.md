@@ -138,6 +138,13 @@ rebasing and a libbox rebuild. The owner chose to release the next stable on the
 tag with a `hold` record (carried-from tag, date, reason). Any change to a core input stops it: that is a core change and needs
 the real preparation. The Windows half of the pair is not touched: the Windows app is the C# app now and keeps its own core locks.
 
+**A core patch between two releases: freeze for the next version in the same push.** `scripts/test-hold-stable-core.sh` compares the freeze
+with the files of the checkout, so a commit that changes `core.properties` or `core-patches/` alone makes `verify-project.sh` and the
+Forgejo build stop with `Frozen core input changed: core.properties` before anything is compiled (runs 876 on 2026-12-28 and 881, 882 on
+2026-12-29, patch 0067). The release does not have to be near: run `scripts/prepare-stable-core.sh v<next version> --patch-change` and push
+the new `core-release-freeze.json` together with the patch. Run it again for the same version after every further patch, never for a version
+that is already published.
+
 ## The port to sing-box-extended v1.14.6-extended-2.7.4 (2026-12-02)
 
 The hold of 0.6.84 was a stop-gap; the core was ported the same day. Record of what the port needed, for the next one:
