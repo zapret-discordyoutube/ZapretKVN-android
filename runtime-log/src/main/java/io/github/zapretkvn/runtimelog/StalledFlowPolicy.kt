@@ -67,6 +67,16 @@ class StalledFlowPolicy(
         return picked
     }
 
+    /**
+     * QUIC to the same names that got nothing: a live server answers the greeting within one round trip, here [silentMinAgeMillis] passed and at most
+     * [PACKETS_NOTHING_BYTES] came (2026-12-29, an exit that lost packets: 7 KB up, 0-40 bytes down, the player waited 6-23 s). The caller refuses the
+     * address for [PACKETS_REFUSED_SECONDS], so the player goes over to TCP at once.
+     */
+    fun pickPackets(nowMillis: Long, active: List<FlowSnap>): List<FlowSnap> = active.filter {
+        it.network.equals("udp", ignoreCase = true) && matchesHost(it.domain) && it.createdAtEpochMillis > 0 &&
+            nowMillis - it.createdAtEpochMillis >= silentMinAgeMillis && it.uplink > 0 && it.downlink <= PACKETS_NOTHING_BYTES
+    }
+
     /** Новая сессия VPN: счётчик предохранителя с нуля. */
     fun reset() {
         resetTimes.clear()
@@ -118,5 +128,10 @@ class StalledFlowPolicy(
     private fun matchesHost(domain: String): Boolean {
         val name = domain.trimEnd('.').lowercase()
         return name.isNotEmpty() && hostSuffixes.any { suffix -> name == suffix || name.endsWith(".$suffix") }
+    }
+
+    companion object {
+        const val PACKETS_NOTHING_BYTES = 64L
+        const val PACKETS_REFUSED_SECONDS = 600
     }
 }

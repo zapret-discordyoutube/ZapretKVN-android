@@ -195,6 +195,8 @@ object RuntimeLog {
         /** Потоки этого снимка (для учёта трафика по слотам): открытые и закрытые с прошлого раза. */
         val active: List<FlowSnap> = emptyList(),
         val closed: List<FlowSnap> = emptyList(),
+        /** Addresses whose QUIC says nothing: refused in the core, so the player goes over to TCP ([StalledFlowPolicy.pickPackets]). */
+        val silentPackets: List<String> = emptyList(),
     )
 
     private val emptySample = FlowSample(emptyList(), SlowVideoDetector.Verdict.Idle)
@@ -238,9 +240,16 @@ object RuntimeLog {
                     "; плеер откроет новое соединение",
             )
         }
+        val silentPackets = if (resetStalledEnabled) stalledPolicy.pickPackets(now, active) else emptyList()
+        silentPackets.forEach { flow ->
+            target.log(
+                LogLayer.Traffic, 3,
+                "отказ QUIC к ${flow.domain}: за ${FlowTracker.formatDuration(now - flow.createdAtEpochMillis)} пришло ${flow.downlink} Б на ${flow.uplink} Б; плеер перейдёт на TCP",
+            )
+        }
         stalled.forEach { history?.recordReset(it.outbound, it.domain, it.destination) }
         history?.flushIfDirty()
-        return FlowSample(stalled.map { it.id }, verdict, active, closed)
+        return FlowSample(stalled.map { it.id } + silentPackets.map { it.id }, verdict, active, closed, silentPackets.map { it.destination }.distinct())
     }
 
     private const val WINDOW_LINE_MILLIS = 4_000L

@@ -71,3 +71,4 @@ efdc4f1993c5d1ca881a31abe99b81f78e2d3e7e787c6bf5e9bde6dbe4800dec  core-patches/0
 8ce98dc683fd4b68802fbd670461340aae95ef2e4c38d3b8489e10ef24d7a867  core-patches/0071-core-log-in-batches.patch
 2c0c928e4c0a49511227ff2d245258ffd4b12865707c040b787f1f1c8d9a33ee  core-patches/0072-processors-with-the-screen-off.patch
 efa206f731d1f9fa0cf53c0a4d4e54d57e63063161d8f4bd970dedaf2a7b90f1  core-patches/0073-no-terminal-colours-in-the-log.patch
+e55659b48e5e347ddd2739aa80ea1858542ff0d6046acb884ac208fb6ff06861  core-patches/0074-packets-to-a-silent-address-are-refused.patch

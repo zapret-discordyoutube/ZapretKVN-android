@@ -428,6 +428,10 @@ internal class CoreSession(
         if (io.github.zapretkvn.clientreports.ReportChecks.videoNodesLive) runCatching { observeVideoNodes(sample) }
         if (io.github.zapretkvn.clientreports.ReportChecks.udpHourLive) runCatching { observePackets(sample) }
         if (io.github.zapretkvn.clientreports.ReportChecks.foreignConnectedLive) runCatching { observeServerCarries(sample) }
+        // Refused before the flow is closed: its next packet would only begin another one, and the program would hear nothing.
+        if (sample.silentPackets.isNotEmpty()) {
+            runCatching { server?.refusePackets(sample.silentPackets.joinToString("\n"), io.github.zapretkvn.runtimelog.StalledFlowPolicy.PACKETS_REFUSED_SECONDS) }
+        }
         if (sample.stalledIds.isNotEmpty()) closeFlows(sample.stalledIds)
         runCatching { observeSilentLine(sample) }
         return sample

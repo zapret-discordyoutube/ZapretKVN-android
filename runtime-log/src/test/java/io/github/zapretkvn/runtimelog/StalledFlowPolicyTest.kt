@@ -178,4 +178,22 @@ class StalledFlowPolicyTest {
         assertTrue("window still full", policy.pick(now + 59_999, listOf(flow("b"))).isEmpty())
         assertEquals("the first resets are older than the window", 1, policy.pick(now + 60_000, listOf(flow("c"))).size)
     }
+
+    /** The numbers of 2026-12-29: 7 KB up, 0-40 bytes down, 6-23 s; a live QUIC flow has kilobytes after its first round trip. */
+    @Test
+    fun quicToAVideoNodeThatSaysNothingIsRefused() {
+        val policy = StalledFlowPolicy()
+        val silent = flow("silent", network = "udp", up = 7_168, down = 40, times = null)
+        val now = 1_000L + 3_000
+        assertEquals(
+            listOf("silent"),
+            policy.pickPackets(
+                now,
+                listOf(
+                    silent, silent.copy(id = "live", downlink = 5_200), silent.copy(id = "young", createdAtEpochMillis = now - 2_000),
+                    silent.copy(id = "other site", domain = "example.org"), silent.copy(id = "tcp", network = "tcp"),
+                ),
+            ).map { it.id },
+        )
+    }
 }

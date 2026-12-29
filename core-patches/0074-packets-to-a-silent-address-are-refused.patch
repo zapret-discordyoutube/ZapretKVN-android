@@ -1,0 +1,161 @@
+diff --git a/daemon/started_service.go b/daemon/started_service.go
+index 4a5244c12a8f065cd8d3d7d2d58fa59fd1a83bc2..f0097b9fbce9abc0117acf7c32d50322098ec024 100644
+--- a/daemon/started_service.go
++++ b/daemon/started_service.go
+@@ -587,6 +587,30 @@ func (s *StartedService) CloseFlowsText(ids string) (int, error) {
+ 	return nowService.trafficManager.CloseFlows(strings.Split(ids, "\n")), nil
+ }
+ 
++// RefusePackets: UDP to these addresses ("1.2.3.4:443", one per line) is refused at once for a time (see route.Router.RefusePackets); how many were taken.
++func (s *StartedService) RefusePackets(addresses string, duration time.Duration) int {
++	s.serviceAccess.RLock()
++	nowService := s.instance
++	s.serviceAccess.RUnlock()
++	if nowService == nil || nowService.instance == nil {
++		return 0
++	}
++	router, able := nowService.instance.Router().(interface {
++		RefusePackets(address netip.Addr, duration time.Duration)
++	})
++	if !able {
++		return 0
++	}
++	count := 0
++	for _, line := range strings.Split(addresses, "\n") {
++		if address, err := netip.ParseAddrPort(strings.TrimSpace(line)); err == nil {
++			router.RefusePackets(address.Addr(), duration)
++			count++
++		}
++	}
++	return count
++}
++
+ // InboundDevicesJSON lists the devices that use the VPN through one inbound (see trafficcontrol.Manager.InboundDevices).
+ func (s *StartedService) InboundDevicesJSON(inbound string) ([]byte, error) {
+ 	s.serviceAccess.RLock()
+diff --git a/experimental/libbox/command_server.go b/experimental/libbox/command_server.go
+index fc182d9abc40d64bcc91b27309e319d6221dcfb0..7829d39258a461dbb7e040e0e746daa341b95a37 100644
+--- a/experimental/libbox/command_server.go
++++ b/experimental/libbox/command_server.go
+@@ -288,6 +288,11 @@ func (s *CommandServer) TunnelStats() string {
+ 
+ // CloseFlows закрывает потоки через прокси по идентификаторам из снимка ProxyFlows (по одному на строку) и возвращает
+ // число закрытых; ноль, если ядро не запущено. Прямой вызов, как ProxyFlows: подписки на соединения нет.
++// RefusePackets — UDP к этим адресам отвергается сразу, seconds секунд (см. daemon.StartedService.RefusePackets).
++func (s *CommandServer) RefusePackets(addresses string, seconds int32) int32 {
++	return int32(s.StartedService.RefusePackets(addresses, time.Duration(seconds)*time.Second))
++}
++
+ func (s *CommandServer) CloseFlows(ids string) int32 {
+ 	closed, err := s.StartedService.CloseFlowsText(ids)
+ 	if err != nil {
+diff --git a/route/refused_packet_test.go b/route/refused_packet_test.go
+index 4432bfae3d89d1ec519c1f3811667793e497e479..820aa74c6871b3cfc61bf422db1687f15010ffc0 100644
+--- a/route/refused_packet_test.go
++++ b/route/refused_packet_test.go
+@@ -4,6 +4,7 @@ import (
+ 	"context"
+ 	"net/netip"
+ 	"testing"
++	"time"
+ 
+ 	box "github.com/sagernet/sing-box"
+ 	"github.com/sagernet/sing-box/adapter"
+@@ -61,4 +62,18 @@ func TestAPacketWithoutAWayIsRefusedEveryTime(t *testing.T) {
+ 			t.Fatal(step.server, ": a TCP connection was refused")
+ 		}
+ 	}
++	// The way is open ("direct" carries UDP), but this address was found silent.
++	proxy.(*group.Selector).SelectOutbound("direct")
++	silent := router.(interface {
++		RefusePackets(address netip.Addr, duration time.Duration)
++	})
++	silent.RefusePackets(netip.MustParseAddr("::ffff:104.16.132.229"), 300*time.Millisecond)
++	if !refused(N.NetworkUDP, 443) || refused(N.NetworkTCP, 443) {
++		t.Fatal("the packets of a silent address are not refused, or its TCP is")
++	}
++	silent.RefusePackets(netip.MustParseAddr("192.0.2.1"), time.Minute)
++	time.Sleep(350 * time.Millisecond)
++	if refused(N.NetworkUDP, 443) {
++		t.Fatal("refused after its time")
++	}
+ }
+diff --git a/route/refused_packets.go b/route/refused_packets.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..084c8fd0aa3f5a4cb05909d7ff1550f3b285c74d
+--- /dev/null
++++ b/route/refused_packets.go
+@@ -0,0 +1,47 @@
++package route
++
++import (
++	"net/netip"
++	"sync"
++	"sync/atomic"
++	"time"
++
++	M "github.com/sagernet/sing/common/metadata"
++	N "github.com/sagernet/sing/common/network"
++)
++
++// refusedPackets: addresses whose packets are answered with a refusal (ICMP "port unreachable") although a server would take them. A browser with QUIC
++// sends to a video node that says nothing for up to 23 s (2026-12-29: 7 KB up, 0-40 bytes down); a flow that is only closed begins again with the next
++// packet and the program hears nothing. The refusal is what makes it go over to TCP.
++type refusedPackets struct {
++	access sync.Mutex
++	until  map[netip.Addr]time.Time
++	count  atomic.Int32
++}
++
++// RefusePackets: UDP to the address is refused for that long.
++func (r *Router) RefusePackets(address netip.Addr, duration time.Duration) {
++	r.refusedPackets.access.Lock()
++	defer r.refusedPackets.access.Unlock()
++	if r.refusedPackets.until == nil {
++		r.refusedPackets.until = make(map[netip.Addr]time.Time)
++	}
++	now := time.Now()
++	for known, until := range r.refusedPackets.until {
++		if now.After(until) {
++			delete(r.refusedPackets.until, known)
++		}
++	}
++	r.refusedPackets.until[address.Unmap()] = now.Add(duration)
++	r.refusedPackets.count.Store(int32(len(r.refusedPackets.until)))
++}
++
++func (r *refusedPackets) holds(network string, destination M.Socksaddr) bool {
++	if network != N.NetworkUDP || r.count.Load() == 0 || !destination.IsIP() {
++		return false
++	}
++	r.access.Lock()
++	defer r.access.Unlock()
++	until, found := r.until[destination.Addr.Unmap()]
++	return found && time.Now().Before(until)
++}
+diff --git a/route/route.go b/route/route.go
+index 1908a28a691f39299fa0140c60ba5ec7783d6035..6677a1e52b704123c07ba6758d5312629014ea0a 100644
+--- a/route/route.go
++++ b/route/route.go
+@@ -364,6 +364,9 @@ func (r *Router) routePacketConnection(ctx context.Context, conn N.PacketConn, m
+ }
+ 
+ func (r *Router) PreMatch(metadata adapter.InboundContext, firstPacket []byte) adapter.PreMatchResult {
++	if r.refusedPackets.holds(metadata.Network, metadata.Destination) {
++		return adapter.PreMatchResult{Action: adapter.PreMatchReject}
++	}
+ 	ctx := log.ContextWithNewID(r.ctx)
+ 	metadata.PreMatch = true
+ 	continueResult := adapter.PreMatchResult{Action: adapter.PreMatchContinue}
+diff --git a/route/router.go b/route/router.go
+index f7e049bdecf95c86b0537a8e0afbebfcdb0f3d77..0732a4cfa03e913808d5757f05958acc6a816f0e 100644
+--- a/route/router.go
++++ b/route/router.go
+@@ -29,6 +29,7 @@ import (
+ var _ adapter.Router = (*Router)(nil)
+ 
+ type Router struct {
++	refusedPackets               refusedPackets
+ 	ctx                          context.Context
+ 	logger                       log.ContextLogger
+ 	inbound                      adapter.InboundManager
