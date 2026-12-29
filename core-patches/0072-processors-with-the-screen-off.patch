@@ -1,0 +1,21 @@
+diff --git a/experimental/libbox/processors.go b/experimental/libbox/processors.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..ac649d51d38ce848545fbca0b6713f95e0342966
+--- /dev/null
++++ b/experimental/libbox/processors.go
+@@ -0,0 +1,15 @@
++package libbox
++
++import "runtime"
++
++// SetProcessors: how many threads run Go code at the same time, 0 = as many as the device has. With the screen off a few packets a second woke threads on all
++// eight processors of a phone: the runtime looks for work on each and puts it to sleep again (2026-12-29: 15 % of the CPU of the core with the screen off).
++func SetProcessors(count int32) {
++	wanted := int(count)
++	if wanted <= 0 || wanted > runtime.NumCPU() {
++		wanted = runtime.NumCPU()
++	}
++	if runtime.GOMAXPROCS(0) != wanted {
++		runtime.GOMAXPROCS(wanted)
++	}
++}

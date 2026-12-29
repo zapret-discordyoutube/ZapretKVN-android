@@ -1,0 +1,14 @@
+diff --git a/log/observable.go b/log/observable.go
+index f21640981cd8bee29d1da86de8aebcf90e32c2b8..f0f8b8773fed79e61a4d998d2a9ac2b7d8d197b1 100644
+--- a/log/observable.go
++++ b/log/observable.go
+@@ -56,6 +56,9 @@ func NewDefaultFactory(
+ 		platformFormatter: Formatter{
+ 			BaseTime:         formatter.BaseTime,
+ 			DisableLineBreak: true,
++			// The colours of a terminal were meant for the log page of another app. Here every line went to the disk with 30 bytes of them, and what
++			// the app looks for at the beginning of a line («INFO[0003] endpoint/warp…») was never there.
++			DisableColors: true,
+ 		},
+ 		writer:         writer,
+ 		filePath:       filePath,

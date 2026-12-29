@@ -93,13 +93,13 @@ class RuntimeLogStore(
     }
 
     /** Записать строку. Не блокирует; `false` — отброшена (шум или переполнение очереди). */
-    fun log(layer: LogLayer, level: Int, text: String): Boolean {
+    fun log(layer: LogLayer, level: Int, text: String, epochMillis: Long = clock()): Boolean {
         if (closed) return false
         if (noiseFilter.isNoise(layer, level, text)) {
             filtered.incrementAndGet()
             return false
         }
-        if (!queue.offer(Entry(LogRecord(clock(), layer, level, text)))) {
+        if (!queue.offer(Entry(LogRecord(epochMillis, layer, level, text)))) {
             dropped.incrementAndGet()
             return false
         }
@@ -432,7 +432,8 @@ class RuntimeLogStore(
             Segment file: first line "#zkvn-log 1 <start epoch ms> <sequence>", then one record per line:
               <ms since segment start, base36> <layer letter><level digit> <text>
             Layers: A app, N network, D dns, R routing, T tun, O outbound, F traffic, C core (other core lines).
-            Levels: 0 panic, 1 fatal, 2 error, 3 warn, 4 info, 5 debug, 6 trace.
+            Levels of the core: 0 panic, 1 fatal, 2 error, 3 warn, 4 notice, 5 info, 6 debug, 7 trace; the app writes 3 and 4.
+            The lines of the core come in batches: sort by time before reading.
             In the text only backslash, newline and carriage return are escaped (\\ \n \r).
             Domains and IP addresses are kept as they are.
         """.trimIndent() + "\n"

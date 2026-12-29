@@ -1183,6 +1183,7 @@ internal class ServerSwitchCoordinator(
             // Погасший экран: данные не идут, это не обрыв. Окна детектора начинаются заново.
             stallDetector.reset()
             sessions.active()?.let { session ->
+                session.onScreen(interactive)
                 applySpeedMonitor(session)
                 applyVideoLoop(session)
                 if (interactive) {
@@ -1300,6 +1301,7 @@ internal class ServerSwitchCoordinator(
         smartPolicy.bindProfile(session.profileId)
         youtubePolicy.bindProfile(session.profileId)
         slots.onSessionActivated(session)
+        session.onScreen(screenInteractive)
         applyVideoLoop(session)
         // Новая сессия: прежние окна, антифлап и «Нет связи» относились к другому подключению.
         outage.reset()

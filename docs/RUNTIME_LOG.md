@@ -35,9 +35,18 @@ trimmed to the cap at startup).
 | `C` | core | everything else from the core |
 
 The layer of a core line is decided by `CoreLogLayers.classify` from the body of the line. The level comes
-from the core: 0 panic, 1 fatal, 2 error, 3 warn, 4 info, 5 debug, 6 trace. All levels arrive through the
-stream regardless of `log.level` in the config: in the core's `log/observable.go` a line is dropped by level
-only when there is neither a platform writer nor a subscriber, and the app is always connected as a subscriber.
+from the core: 0 panic, 1 fatal, 2 error, 3 warn, 4 notice, 5 info, 6 debug, 7 trace (the app writes 3 and 4). All
+levels arrive regardless of `log.level` in the config: the core keeps a platform writer for them (`log/observable.go`).
+
+**How the lines get here (since 0.7.42, core patch 0071, owner 2026-12-29: with the screen off nothing of the app itself
+runs).** They wait in one buffer of the core (`daemon.HostLog`) and the app takes all of them with one direct call
+(`CoreLogPump`). The core calls the app only for a line that has to be acted on: a warning or an error, the answer of a
+WireGuard server, or when 96 KB have gathered; not more often than every 250 ms with the screen on and every 10 s with it
+off. With the screen on the rest is taken by the sampling of the flows (every 1.5-4 s). Whoever reads the journal (the
+archive, the tail of a report) takes what waits first. Up to 0.7.41 every line went through gRPC on a socket of the
+program to itself and then into Java call by call: a quarter of the CPU with the screen off (profile of a phone).
+Two consequences: a record of the core carries its own time and may stand in the file after younger records of the app,
+so sort by time; and a killed process loses what still waited, 96 KB at most.
 
 ## Line format
 

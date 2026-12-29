@@ -565,9 +565,6 @@ class VpnController(
     internal fun recordCoreFailure(generation: Long, level: Int, message: String) =
         diagnosticsRecorder.recordCoreFailure(generation, level, message)
 
-    internal fun recordCommandLogDisconnect(generation: Long, message: String, expectedClose: Boolean) =
-        diagnosticsRecorder.recordCommandLogDisconnect(generation, message, expectedClose)
-
     internal fun publishCoreDiagnosticLogs(
         generation: Long,
         entries: List<Pair<Int, String>>,

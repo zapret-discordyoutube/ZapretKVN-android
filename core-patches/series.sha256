@@ -68,3 +68,6 @@ f16f08cff5895ee0b13ff55196603331d5ad4018a5b0b10e08ebd9ccb229f638  core-patches/0
 efdc4f1993c5d1ca881a31abe99b81f78e2d3e7e787c6bf5e9bde6dbe4800dec  core-patches/0068-numbers-about-the-packets-of-a-line.patch
 57ad0de10bfd003c183be195cee682f32ba3cf1acf2463f3d04bf5eaa43686d4  core-patches/0069-sing-box-1-14-12.patch
 3a8855daff13fe712764485b6a8bf20617e87edac3dfccbe5e4db8038bca8702  core-patches/0070-naive-server-answered-by-line.patch
+8ce98dc683fd4b68802fbd670461340aae95ef2e4c38d3b8489e10ef24d7a867  core-patches/0071-core-log-in-batches.patch
+2c0c928e4c0a49511227ff2d245258ffd4b12865707c040b787f1f1c8d9a33ee  core-patches/0072-processors-with-the-screen-off.patch
+efa206f731d1f9fa0cf53c0a4d4e54d57e63063161d8f4bd970dedaf2a7b90f1  core-patches/0073-no-terminal-colours-in-the-log.patch

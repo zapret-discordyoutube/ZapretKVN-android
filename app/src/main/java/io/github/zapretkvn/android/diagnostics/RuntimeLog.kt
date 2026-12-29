@@ -99,6 +99,7 @@ object RuntimeLog {
      * [maxBytes] of the newest: of this run, or of the earlier one that ended at [endedAt] (a crash is told by the next start).
      */
     fun runLines(maxBytes: Int, endedAt: Long? = null): List<String> {
+        if (endedAt == null) takeWaiting?.invoke()
         val records = store?.tailRecords(maxBytes).orEmpty()
         val run = if (endedAt != null) {
             val before = records.filter { it.epochMillis < openedAt && it.epochMillis <= endedAt + 5_000 }
@@ -107,7 +108,8 @@ object RuntimeLog {
             records.filter { it.epochMillis >= openedAt }
         }
         val time = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", java.util.Locale.ROOT)
-        return run.map { line(time.format(java.util.Date(it.epochMillis)), it) }
+        // The lines of the core wait in it and come to the file later than their neighbours, with their own time.
+        return run.sortedBy { it.epochMillis }.map { line(time.format(java.util.Date(it.epochMillis)), it) }
     }
 
     fun line(stamp: String, record: LogRecord): String = "$stamp ${levelName(record.level).padEnd(5)} ${record.layer.title.padEnd(8)} ${record.text}"
@@ -149,11 +151,14 @@ object RuntimeLog {
     fun info(): LogStoreInfo? = store?.info()
 
     /** Строка ядра как есть: слой определяется по телу строки, уровень приходит от ядра. */
-    fun core(level: Int, line: String) {
+    fun core(level: Int, line: String, epochMillis: Long) {
         // Ответы DNS по googlevideo запоминаются: поток к такому адресу без имени получит имя из книги.
         addressBook.observe(line)
-        store?.log(CoreLogLayers.classify(line), level, line)
+        store?.log(CoreLogLayers.classify(line), level, line, epochMillis)
     }
+
+    /** The lines that still wait in the core ([io.github.zapretkvn.android.vpn.runtime.CoreLogPump]): taken before anybody reads the journal. */
+    @Volatile var takeWaiting: (() -> Unit)? = null
 
     fun app(level: Int, text: String) {
         store?.log(LogLayer.App, level, text)
@@ -417,6 +422,7 @@ object RuntimeLog {
 
     /** Архив для выгрузки: сводка диагностики и все сегменты журнала. */
     fun writeZip(output: OutputStream, extraEntries: List<ZipExtra>) {
+        takeWaiting?.invoke()
         history?.flushIfDirty(force = true)
         val withHistory = history?.render()?.let { extraEntries + ZipExtra("speed-history.txt", it.toByteArray(Charsets.UTF_8)) } ?: extraEntries
         val target = store
@@ -437,5 +443,8 @@ object RuntimeLog {
     fun clear(): Boolean = store?.clear() ?: false
 
     /** The newest journal lines for the diagnostics upload (at most [maxBytes]). */
-    fun tailLines(maxBytes: Int): List<String> = store?.tailLines(maxBytes).orEmpty()
+    fun tailLines(maxBytes: Int): List<String> {
+        takeWaiting?.invoke()
+        return store?.tailLines(maxBytes).orEmpty()
+    }
 }

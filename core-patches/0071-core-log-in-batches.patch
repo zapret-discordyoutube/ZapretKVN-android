@@ -1,0 +1,294 @@
+diff --git a/daemon/host_log.go b/daemon/host_log.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..29dd910a295bbe4e3e2e668a058e5f9db76fb572
+--- /dev/null
++++ b/daemon/host_log.go
+@@ -0,0 +1,118 @@
++package daemon
++
++import (
++	"strconv"
++	"strings"
++	"sync"
++	"time"
++
++	"github.com/sagernet/sing-box/log"
++)
++
++const (
++	hostLogFull  = 1 << 20  // nothing more is kept until the program takes what there is
++	hostLogReady = 96 << 10 // a call is worth it for that much
++)
++
++// HostLog hands the log of the core to the program it lives in. Until 2026-12-29 every line went through the command server: protobuf, HTTP/2 on a
++// socket to itself, one call into Java per line and per field. On a phone with the screen off that was a quarter of the CPU of the whole program.
++// Here the lines wait in one buffer and the program takes them all with one call: it is told at once only of a line it has to act on (a warning, an
++// error, the answer of a WireGuard server), otherwise it comes by itself or when there is a lot. No timer runs while nothing is waiting.
++type HostLog struct {
++	access sync.Mutex
++	notify func()
++	buffer strings.Builder
++	gap    time.Duration
++	eager  bool
++	told   bool
++	taken  time.Time
++	lost   int
++}
++
++// Open starts the collection; notify is called on a goroutine of its own and has to come back at once.
++func (h *HostLog) Open(notify func()) {
++	h.access.Lock()
++	defer h.access.Unlock()
++	h.notify = notify
++	h.told = false
++}
++
++func (h *HostLog) Close() {
++	h.access.Lock()
++	defer h.access.Unlock()
++	h.notify = nil
++	h.buffer.Reset()
++	h.lost = 0
++}
++
++// Pace: the shortest time between two calls (longer with the screen off), and whether every line is worth one (somebody reads them live).
++func (h *HostLog) Pace(gap time.Duration, eager bool) {
++	h.access.Lock()
++	defer h.access.Unlock()
++	h.gap = gap
++	h.eager = eager
++}
++
++// Take empties the buffer: one line per record, "<level> <unix ms> <text>", a line break of the text is "\n" and a backslash "\\".
++func (h *HostLog) Take() string {
++	h.access.Lock()
++	defer h.access.Unlock()
++	h.told = false
++	h.taken = time.Now()
++	if h.lost > 0 {
++		h.append(log.LevelWarn, "log: "+strconv.Itoa(h.lost)+" lines were lost, nobody took them", h.taken)
++		h.lost = 0
++	}
++	text := h.buffer.String()
++	h.buffer.Reset()
++	return text
++}
++
++func (h *HostLog) append(level log.Level, message string, now time.Time) {
++	h.buffer.WriteString(strconv.Itoa(int(level)))
++	h.buffer.WriteByte(' ')
++	h.buffer.WriteString(strconv.FormatInt(now.UnixMilli(), 10))
++	h.buffer.WriteByte(' ')
++	if strings.ContainsAny(message, "\n\\") {
++		message = strings.ReplaceAll(strings.ReplaceAll(message, "\\", "\\\\"), "\n", "\\n")
++	}
++	h.buffer.WriteString(message)
++	h.buffer.WriteByte('\n')
++}
++
++// hostLogNoise: two lines for every closed connection with nothing in them that the line of its opening and the traffic do not say. The app left them out itself.
++func hostLogNoise(level log.Level, message string) bool {
++	return level >= log.LevelTrace && strings.Contains(message, "connection: ") &&
++		(strings.HasSuffix(message, " upload closed") || strings.HasSuffix(message, " download closed"))
++}
++
++func (h *HostLog) write(level log.Level, message string) {
++	if hostLogNoise(level, message) {
++		return
++	}
++	h.access.Lock()
++	if h.notify == nil {
++		h.access.Unlock()
++		return
++	}
++	if h.buffer.Len()+len(message) > hostLogFull {
++		h.lost++
++		h.access.Unlock()
++		return
++	}
++	now := time.Now()
++	h.append(level, message, now)
++	if h.told || !(h.eager || level <= log.LevelWarn || h.buffer.Len() >= hostLogReady || strings.Contains(message, "received handshake")) {
++		h.access.Unlock()
++		return
++	}
++	h.told = true
++	wait := h.gap - now.Sub(h.taken)
++	notify := h.notify
++	h.access.Unlock()
++	if wait <= 0 {
++		go notify()
++	} else {
++		time.AfterFunc(wait, notify)
++	}
++}
+diff --git a/daemon/host_log_test.go b/daemon/host_log_test.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..893f5b511c36eada6e4addde6df01dc5440780dc
+--- /dev/null
++++ b/daemon/host_log_test.go
+@@ -0,0 +1,78 @@
++package daemon
++
++import (
++	"strings"
++	"sync/atomic"
++	"testing"
++	"time"
++
++	"github.com/sagernet/sing-box/log"
++)
++
++func waitFor(t *testing.T, what string, done func() bool) {
++	t.Helper()
++	for end := time.Now().Add(20 * time.Second); time.Now().Before(end); time.Sleep(time.Millisecond) {
++		if done() {
++			return
++		}
++	}
++	t.Fatal("never: ", what)
++}
++
++func TestHostLogTellsOnlyWhatHasToBeActedOn(t *testing.T) {
++	var h HostLog
++	var calls atomic.Int32
++	h.write(log.LevelError, "before anybody listens")
++	h.Open(func() { calls.Add(1) })
++	h.write(log.LevelInfo, "outbound/vless[a]: outbound connection to example.org:443")
++	h.write(log.LevelTrace, "connection: [1 2ms] upload closed")
++	time.Sleep(20 * time.Millisecond)
++	if calls.Load() != 0 {
++		t.Fatal("an ordinary line called the program")
++	}
++	h.write(log.LevelError, "connection: open connection using outbound/vless[a]: i/o timeout\nsecond \\ line")
++	h.write(log.LevelError, "one more")
++	waitFor(t, "a call about the error", func() bool { return calls.Load() == 1 })
++	text := h.Take()
++	lines := strings.Split(strings.TrimSuffix(text, "\n"), "\n")
++	if len(lines) != 3 || !strings.HasPrefix(lines[0], "4 ") && !strings.HasPrefix(lines[0], "5 ") || !strings.HasSuffix(lines[1], "i/o timeout\\nsecond \\\\ line") {
++		t.Fatalf("%q", text)
++	}
++	if h.Take() != "" {
++		t.Fatal("the lines were given twice")
++	}
++	h.write(log.LevelWarn, "a new one")
++	waitFor(t, "a call after the lines were taken", func() bool { return calls.Load() == 2 })
++}
++
++func TestHostLogKeepsItsPaceAndSaysWhatItLost(t *testing.T) {
++	var h HostLog
++	var calls atomic.Int32
++	h.Open(func() { calls.Add(1) })
++	h.Pace(time.Hour, false)
++	h.Take()
++	h.write(log.LevelError, "with the screen off")
++	time.Sleep(20 * time.Millisecond)
++	if calls.Load() != 0 {
++		t.Fatal("called before the gap was over")
++	}
++	h.Pace(0, true)
++	h.Take()
++	h.write(log.LevelDebug, "read live")
++	waitFor(t, "a call for any line", func() bool { return calls.Load() == 1 })
++	h.Take()
++	h.Pace(0, false)
++	big := strings.Repeat("x", 4096)
++	for i := 0; i < 300; i++ {
++		h.write(log.LevelInfo, big)
++	}
++	waitFor(t, "a call for a full buffer", func() bool { return calls.Load() == 2 })
++	if text := h.Take(); len(text) > hostLogFull+200 || !strings.Contains(text, "lines were lost") {
++		t.Fatal("size ", len(text))
++	}
++	h.Close()
++	h.write(log.LevelError, "closed")
++	if h.Take() != "" {
++		t.Fatal("a closed log still collects")
++	}
++}
+diff --git a/daemon/started_service.go b/daemon/started_service.go
+index 1760660164a0f562652ffaf7dab0432e5f495f1d..4a5244c12a8f065cd8d3d7d2d58fa59fd1a83bc2 100644
+--- a/daemon/started_service.go
++++ b/daemon/started_service.go
+@@ -10,6 +10,7 @@ import (
+ 	runtimeDebug "runtime/debug"
+ 	"strings"
+ 	"sync"
++	"sync/atomic"
+ 	"time"
+ 
+ 	"github.com/sagernet/sing-box/adapter"
+@@ -69,6 +70,8 @@ type StartedService struct {
+ 	serviceStatusObserver   *observable.Observer[*ServiceStatus]
+ 	logAccess               sync.RWMutex
+ 	logLines                logRing
++	hostLog                 HostLog
++	logReaders              atomic.Int32
+ 	logSubscriber           *observable.Subscriber[*log.Entry]
+ 	logObserver             *observable.Observer[*log.Entry]
+ 	instance                *Instance
+@@ -389,6 +392,8 @@ func (s *StartedService) SubscribeServiceStatus(empty *emptypb.Empty, server grp
+ }
+ 
+ func (s *StartedService) SubscribeLog(empty *emptypb.Empty, server grpc.ServerStreamingServer[Log]) error {
++	s.logReaders.Add(1)
++	defer s.logReaders.Add(-1)
+ 	s.logAccess.Lock()
+ 	savedLines := s.logLines.array()
+ 	subscription, done, err := s.logObserver.Subscribe()
+@@ -2469,12 +2474,20 @@ func (s *StartedService) WriteMessage(level log.Level, message string) {
+ 	s.logAccess.Lock()
+ 	s.logLines.push(item)
+ 	s.logAccess.Unlock()
+-	s.logSubscriber.Emit(item)
++	s.hostLog.write(level, message)
++	if s.logReaders.Load() > 0 {
++		s.logSubscriber.Emit(item)
++	}
+ 	if s.debug {
+ 		s.handler.WriteDebugMessage(message)
+ 	}
+ }
+ 
++// HostLog — журнал для программы, в которой живёт ядро (см. HostLog): без gRPC и без вызова на каждую строку.
++func (s *StartedService) HostLog() *HostLog {
++	return &s.hostLog
++}
++
+ func (s *StartedService) SavedLog() []*log.Entry {
+ 	s.logAccess.RLock()
+ 	defer s.logAccess.RUnlock()
+diff --git a/experimental/libbox/command_server.go b/experimental/libbox/command_server.go
+index cfce177869f1258b5b8d9707818a8a34ecd509c4..fc182d9abc40d64bcc91b27309e319d6221dcfb0 100644
+--- a/experimental/libbox/command_server.go
++++ b/experimental/libbox/command_server.go
+@@ -227,6 +227,29 @@ func (s *CommandServer) SetError(message string) {
+ 	s.StartedService.SetError(E.New(message))
+ }
+ 
++// HostLogHandler is told that lines wait; it has to come back at once and call TakeHostLog from a thread of its own.
++type HostLogHandler interface {
++	LogReady()
++}
++
++// OpenHostLog — журнал ядра одним вызовом на пачку вместо gRPC и вызова на строку (daemon.HostLog). Открывать до запуска сервиса.
++func (s *CommandServer) OpenHostLog(handler HostLogHandler) {
++	s.StartedService.HostLog().Open(handler.LogReady)
++}
++
++func (s *CommandServer) CloseHostLog() {
++	s.StartedService.HostLog().Close()
++}
++
++// PaceHostLog: не чаще раза в gapMillis; eager — сообщать о любой строке (журнал открыт на экране).
++func (s *CommandServer) PaceHostLog(gapMillis int64, eager bool) {
++	s.StartedService.HostLog().Pace(time.Duration(gapMillis)*time.Millisecond, eager)
++}
++
++func (s *CommandServer) TakeHostLog() string {
++	return s.StartedService.HostLog().Take()
++}
++
+ // ProxyTraffic — байты и активные соединения только через прокси, накопительно за
+ // сессию. Вызывается приложением прямо в момент своего отсчёта трафика: отдельной
+ // подписки на соединения (CommandConnections) нет.

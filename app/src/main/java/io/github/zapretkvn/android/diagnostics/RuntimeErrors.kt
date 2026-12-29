@@ -123,10 +123,4 @@ internal object RuntimeErrors {
     fun isBenignStreamCancel(failure: RuntimeFailure): Boolean = failure.code == BENIGN_STREAM_CANCEL_CODE
 
     const val BENIGN_STREAM_CANCEL_CODE = "CORE_STREAM_CANCELED"
-
-    fun commandLogFailure(generation: Long, message: String, expectedClose: Boolean): RuntimeFailure? {
-        if (expectedClose) return null
-        return capture("libbox-command-log", "observer", "CommandLog: $message", generation)
-            .copy(code = "LOCAL_CONTROL_PLANE_UNAVAILABLE", action = "stop")
-    }
 }

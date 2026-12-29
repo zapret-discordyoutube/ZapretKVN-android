@@ -126,14 +126,14 @@ internal class CoreSession(
     private var externalIpJob: Job? = null
     private var statusClient: CommandClient? = null
     private var statusClientCounted = false
-    /** Отдельный поток CommandLog диагностики: нужен, только когда общий поток [runtimeErrorClient] её не питает. */
+    /** Отдельный поток CommandLog диагностики: нужен, только когда общий поток [coreLog] её не питает. */
     private var logClient: CommandClient? = null
 
     /** Потребитель core-лога диагностики учтён в [VpnRuntimeMetrics] (отдельный поток или общий). */
     private var logClientCounted = false
 
     /**
-     * Приёмник диагностики на общем потоке [runtimeErrorClient]: на старте оба
+     * Приёмник диагностики на общем потоке [coreLog]: на старте оба
      * потребителя читают один CommandLog, отдельный поток открывается только при
      * повторном включении диагностики (ему нужен свежий backlog).
      */
@@ -158,9 +158,8 @@ internal class CoreSession(
     /** Потребитель «умной проверки»: получает (downlinkTotal, connections) с каждым отсчётом. */
     @Volatile private var speedConsumer: ((Long, Int) -> Unit)? = null
     private var speedMonitorClient: CommandClient? = null
-    private var runtimeErrorClient: CommandClient? = null
+    @Volatile private var coreLog: CoreLogPump? = null
     private val runtimeErrorClientAvailable = AtomicBoolean(false)
-    @Volatile private var runtimeErrorClientFailure: String? = null
     @Volatile private var runtimeErrorClientUnavailableCallback: ((String) -> Unit)? = null
     @Volatile private var selectedOutboundTag: String? = initialSelectedOutboundTag
     @Volatile private var stopDiagnosticGeneration = Long.MIN_VALUE
@@ -420,6 +419,7 @@ internal class CoreSession(
      */
     fun sampleFlows(): RuntimeLog.FlowSample {
         if (closing.get()) return RuntimeLog.FlowSample(emptyList(), io.github.zapretkvn.runtimelog.SlowVideoDetector.Verdict.Idle)
+        takeCoreLog()   // the answers of the DNS name the flows below
         val sample = RuntimeLog.flows(
             runCatching { server?.proxyFlows(RuntimeLog.flowCursor(), RuntimeLog.FLOW_LIMIT) }.getOrNull(),
         )
@@ -954,66 +954,58 @@ internal class CoreSession(
         onUnavailable: (Long, String) -> Unit,
         mirrorDiagnostics: Boolean = false,
     ) {
-        if (closing.get() || runtimeErrorClient != null) return
+        if (closing.get() || coreLog != null) return
         if (VpnTestHooks.consumeHysteriaFailureObserverConnectFailure()) {
             throw RuntimeErrorObserverUnavailableException()
         }
         val mirror = mirrorDiagnostics && logClient == null && !diagnosticLogTap.enabled
         if (mirror) diagnosticLogTap.enabled = true
         runtimeErrorClientUnavailableCallback = { message -> onUnavailable(generation, message) }
-        val closeRequested = AtomicBoolean(false)
-        val candidate = Libbox.newCommandClient(
-            RuntimeErrorLogClientHandler(
-                generation = generation,
-                onLogs = onLogs,
-                onEntry = { level, message ->
-                    // Подробный журнал на диске: весь поток ядра, без отбора по числу строк.
-                    RuntimeLog.core(level, message)
-                    wireGuardAnswers.note(message)
-                    controller.recordCoreFailure(generation, level, message)
-                    // Важные строки копятся всегда, а не только пока открыта диагностика.
-                    controller.recordCoreLine(generation, level, message)
-                },
-                onConnected = { runtimeErrorClientAvailable.set(true) },
-                onDisconnected = { message ->
-                    val expectedClose = closing.get() || closeRequested.get()
-                    controller.recordCommandLogDisconnect(generation, message, expectedClose)
-                    if (!expectedClose) runtimeErrorClientFailure = message
-                    val wasAvailable = runtimeErrorClientAvailable.getAndSet(false)
-                    if (wasAvailable && !expectedClose) runtimeErrorClientUnavailableCallback?.invoke(message)
-                },
-                diagnostics = diagnosticLogTap,
-            ),
-            CommandClientOptions().apply { addCommand(Libbox.CommandLog) },
+        val core = server ?: throw RuntimeErrorObserverUnavailableException()
+        val lines = CoreLogLines(
+            generation = generation,
+            onLogs = onLogs,
+            onEntry = { line ->
+                // Подробный журнал на диске: весь поток ядра, без отбора по числу строк.
+                RuntimeLog.core(line.level, line.message, line.epochMillis)
+                wireGuardAnswers.note(line.message)
+                controller.recordCoreFailure(generation, line.level, line.message)
+                // Важные строки копятся всегда, а не только пока открыта диагностика.
+                controller.recordCoreLine(generation, line.level, line.message)
+            },
+            diagnostics = diagnosticLogTap,
         )
         try {
-            candidate.connect()
-            if (closing.get()) {
-                runCatching { candidate.disconnect() }
-                throw CancellationException("Подключение failure-log client отменено.")
-            }
-            if (!runtimeErrorClientAvailable.get()) throw RuntimeErrorObserverUnavailableException()
-            runtimeErrorClient = candidate
+            coreLog = CoreLogPump(core, lines::accept).also { it.pace(screenOn, eager = diagnosticLogTap.enabled) }
+            RuntimeLog.takeWaiting = takeWaiting
+            runtimeErrorClientAvailable.set(true)
             if (mirror) {
                 logClientCounted = true
                 VpnRuntimeMetrics.logClientOpened()
                 controller.publishDiagnosticLogStream(generation, true)
             }
         } catch (error: Throwable) {
-            closeRequested.set(true)
             if (mirror) diagnosticLogTap.enabled = false
-            runtimeErrorClientAvailable.set(false)
-            runCatching { candidate.disconnect() }
-            if (error is CancellationException) throw error
-            if (error is RuntimeErrorObserverUnavailableException) throw error
             throw RuntimeErrorObserverUnavailableException(error)
         }
     }
 
+    /** Lines of the core that wait in it: with the screen on they come with the other samples, with it off only what has to be acted on. */
+    fun takeCoreLog() = coreLog?.drain()
+    private val takeWaiting: () -> Unit = { takeCoreLog() }
+
+    @Volatile private var screenOn = true
+
+    fun onScreen(interactive: Boolean) {
+        screenOn = interactive
+        coreLog?.pace(interactive, eager = diagnosticLogTap.enabled)
+        runCatching { Libbox.setProcessors(if (interactive) 0 else SCREEN_OFF_PROCESSORS) }
+    }
+
     fun requireRuntimeErrorClient() {
         if (closing.get()) throw CancellationException("VPN-сессия уже закрывается.")
-        if (runtimeErrorClient == null || !runtimeErrorClientAvailable.get()) {
-            throw RuntimeErrorObserverUnavailableException(runtimeErrorClientFailure?.let(::IllegalStateException))
+        if (coreLog == null || !runtimeErrorClientAvailable.get()) {
+            throw RuntimeErrorObserverUnavailableException()
         }
     }
 
@@ -1053,12 +1045,11 @@ internal class CoreSession(
                 closeSpeedMonitorClient()
                 synchronized(this) { closeTrafficClientLocked() }
                 closeLogClient()
-                val failureClient = synchronized(resourceLock) {
-                    runtimeErrorClient.also { runtimeErrorClient = null }
-                }
                 runtimeErrorClientAvailable.set(false)
                 runtimeErrorClientUnavailableCallback = null
-                runCatching { failureClient?.disconnect() }
+                runCatching { coreLog?.close() }
+                coreLog = null
+                if (RuntimeLog.takeWaiting === takeWaiting) RuntimeLog.takeWaiting = null
                 val groups = synchronized(resourceLock) { groupClient.also { groupClient = null } }
                 runCatching { groups?.disconnect() }
             }
@@ -1104,6 +1095,9 @@ internal class CoreSession(
 
         /** A connection to the server without a byte for so long is replaced when the line is suspected ([freshConnection]). */
         const val SILENT_CONNECTION_MILLIS = 5_000L
+
+        /** The Go core with the screen off: a few packets a second need no thread on every processor of the phone. */
+        const val SCREEN_OFF_PROCESSORS = 2
 
         /** Источник чаще 5 с (status главной, 1 Гц) прореживается до одного отсчёта в этот срок. */
         const val SAMPLE_MIN_INTERVAL_MILLIS = 4_500L
@@ -1222,45 +1216,6 @@ private class DiagnosticLogClientHandler(
             collector.add(entry.level, entry.message)
         }
         tap.publish(collector)
-    }
-}
-
-/** Always-on bounded detector; raw messages are classified in memory only. */
-internal class RuntimeErrorLogClientHandler(
-    private val generation: Long,
-    private val onLogs: (Long, List<String>) -> Unit,
-    private val onEntry: (Int, String) -> Unit,
-    private val onConnected: () -> Unit,
-    private val onDisconnected: (String) -> Unit,
-    /** Тот же стрим питает журнал диагностики, пока приёмник включён. */
-    private val diagnostics: DiagnosticLogTap? = null,
-) : BaseClientHandler() {
-    override fun connected() = onConnected()
-
-    override fun disconnected(message: String) {
-        onDisconnected(message)
-        diagnostics?.disconnected()
-    }
-
-    override fun clearLogs() {
-        diagnostics?.clearLogs()
-    }
-
-    override fun writeLogs(messageList: LogIterator) {
-        val messages = ArrayList<String>(CoreSession.MAX_FAILURE_LOG_BATCH_LINES)
-        val batch = diagnostics?.newBatch()
-        while (messageList.hasNext()) {
-            val entry = messageList.next()
-            batch?.add(entry.level, entry.message)
-            onEntry(entry.level, entry.message)
-            messages += entry.message
-            if (messages.size == CoreSession.MAX_FAILURE_LOG_BATCH_LINES) {
-                onLogs(generation, messages.toList())
-                messages.clear()
-            }
-        }
-        if (messages.isNotEmpty()) onLogs(generation, messages)
-        if (batch != null) diagnostics?.publish(batch)
     }
 }
 

@@ -262,7 +262,7 @@ stateless-экран; преобразование domain → текст жив�
 только event-driven группы. Отдельный `CommandStatus` client с интервалом 1 секунду
 существует лишь при одновременно `STARTED` Activity и выбранной вкладке «Главная»;
 его закрытие прекращает ticker в самом core. `CommandConnections` не создаётся.
-`CommandLog` кратко захватывает bounded core-лог во время connect health-check,
+`CommandLog` (только для открытой диагностики, общий поток с 0.7.42 идёт через `daemon.HostLog`, docs/RUNTIME_LOG.md) кратко захватывает bounded core-лог во время connect health-check,
 затем существует только при открытом экране диагностики.
 
 Исключение — единый поток счётчиков трафика сессии (`CoreSession.trafficSamples()`,

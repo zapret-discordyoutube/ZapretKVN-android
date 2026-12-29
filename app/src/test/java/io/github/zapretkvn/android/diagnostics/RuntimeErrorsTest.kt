@@ -1,6 +1,5 @@
 package io.github.zapretkvn.android.diagnostics
 
-import io.github.zapretkvn.android.vpn.runtime.RuntimeErrorLogClientHandler
 import io.github.zapretkvn.android.engines.hysteria.HysteriaFailureClassifier
 import io.github.zapretkvn.android.vpn.runtime.hasTypedFailureCode
 import org.junit.Assert.*
@@ -162,34 +161,6 @@ class RuntimeErrorsTest {
     fun exceptionCauseIsRetainedWithoutGuessingServerState() {
         val error = IllegalStateException("readiness failed", java.io.IOException("read: connection reset by peer"))
         assertEquals("readiness failed\nCaused by: read: connection reset by peer", RuntimeErrors.describe(error))
-    }
-
-    @Test
-    fun requestedCommandLogCloseIsNotAnErrorButSameRemoteCancellationIs() {
-        val message = "rpc error: code = Canceled desc = context canceled"
-        assertNull(RuntimeErrors.commandLogFailure(8, message, expectedClose = true))
-        val unexpected = requireNotNull(RuntimeErrors.commandLogFailure(8, message, expectedClose = false))
-        assertEquals("LOCAL_CONTROL_PLANE_UNAVAILABLE", unexpected.code)
-        assertEquals("libbox-command-log", unexpected.component)
-        assertEquals("CommandLog: $message", unexpected.message)
-        assertEquals("stop", unexpected.action)
-    }
-
-    @Test
-    fun realCommandLogCallbackDoesNotInsertCancellationIntoCoreErrorStream() {
-        val errors = mutableListOf<String>()
-        val disconnects = mutableListOf<String>()
-        val handler = RuntimeErrorLogClientHandler(
-            generation = 8,
-            onLogs = { _, _ -> },
-            onEntry = { _, message -> errors += message },
-            onConnected = {},
-            onDisconnected = { disconnects += it },
-        )
-        val original = "rpc error: code = Canceled desc = context canceled"
-        handler.disconnected(original)
-        assertEquals(listOf(original), disconnects)
-        assertTrue(errors.isEmpty())
     }
 
     @Test
