@@ -49,6 +49,8 @@ internal object FailoverPlanner {
         runtimeSelections: Map<String, String>,
         primaryGroupTag: String?,
         serverId: String? = null,
+        /** Only the current server is looked at: the flow sampling asks for it every few seconds, and a subscription has hundreds of others. */
+        currentOnly: Boolean = false,
     ): FailoverPlan? {
         val root = config.root ?: return null
         val byTag = (root["outbounds"] as? JsonArray).orEmpty()
@@ -69,7 +71,8 @@ internal object FailoverPlanner {
         } ?: return null
         val current = currentOf(group.tag, group.default) ?: return null
         if (!isProxy(current)) return null
-        val targets = group.outbounds.mapNotNull { tag ->
+        val members = if (currentOnly) group.outbounds.filter { it == current } else group.outbounds
+        val targets = members.mapNotNull { tag ->
             val outbound = byTag[tag] ?: return@mapNotNull null
             val type = typeOf(tag) ?: return@mapNotNull null
             if (type in NON_PROXY_TYPES) return@mapNotNull null
@@ -100,7 +103,7 @@ internal object FailoverPlanner {
      * app errors from 23 installs, and Android sent no WireGuard/AWG report at all.
      */
     fun reportedServer(config: ParsedConfig, runtimeSelections: Map<String, String>, primaryGroupTag: String?): Pair<String, String>? {
-        plan(config, runtimeSelections, primaryGroupTag)?.let { return it.currentId to it.currentType }
+        plan(config, runtimeSelections, primaryGroupTag, currentOnly = true)?.let { return it.currentId to it.currentType }
         val root = config.root ?: return null
         val outbounds = (root["outbounds"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
         val endpoints = (root["endpoints"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
