@@ -66,6 +66,13 @@ object ReportChecks {
     @Volatile
     var videoNodesLive = false
 
+    /** `udp_hour` records and schema 4 of a failed subscription (both agreed 2026-12-29). Off until the intake says it takes them: an unknown kind is refused. Same flags as Windows. */
+    @Volatile
+    var udpHourLive = false
+
+    @Volatile
+    var subscriptionNamesLive = false
+
     /** `foreign_connected` records (a server of the person's own that worked: protocol and version only, owner 2026-12-26). Off until the intake says it takes them. Same flag as Windows `ForeignConnectedLive`. */
     @Volatile
     var foreignConnectedLive = false

@@ -792,6 +792,25 @@ internal class ClientReporter(
         }
     }
 
+    /** The numbers of UDP over one NaiveProxy line during a window ([io.github.zapretkvn.clientreports.UdpHourTracker]). */
+    fun onUdpHour(tag: String, outboundType: String?, keyFp: String, window: io.github.zapretkvn.clientreports.UdpHourWindow) {
+        if (!enabled || !io.github.zapretkvn.clientreports.ReportChecks.udpHourLive) return
+        scope.launch {
+            runCatching {
+                val ref = serverIds.lookupRunning(tag, outboundType) ?: return@runCatching
+                val record = io.github.zapretkvn.clientreports.UdpHourRecord(
+                    reportId = ClientReportContract.newReportId(), line = ref, keyFp = keyFp, observedAtMillis = now(), window = window,
+                    networkType = runCatching { context().cleaned().networkType }.getOrNull()?.takeIf { it in io.github.zapretkvn.clientreports.UdpHourRecord.NETWORKS } ?: "other", appVersion = app.version, networkToken = tokens.current(networkKey(), now()),
+                )
+                if (!record.valid) return@runCatching
+                keepLineFact(record)
+                log("client-report: udp_hour: потоков ${window.numbers.opened}, не открылось ${window.numbers.failed}, путь до выхода ${window.numbers.rttMillis.sorted().let { if (it.isEmpty()) "-" else it[it.size / 2].toString() }} мс")
+                stoppedUntilNextAttempt = false
+                flush()
+            }.onFailure { log("client-report: udp_hour не записан: ${it.javaClass.simpleName}") }
+        }
+    }
+
     private val foreignGate = io.github.zapretkvn.clientreports.ForeignConnectedGate()
 
     /** The server [tag] carried data: for one of the person's own, the protocol and the version of the app go out, nothing about the server ([io.github.zapretkvn.clientreports.ForeignConnectedRecord]). */

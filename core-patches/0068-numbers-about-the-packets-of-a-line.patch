@@ -1,0 +1,580 @@
+diff --git a/common/packetstats/stats.go b/common/packetstats/stats.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..c00c85153477429668e2410be47c4c500f31fc81
+--- /dev/null
++++ b/common/packetstats/stats.go
+@@ -0,0 +1,298 @@
++// Package packetstats counts what the packets of a line went through: numbers only, neither an address nor a name (owner 2026-12-29: after UDP over TCP is
++// switched on the numbers have to say what slows it down). The app reads and empties a counter at its own interval; nothing here runs by itself.
++package packetstats
++
++import (
++	"context"
++	"encoding/binary"
++	"encoding/json"
++	"net"
++	"sync"
++	"sync/atomic"
++	"time"
++
++	E "github.com/sagernet/sing/common/exceptions"
++	M "github.com/sagernet/sing/common/metadata"
++)
++
++const (
++	maxSamples = 200
++	// idleAfter: a socket closed after so long without a packet was forgotten by the program, not ended by it.
++	idleAfter = 55 * time.Second
++	probes    = 5
++	probeWait = time.Second
++)
++
++// ProbeTarget is asked for the time to the exit: it leads port 53 to a resolver of its own, which has the name in memory.
++var ProbeTarget = M.ParseSocksaddrHostPort("1.1.1.1", 53)
++
++type Ended struct {
++	Client  int `json:"client"`
++	Idle    int `json:"idle"`
++	Removed int `json:"removed"`
++}
++
++type Report struct {
++	Active      int      `json:"active"`
++	Opened      int      `json:"opened"`
++	Failed      int      `json:"failed"`
++	Reconnects  int      `json:"reconnects"`
++	Ended       Ended    `json:"ended"`
++	BytesUp     int64    `json:"bytes_up"`
++	BytesDown   int64    `json:"bytes_down"`
++	PacketsUp   int64    `json:"packets_up"`
++	PacketsDown int64    `json:"packets_down"`
++	Wait        [4]int64 `json:"wait"` // packets that waited up to 20, 100, 500 ms and longer for their turn to be sent
++	Open        []int    `json:"open"` // ms until the first answer of a socket
++	RTT         []int    `json:"rtt"`
++	RTTAsked    int      `json:"rtt_asked"`
++}
++
++type Counter struct {
++	access sync.Mutex
++	report Report
++}
++
++// Of returns the counter of one key for the life of the process: two outbounds that lead to the same client count together.
++func Of(key string) *Counter {
++	counter, _ := counters.LoadOrStore(key, new(Counter))
++	return counter.(*Counter)
++}
++
++var counters sync.Map
++
++func (c *Counter) change(edit func(report *Report)) {
++	c.access.Lock()
++	defer c.access.Unlock()
++	edit(&c.report)
++}
++
++// Take returns what was counted since the last call.
++func (c *Counter) Take() ([]byte, error) {
++	c.access.Lock()
++	report := c.report
++	c.report = Report{Active: report.Active}
++	c.access.Unlock()
++	return json.Marshal(report)
++}
++
++// Reconnected: the connection under the packets was replaced.
++func (c *Counter) Reconnected() {
++	c.change(func(report *Report) { report.Reconnects++ })
++}
++
++type flow struct {
++	counter  *Counter
++	started  time.Time
++	last     atomic.Int64
++	answered atomic.Bool
++	lost     atomic.Bool
++	once     sync.Once
++}
++
++func (c *Counter) open(err error, started time.Time) *flow {
++	if err != nil {
++		c.change(func(report *Report) { report.Failed++ })
++		return nil
++	}
++	c.change(func(report *Report) { report.Opened++; report.Active++ })
++	f := &flow{counter: c, started: started}
++	f.last.Store(started.UnixNano())
++	return f
++}
++
++func (f *flow) read(n int, err error) {
++	if err != nil {
++		if !E.IsTimeout(err) {
++			f.lost.Store(true)
++		}
++		return
++	}
++	now := time.Now()
++	f.last.Store(now.UnixNano())
++	first := !f.answered.Swap(true)
++	f.counter.change(func(report *Report) {
++		report.PacketsDown++
++		report.BytesDown += int64(n)
++		if first && len(report.Open) < maxSamples {
++			report.Open = append(report.Open, int(now.Sub(f.started).Milliseconds()))
++		}
++	})
++}
++
++func (f *flow) wrote(n int, started time.Time, err error) {
++	if err != nil {
++		return
++	}
++	now := time.Now()
++	f.last.Store(now.UnixNano())
++	place := 3
++	for i, limit := range [3]time.Duration{20 * time.Millisecond, 100 * time.Millisecond, 500 * time.Millisecond} {
++		if now.Sub(started) <= limit {
++			place = i
++			break
++		}
++	}
++	f.counter.change(func(report *Report) {
++		report.PacketsUp++
++		report.BytesUp += int64(n)
++		report.Wait[place]++
++	})
++}
++
++func (f *flow) end() {
++	f.once.Do(func() {
++		lost, answered := f.lost.Load(), f.answered.Load()
++		idle := time.Since(time.Unix(0, f.last.Load())) >= idleAfter
++		f.counter.change(func(report *Report) {
++			report.Active--
++			switch {
++			case lost && !answered: // an exit that does not know the protocol says yes and closes: nothing was opened
++				report.Opened = max(0, report.Opened-1)
++				report.Failed++
++			case lost:
++				report.Ended.Removed++
++			case idle:
++				report.Ended.Idle++
++			default:
++				report.Ended.Client++
++			}
++		})
++	})
++}
++
++type packetConn struct {
++	net.PacketConn
++	flow *flow
++}
++
++func (c *packetConn) ReadFrom(p []byte) (n int, addr net.Addr, err error) {
++	n, addr, err = c.PacketConn.ReadFrom(p)
++	c.flow.read(n, err)
++	return
++}
++
++func (c *packetConn) WriteTo(p []byte, addr net.Addr) (n int, err error) {
++	started := time.Now()
++	n, err = c.PacketConn.WriteTo(p, addr)
++	c.flow.wrote(len(p), started, err)
++	return
++}
++
++func (c *packetConn) Close() error {
++	c.flow.end()
++	return c.PacketConn.Close()
++}
++
++type conn struct {
++	net.Conn
++	flow *flow
++}
++
++func (c *conn) Read(p []byte) (n int, err error) {
++	n, err = c.Conn.Read(p)
++	c.flow.read(n, err)
++	return
++}
++
++func (c *conn) Write(p []byte) (n int, err error) {
++	started := time.Now()
++	n, err = c.Conn.Write(p)
++	c.flow.wrote(len(p), started, err)
++	return
++}
++
++func (c *conn) Close() error {
++	c.flow.end()
++	return c.Conn.Close()
++}
++
++// Listen counts the socket that open gives.
++func (c *Counter) Listen(open func() (net.PacketConn, error)) (net.PacketConn, error) {
++	started := time.Now()
++	raw, err := open()
++	f := c.open(err, started)
++	if err != nil {
++		return nil, err
++	}
++	return &packetConn{raw, f}, nil
++}
++
++// Dial counts the connected socket that open gives.
++func (c *Counter) Dial(open func() (net.Conn, error)) (net.Conn, error) {
++	started := time.Now()
++	raw, err := open()
++	f := c.open(err, started)
++	if err != nil {
++		return nil, err
++	}
++	return &conn{raw, f}, nil
++}
++
++// Probe asks the exit five short questions (a name server's, over UDP) one after another; what does not answer within a second is lost. It is not counted
++// among the packets of the programs.
++func (c *Counter) Probe(ctx context.Context, open func(ctx context.Context) (net.PacketConn, error)) {
++	ctx, cancel := context.WithTimeout(ctx, probes*probeWait+3*time.Second)
++	defer cancel()
++	c.change(func(report *Report) { report.RTTAsked += probes })
++	raw, err := open(ctx)
++	if err != nil {
++		return
++	}
++	defer raw.Close()
++	stop := context.AfterFunc(ctx, func() { raw.Close() })
++	defer stop()
++	answers := make(chan uint16, probes)
++	go func() {
++		buffer := make([]byte, 1500)
++		for {
++			n, _, readErr := raw.ReadFrom(buffer)
++			if readErr != nil {
++				return
++			}
++			if n >= 12 {
++				select {
++				case answers <- binary.BigEndian.Uint16(buffer):
++				default:
++				}
++			}
++		}
++	}()
++	for id := uint16(1); id <= probes; id++ {
++		started := time.Now()
++		if _, err = raw.WriteTo(question(id), ProbeTarget); err != nil {
++			return
++		}
++		wait := time.NewTimer(probeWait)
++		for asking := true; asking; {
++			select {
++			case got := <-answers:
++				if got == id {
++					took := int(time.Since(started).Milliseconds())
++					c.change(func(report *Report) {
++						if len(report.RTT) < maxSamples {
++							report.RTT = append(report.RTT, took)
++						}
++					})
++					asking = false
++				}
++			case <-wait.C:
++				asking = false
++			case <-ctx.Done():
++				return
++			}
++		}
++		wait.Stop()
++	}
++}
++
++// question: A of cloudflare.com, a name that is always there.
++func question(id uint16) []byte {
++	message := binary.BigEndian.AppendUint16(nil, id)
++	message = append(message, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0)
++	message = append(message, 10)
++	message = append(message, "cloudflare"...)
++	message = append(message, 3)
++	message = append(message, "com"...)
++	return append(message, 0, 0, 1, 0, 1)
++}
+diff --git a/common/packetstats/stats_test.go b/common/packetstats/stats_test.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..93d37923fd267a539d83fdbce4f55b622980a33e
+--- /dev/null
++++ b/common/packetstats/stats_test.go
+@@ -0,0 +1,96 @@
++package packetstats
++
++import (
++	"context"
++	"encoding/json"
++	"net"
++	"testing"
++	"time"
++
++	"github.com/stretchr/testify/require"
++)
++
++func take(t *testing.T, c *Counter) (report Report) {
++	content, err := c.Take()
++	require.NoError(t, err)
++	require.NoError(t, json.Unmarshal(content, &report))
++	return
++}
++
++// Real sockets of this machine: a name server that answers every question but the third one, and a program that talks to it.
++func TestTheNumbersOfASocketAndOfTheProbe(t *testing.T) {
++	server, err := net.ListenPacket("udp", "127.0.0.1:0")
++	require.NoError(t, err)
++	defer server.Close()
++	go func() {
++		buffer := make([]byte, 1500)
++		for {
++			n, from, readErr := server.ReadFrom(buffer)
++			if readErr != nil {
++				return
++			}
++			if buffer[1] != 3 {
++				_, _ = server.WriteTo(buffer[:n], from)
++			}
++		}
++	}()
++	c := new(Counter)
++	socket, err := c.Listen(func() (net.PacketConn, error) { return net.ListenPacket("udp", "127.0.0.1:0") })
++	require.NoError(t, err)
++	_, err = socket.WriteTo(question(1), server.LocalAddr())
++	require.NoError(t, err)
++	_, _, err = socket.ReadFrom(make([]byte, 1500))
++	require.NoError(t, err)
++	c.Reconnected()
++	report := take(t, c)
++	require.Equal(t, []int{1, 1, 1, 0}, []int{report.Active, report.Opened, report.Reconnects, report.Failed})
++	require.Equal(t, []int64{1, 1, int64(len(question(1))), int64(len(question(1)))}, []int64{report.PacketsUp, report.PacketsDown, report.BytesUp, report.BytesDown})
++	require.Equal(t, [4]int64{1, 0, 0, 0}, report.Wait)
++	require.Len(t, report.Open, 1)
++	_ = socket.Close()
++	_ = socket.Close()
++	report = take(t, c)
++	require.Equal(t, Ended{Client: 1}, report.Ended)
++	require.Zero(t, report.Active+report.Opened, "each number is told once")
++
++	c.Probe(context.Background(), func(context.Context) (net.PacketConn, error) {
++		raw, listenErr := net.ListenPacket("udp", "127.0.0.1:0")
++		return led{raw, server.LocalAddr()}, listenErr
++	})
++	report = take(t, c)
++	require.Equal(t, 5, report.RTTAsked)
++	require.Len(t, report.RTT, 4)
++	require.Zero(t, report.Opened+int(report.PacketsUp), "the probe is no traffic of the programs")
++}
++
++type led struct {
++	net.PacketConn
++	to net.Addr
++}
++
++func (l led) WriteTo(p []byte, _ net.Addr) (int, error) { return l.PacketConn.WriteTo(p, l.to) }
++
++// An exit that does not know the protocol says yes and closes the stream; one that dies in the middle has removed a socket that worked.
++func TestAStreamThatEndsFromTheOtherSide(t *testing.T) {
++	c := new(Counter)
++	for _, answers := range []bool{false, true} {
++		near, far := net.Pipe()
++		socket, err := c.Dial(func() (net.Conn, error) { return near, nil })
++		require.NoError(t, err)
++		go func() {
++			if answers {
++				_, _ = far.Write([]byte{1})
++			}
++			_ = far.Close()
++		}()
++		require.NoError(t, socket.SetReadDeadline(time.Now().Add(5*time.Second)))
++		for {
++			if _, err = socket.Read(make([]byte, 8)); err != nil {
++				break
++			}
++		}
++		_ = socket.Close()
++	}
++	report := take(t, c)
++	require.Equal(t, []int{1, 1, 1}, []int{report.Opened, report.Failed, report.Ended.Removed})
++}
+diff --git a/daemon/started_service.go b/daemon/started_service.go
+index 129d41f07b4d064127937734f5e8b6fb91f79d0d..901b980f126dc5fe6a69774bcbca7e7791ed8895 100644
+--- a/daemon/started_service.go
++++ b/daemon/started_service.go
+@@ -1097,6 +1097,28 @@ func (s *StartedService) FreshConnection(outboundTag string, quiet time.Duration
+ 	return fresh.FreshConnection(boxService.ctx, quiet, beside)
+ }
+ 
++// PacketReport returns the numbers of the packets of one outbound since the last call as JSON, empty for an outbound that counts none (see
++// packetstats.Counter); probe: measure the round trip to the exit first.
++func (s *StartedService) PacketReport(outboundTag string, probe bool) ([]byte, error) {
++	s.serviceAccess.RLock()
++	boxService := s.instance
++	s.serviceAccess.RUnlock()
++	if boxService == nil {
++		return nil, os.ErrInvalid
++	}
++	server, isLoaded := boxService.outboundManager.Outbound(outboundTag)
++	if !isLoaded {
++		return nil, E.New("outbound not found: ", outboundTag)
++	}
++	counting, can := server.(interface {
++		PacketReport(ctx context.Context, probe bool) ([]byte, error)
++	})
++	if !can {
++		return nil, nil
++	}
++	return counting.PacketReport(boxService.ctx, probe)
++}
++
+ // HoldOutbound refuses new connections through a selector for the given time, zero lets them through again (see
+ // group.Selector.HoldFor).
+ func (s *StartedService) HoldOutbound(groupTag string, duration time.Duration) error {
+diff --git a/experimental/libbox/command_server.go b/experimental/libbox/command_server.go
+index 22000cccbd58d75e4918fa83e36d153ecf541f34..d3040941e08258f6d373c7b2cf7c88a958e1f797 100644
+--- a/experimental/libbox/command_server.go
++++ b/experimental/libbox/command_server.go
+@@ -298,6 +298,13 @@ func (s *CommandServer) FreshConnection(outboundTag string, quietMillis int64, b
+ 	return int32(changed), err
+ }
+ 
++// PacketReport — числа UDP-пакетов этого outbound с прошлого вызова (JSON, см. packetstats.Report); пусто — UDP он не несёт.
++// probe — сначала измерить путь до выхода пятью короткими запросами, это до 8 с.
++func (s *CommandServer) PacketReport(outboundTag string, probe bool) (string, error) {
++	content, err := s.StartedService.PacketReport(outboundTag, probe)
++	return string(content), err
++}
++
+ // InboundDevices lists the devices of the home network that use the VPN through one inbound, as a JSON array
+ // [{"ip":"…","active":1,"last":ms,"up":1,"down":1}]; an empty string = the core is not started. The app asks while the page
+ // of the share is on the screen: there is no subscription to connections.
+diff --git a/protocol/naivecore/fresh.go b/protocol/naivecore/fresh.go
+index b6f206274b3be0f24d4492aa2f4460d737d688c8..2f6a5c78a45850ceb6eff8f17eb2e46c0b6da8cc 100644
+--- a/protocol/naivecore/fresh.go
++++ b/protocol/naivecore/fresh.go
+@@ -133,7 +133,11 @@ const (
+ // next requests into the same session, so a second client is started for them and the first one finishes what it carries.
+ func (o *Outbound) FreshConnection(ctx context.Context, quiet time.Duration, beside bool) (int, error) {
+ 	if o.packetLine != nil {
+-		go func() { _, _ = o.packetLine.FreshConnection(ctx, quiet, false) }() // the same path, so its connection may be stuck as well
++		go func() { // the same path, so its connection may be stuck as well
++			if changed, _ := o.packetLine.FreshConnection(ctx, quiet, false); changed > 0 {
++				o.packetCounter.Reconnected()
++			}
++		}()
+ 	}
+ 	o.mu.Lock()
+ 	current := o.proc
+diff --git a/protocol/naivecore/outbound.go b/protocol/naivecore/outbound.go
+index 096875b7418b364d5aa672d9a39952f7df529675..66d6cca24c30979580293052ffc2c0ce0826169b 100644
+--- a/protocol/naivecore/outbound.go
++++ b/protocol/naivecore/outbound.go
+@@ -30,6 +30,7 @@ import (
+ 	"github.com/sagernet/sing-box/adapter"
+ 	"github.com/sagernet/sing-box/adapter/outbound"
+ 	"github.com/sagernet/sing-box/common/dialer"
++	"github.com/sagernet/sing-box/common/packetstats"
+ 	C "github.com/sagernet/sing-box/constant"
+ 	"github.com/sagernet/sing-box/log"
+ 	"github.com/sagernet/sing-box/option"
+@@ -74,6 +75,8 @@ type Outbound struct {
+ 	packets *uot.Client
+ 	// packetLine: the client that carries them, apart from the one of the TCP requests.
+ 	packetLine *Outbound
++	// packetCounter: what they went through, see PacketReport.
++	packetCounter *packetstats.Counter
+ 
+ 	// draining: the client that FreshConnection replaced, while it finishes its downloads. Under mu.
+ 	draining *process
+diff --git a/protocol/naivecore/udp.go b/protocol/naivecore/udp.go
+index fa175b8334ea5de33489e3422dcd7168699e1d85..cfbdb1513d2111aba171102f5103fedc0487de79 100644
+--- a/protocol/naivecore/udp.go
++++ b/protocol/naivecore/udp.go
+@@ -4,6 +4,7 @@ import (
+ 	"context"
+ 	"net"
+ 
++	"github.com/sagernet/sing-box/common/packetstats"
+ 	"github.com/sagernet/sing-box/option"
+ 	E "github.com/sagernet/sing/common/exceptions"
+ 	M "github.com/sagernet/sing/common/metadata"
+@@ -33,6 +34,21 @@ func (o *Outbound) openPacketLine(serverDialer N.Dialer) {
+ 	options.UDPOverTCP = nil
+ 	o.packetLine = newOutbound(o.ctx, o.logger, o.Tag(), options, serverDialer)
+ 	o.packets = &uot.Client{Dialer: o.packetLine, Version: uot.Version}
++	o.packetCounter = new(packetstats.Counter)
++}
++
++// PacketReport returns the numbers of the packets since the last call (common/packetstats), nil for a line without them. probe: ask the exit for its
++// round trip first; the way of the question is that of a call, past the refusal of port 53 for the programs.
++func (o *Outbound) PacketReport(ctx context.Context, probe bool) ([]byte, error) {
++	if o.packets == nil {
++		return nil, nil
++	}
++	if probe {
++		o.packetCounter.Probe(ctx, func(ctx context.Context) (net.PacketConn, error) {
++			return o.packets.ListenPacket(ctx, packetstats.ProbeTarget)
++		})
++	}
++	return o.packetCounter.Take()
+ }
+ 
+ func validatePackets(options *option.UDPOverTCPOptions) error {
+@@ -58,12 +74,12 @@ func (o *Outbound) dialPackets(ctx context.Context, destination M.Socksaddr) (ne
+ 	if o.RefusesPackets(destination) {
+ 		return nil, o.refusal(destination)
+ 	}
+-	return o.packets.DialContext(ctx, N.NetworkUDP, destination)
++	return o.packetCounter.Dial(func() (net.Conn, error) { return o.packets.DialContext(ctx, N.NetworkUDP, destination) })
+ }
+ 
+ func (o *Outbound) ListenPacket(ctx context.Context, destination M.Socksaddr) (net.PacketConn, error) {
+ 	if o.RefusesPackets(destination) {
+ 		return nil, o.refusal(destination)
+ 	}
+-	return o.packets.ListenPacket(ctx, destination)
++	return o.packetCounter.Listen(func() (net.PacketConn, error) { return o.packets.ListenPacket(ctx, destination) })
+ }
+diff --git a/protocol/naivecore/udp_test.go b/protocol/naivecore/udp_test.go
+index b66b30e33704c2d94942a77e5738a3d14be5196d..8f482666ccb70fa20358a9f4d2dc35a77838da97 100644
+--- a/protocol/naivecore/udp_test.go
++++ b/protocol/naivecore/udp_test.go
+@@ -3,12 +3,14 @@ package naivecore
+ import (
+ 	"context"
+ 	"encoding/binary"
++	"encoding/json"
+ 	"net"
+ 	"os"
+ 	"sort"
+ 	"testing"
+ 	"time"
+ 
++	"github.com/sagernet/sing-box/common/packetstats"
+ 	"github.com/sagernet/sing-box/log"
+ 	"github.com/sagernet/sing-box/option"
+ 	M "github.com/sagernet/sing/common/metadata"
+@@ -136,4 +138,16 @@ func TestRealLineCarriesRealSTUN(t *testing.T) {
+ 		sort.Ints(took)
+ 		t.Logf("%s: 20 of 20 answered, median %d ms, longest %d ms", server, took[10], took[19])
+ 	}
++	content, err := real.PacketReport(ctx, true)
++	if err != nil {
++		t.Fatal(err)
++	}
++	t.Log("numbers: ", string(content))
++	var report packetstats.Report
++	if err = json.Unmarshal(content, &report); err != nil {
++		t.Fatal(err)
++	}
++	if report.Opened != 1 || report.PacketsUp != 40 || report.PacketsDown != 40 || report.RTTAsked != 5 || len(report.RTT) == 0 {
++		t.Fatal("the numbers are not those of the talk")
++	}
+ }

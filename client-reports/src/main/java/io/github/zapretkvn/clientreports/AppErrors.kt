@@ -112,7 +112,7 @@ object AppErrors {
     fun json(installId: String, appName: String, platform: String, record: AppErrorRecord, sentVia: String, clockOffsetMillis: Long): JsonObject =
         buildJsonObject {
             put("kind", KIND)
-            put("schema", if (record.error.subscription?.extended == true) SCHEMA_NAMES else SCHEMA)
+            put("schema", if (ReportChecks.subscriptionNamesLive && record.error.subscription?.extended == true) SCHEMA_NAMES else SCHEMA)
             put("install_id", installId)
             put("report_id", record.reportId)
             put("app", buildJsonObject {
@@ -127,7 +127,7 @@ object AppErrors {
             put("sent_via", sentVia)
             if (record.networkToken.isNotEmpty()) put("network_token", record.networkToken)
             if (record.error.frames.isNotEmpty()) put("frames", buildJsonArray { record.error.frames.forEach { add(JsonPrimitive(it)) } })
-            record.error.subscription?.let { fact ->
+            record.error.subscription?.let { if (ReportChecks.subscriptionNamesLive) it else SubscriptionFact(it.ours, it.route) }?.let { fact ->
                 put("subscription", buildJsonObject {
                     put("ours", fact.ours)
                     put("route", fact.route)

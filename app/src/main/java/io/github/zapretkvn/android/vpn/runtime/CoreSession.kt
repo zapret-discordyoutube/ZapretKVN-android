@@ -432,6 +432,7 @@ internal class CoreSession(
         slotTraffic?.onSnapshot(sample.active, sample.closed)
         if (io.github.zapretkvn.clientreports.ReportChecks.zeroDownLive) runCatching { observeZeroDown(sample) }
         if (io.github.zapretkvn.clientreports.ReportChecks.videoNodesLive) runCatching { observeVideoNodes(sample) }
+        if (io.github.zapretkvn.clientreports.ReportChecks.udpHourLive) runCatching { observePackets(sample) }
         if (io.github.zapretkvn.clientreports.ReportChecks.foreignConnectedLive) runCatching { observeServerCarries(sample) }
         if (sample.stalledIds.isNotEmpty()) closeFlows(sample.stalledIds)
         runCatching { observeSilentLine(sample) }
@@ -491,6 +492,48 @@ internal class CoreSession(
     private fun tellVideoNodes(window: io.github.zapretkvn.clientreports.VideoNodesWindow) {
         val keyFp = runCatching { io.github.zapretkvn.android.clientreports.KeyCredential.fingerprint(profileConfig, window.line) }.getOrDefault("")
         videoNodesSink?.invoke(window.line, FailoverPlanner.typeOf(profileConfig, window.line), keyFp, window)
+    }
+
+    /** Where the windows of [observePackets] go (the client reporter); null = nowhere. */
+    var udpHourSink: ((tag: String, outboundType: String?, keyFp: String, window: io.github.zapretkvn.clientreports.UdpHourWindow) -> Unit)? = null
+    private val udpHour = io.github.zapretkvn.clientreports.UdpHourTracker()
+    private val packetLines = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    private var packetDownlink = emptyMap<String, Long>()
+    private var packetsAt = 0L
+    private val packetProbeAt = java.util.concurrent.atomic.AtomicLong()
+
+    /**
+     * The numbers of UDP over NaiveProxy (core patch 0068), read with the snapshot that is taken anyway. Only lines the service marks as taking packets are
+     * asked, and only after a program has sent some there. The round trip is measured on a thread of its own, it takes up to 8 s.
+     */
+    private fun observePackets(sample: RuntimeLog.FlowSample) {
+        val now = System.currentTimeMillis()
+        val flows = sample.active + sample.closed
+        flows.asSequence().filter { it.network == "udp" && it.outbound !in packetLines }.map { it.outbound }.distinct()
+            .filter(io.github.zapretkvn.android.engines.failover.LineScopes::takesPackets).forEach(packetLines::add)
+        val elapsed = if (packetsAt == 0L) 0 else now - packetsAt
+        val came = flows.filter { it.network == "tcp" && it.outbound !in NOT_THROUGH_TUNNEL }.sumOf { (it.downlink - (packetDownlink[it.id] ?: 0)).coerceAtLeast(0) }
+        packetDownlink = flows.associate { it.id to it.downlink }
+        packetsAt = now
+        val beside = if (elapsed > 0 && came * 1000 / elapsed >= io.github.zapretkvn.clientreports.UdpHourTracker.DOWNLOAD_BYTES_PER_SECOND) elapsed else 0
+        for ((index, line) in packetLines.withIndex()) {
+            val numbers = packetNumbers(line, probe = false) ?: continue
+            udpHour.observe(line, numbers, if (index == 0) beside else 0, now).forEach(::tellPackets)
+            val asked = packetProbeAt.get()
+            if (numbers.active > 0 && now - asked >= io.github.zapretkvn.clientreports.UdpHourTracker.PROBE_EVERY_MILLIS && packetProbeAt.compareAndSet(asked, now)) {
+                kotlin.concurrent.thread(isDaemon = true, name = "udp-round-trip") {
+                    packetNumbers(line, probe = true)?.let { udpHour.observe(line, it, 0, System.currentTimeMillis()).forEach(::tellPackets) }
+                }
+            }
+        }
+    }
+
+    private fun packetNumbers(line: String, probe: Boolean) =
+        if (closing.get()) null else io.github.zapretkvn.clientreports.UdpNumbers.parse(runCatching { server?.packetReport(line, probe) }.getOrNull())
+
+    private fun tellPackets(window: io.github.zapretkvn.clientreports.UdpHourWindow) {
+        val keyFp = runCatching { io.github.zapretkvn.android.clientreports.KeyCredential.fingerprint(profileConfig, window.line) }.getOrDefault("")
+        udpHourSink?.invoke(window.line, FailoverPlanner.typeOf(profileConfig, window.line), keyFp, window)
     }
 
     /** What the WireGuard servers of this session answered, from the stream of the core's log that is open anyway. */
@@ -771,6 +814,11 @@ internal class CoreSession(
     /** Закрывает TUN немедленно; остальное освобождает [close]. */
     fun closeTun() {
         runCatching { videoNodes.take(System.currentTimeMillis()).forEach(::tellVideoNodes) }
+        runCatching {
+            val now = System.currentTimeMillis()
+            packetLines.forEach { line -> packetNumbers(line, probe = false)?.let { udpHour.observe(line, it, 0, now).forEach(::tellPackets) } }
+            udpHour.take(now).forEach(::tellPackets)
+        }
         closing.set(true)
         if (!tunCloseStarted.compareAndSet(false, true)) return
         timedStopStage("close_tun", "Закрытие Android TUN") {

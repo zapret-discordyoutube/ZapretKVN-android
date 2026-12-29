@@ -212,6 +212,10 @@ internal class BlockProbe(
      */
     suspend fun flow(vpn: Network?): ReportCheck? = withContext(Dispatchers.IO) {
         val network = vpn ?: return@withContext null
+        // Windows hands the name to the exit, here it is looked up through the tunnel first: that lookup is not a part of the flow (2026-12-29: the same line
+        // looked 211 ms slower on Android). The connection below takes the address from the memory of the system.
+        val asked = SystemClock.elapsedRealtime()
+        runCatching { network.getAllByName(URL(FREEZE_URL).host) }.getOrElse { return@withContext ReportCheck(ReportChecks.UNKNOWN, ReportChecks.clampMillis(SystemClock.elapsedRealtime() - asked), 0) }
         val started = SystemClock.elapsedRealtime()
         fun done(result: String, bytes: Long) = ReportCheck(result, ReportChecks.clampMillis(SystemClock.elapsedRealtime() - started), bytes)
         val connection = try {
