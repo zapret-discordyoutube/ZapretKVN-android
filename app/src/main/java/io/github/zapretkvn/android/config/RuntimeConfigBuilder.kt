@@ -438,6 +438,7 @@ object RuntimeConfigBuilder {
             runtimeOutbounds = JsonArray(withoutOld + readyExtras + slotRoutes.map(SlotRoutes::selector))
         }
         phase("слоты")
+        runtimeOutbounds = runtimeOutbounds?.let { list -> WsEarlyData.apply(list) { tag -> LineScopes.lineOf(tag) != null } }
         val maskingKey = { tag: String -> options.maskingServerKeys[tag] }
         val maskedOutbounds = runtimeOutbounds?.let { MaskingApplier.apply(it, options.masking, maskingKey) }
         val maskedEndpoints = runtimeEndpoints?.let { MaskingApplier.apply(it, options.masking, maskingKey) }
