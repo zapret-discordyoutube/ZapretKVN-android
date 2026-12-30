@@ -4,6 +4,7 @@ import android.app.Application
 import android.os.Build
 import io.github.zapretkvn.android.diagnostics.RuntimeLog
 import io.github.zapretkvn.android.diagnostics.AppCrashStore
+import io.github.zapretkvn.android.diagnostics.MainThreadGuard
 import io.github.zapretkvn.android.network.BrowserDohTransport
 import io.github.zapretkvn.networkbootstrap.DohTransports
 import io.github.zapretkvn.networkbootstrap.ServerAddressMemory
@@ -21,6 +22,7 @@ class ZapretApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         crashStore.install()
+        MainThreadGuard(this, crashStore, MainActivity::class.java).install()
         RuntimeLog.install(
             File(noBackupFilesDir, "runtime-log"),
             historyFile = File(noBackupFilesDir, "speed-history.txt"),

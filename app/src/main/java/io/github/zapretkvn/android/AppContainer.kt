@@ -454,7 +454,7 @@ class AppContainer(
         appCrashStore.onSurvived = { record ->
             io.github.zapretkvn.android.clientreports.AppErrorFacts.crash(record)?.let { (at, error) ->
                 val name = error.code.removePrefix("crash:")
-                reporter.onProblem("exception", "background", "ERROR", name, error.frames, "${record.threadName}: $name", "$name " + error.frames.take(3).joinToString(" < "), at)
+                reporter.onProblem("exception", if (record.threadName == "main") "window" else "background", "ERROR", name, error.frames, "${record.threadName}: $name", "$name " + error.frames.take(3).joinToString(" < "), at)
             }
         }
         io.github.zapretkvn.android.diagnostics.RuntimeLog.onProblem = { record ->

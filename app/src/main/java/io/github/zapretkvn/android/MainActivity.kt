@@ -24,6 +24,7 @@ import androidx.lifecycle.Lifecycle
 import android.widget.Toast
 import io.github.zapretkvn.android.diagnostics.DiagnosticDownloadsSaver
 import io.github.zapretkvn.android.diagnostics.DiagnosticExporter
+import io.github.zapretkvn.android.diagnostics.MainThreadGuard
 import java.io.File
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
@@ -155,7 +156,13 @@ class MainActivity : ComponentActivity() {
         )
         observeUpdates()
         syncExternalControlComponent(container)
-        if (savedInstanceState == null) connectOnLaunchIfEnabled(container)
+        val reopened = intent.getBooleanExtra(MainThreadGuard.EXTRA_REOPENED, false)
+        // After a failure of the window nothing is switched on: the person may have switched the VPN off a moment before.
+        if (savedInstanceState == null && !reopened) connectOnLaunchIfEnabled(container)
+        if (savedInstanceState == null && reopened) {
+            val unbroken = if (vpnController.state.value is VpnConnectionState.Connected) " VPN не прерывался." else ""
+            vpnController.publishMessage("Окно открылось заново после ошибки.$unbroken")
+        }
         val initialSettings = profilesViewModel.state.value.settings
         val initialAppearance = initialSettings.themeMode to initialSettings.dynamicColor
         setContent {

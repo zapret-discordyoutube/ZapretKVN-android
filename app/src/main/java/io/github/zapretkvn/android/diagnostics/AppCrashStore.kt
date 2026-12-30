@@ -31,6 +31,10 @@ class AppCrashStore(
             field = value
             if (value != null) waiting.getAndSet(null)?.let { runCatching { value(it) } }
         }
+
+    /** Asked about a failure of the main thread; true = the app goes on ([MainThreadGuard]). */
+    @Volatile
+    var onMain: ((Throwable) -> Boolean)? = null
     private val waiting = java.util.concurrent.atomic.AtomicReference<AppCrashRecord?>()
 
     private val directory = File(root, DIRECTORY_NAME)
@@ -44,10 +48,11 @@ class AppCrashStore(
             if (!isMain(thread)) {
                 // One failed helper is no reason to end the app and the VPN with it (owner 2026-12-30: «чтобы такое вообще не могло случаться»). The thread
                 // is over, everything else goes on. In 0.7.41-0.7.44 an interrupt nobody caught, in a thread that was not needed any more, ended the app
-                // on more than half of the devices. Only a failure of the main thread, which draws and holds the services, still ends the process.
+                // on more than half of the devices. A failure of the main thread is for [MainThreadGuard]; what it gives up still ends the process.
                 runCatching { survived(thread.name, throwable) }
                 return@setDefaultUncaughtExceptionHandler
             }
+            if (runCatching { onMain?.invoke(throwable) }.getOrNull() == true) return@setDefaultUncaughtExceptionHandler
             runCatching { record(thread.name, throwable) }
             if (previous != null) {
                 previous.uncaughtException(thread, throwable)
@@ -57,9 +62,9 @@ class AppCrashStore(
         }
     }
 
-    private fun survived(threadName: String, throwable: Throwable) {
+    internal fun survived(threadName: String, throwable: Throwable) {
         val record = describe(threadName, throwable)
-        RuntimeLog.app(2, "фоновый поток «$threadName» завершился ошибкой ${record.rootType ?: record.exceptionType}, приложение работает дальше")
+        RuntimeLog.app(2, "поток «$threadName» завершился ошибкой ${record.rootType ?: record.exceptionType}, приложение работает дальше")
         onSurvived?.invoke(record) ?: waiting.set(record)
     }
 
