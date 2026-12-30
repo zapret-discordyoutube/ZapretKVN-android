@@ -57,6 +57,7 @@ class UpdateControllerTest {
         metered: Boolean = false,
         vpnActive: Boolean = false,
         unattended: Boolean = false,
+        unattendedNow: () -> Boolean = { unattended },
         foreground: Boolean = true,
         failDirect: Boolean = false,
         failAll: Boolean = false,
@@ -105,7 +106,7 @@ class UpdateControllerTest {
             environment = UpdateEnvironment(
                 vpnActive = { vpnActive },
                 isMetered = { metered },
-                canInstallUnattended = { unattended },
+                canInstallUnattended = unattendedNow,
                 appInForeground = { foreground },
                 installedApk = installed,
                 archiveVersionCode = archiveVersion,
@@ -364,6 +365,22 @@ class UpdateControllerTest {
         assertEquals(listOf(true), setup.silentFlags)
         assertTrue(notes.isEmpty())
         assertEquals(2L, setup.prefs.silentAttemptVersionCode)
+    }
+
+    @Test
+    fun `an update downloaded under a running VPN is installed once the VPN is off`() {
+        var quiet = false
+        val setup = controller(bytes, foreground = false, unattendedNow = { quiet })
+        val job = setup.controller.startBackground { UpdateChannel.Stable }!!
+        runBlocking { withTimeout(15_000) { job.join() } }
+        setup.controller.installWhenQuiet()
+        assertEquals("the VPN still runs", 0, setup.installs.size)
+        quiet = true
+        setup.controller.installWhenQuiet()
+        runBlocking { withTimeout(15_000) { while (setup.installs.isEmpty()) kotlinx.coroutines.delay(20) } }
+        assertEquals(listOf(true), setup.silentFlags)
+        setup.controller.installWhenQuiet()
+        assertEquals("one attempt for a version", 1, setup.installs.size)
     }
 
     @Test

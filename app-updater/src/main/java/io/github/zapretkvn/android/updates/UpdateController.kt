@@ -184,6 +184,21 @@ class UpdateController(
         replaceOperation { runInstall(ready.candidate, file, userInitiated) }
     }
 
+    /**
+     * VPN выключили, приложение свёрнуто: готовое обновление ставится сейчас, если его можно поставить без вопросов. Новая версия скачивается
+     * как раз при включённом VPN, а тогда ставить её нельзя, это оборвало бы его; до 0.7.45 про готовый файл вспоминала только суточная проверка,
+     * и у тех, кто держит VPN включённым почти всегда, обновление не вставало неделями. Одна попытка на версию, как и сразу после загрузки.
+     */
+    fun installWhenQuiet() {
+        val ready = mutableState.value as? UpdateState.Ready ?: return
+        val file = readyFile?.takeIf(File::isFile) ?: return
+        val code = ready.candidate.metadata.versionCode
+        if (ready.needsConfirmation || operation?.isActive == true || prefs.silentAttemptVersionCode == code || !environment.canInstallUnattended()) return
+        prefs.silentAttemptVersionCode = code
+        backgroundOperation = false
+        replaceOperation { runInstall(ready.candidate, file, userInitiated = false) }
+    }
+
     /** Intent подтверждения установки, пока Android ждёт нажатия; запускать только по действию пользователя. */
     fun confirmationIntent(): Intent? = pendingConfirmation
 

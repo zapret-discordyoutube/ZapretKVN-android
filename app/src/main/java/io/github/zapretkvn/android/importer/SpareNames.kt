@@ -34,18 +34,28 @@ object SpareNames {
         }
     }
 
-    /** [failed]: the names asked before that did not answer; one that is still silent has a timeout. */
+    /** [failed]: the names asked before that did not answer. One that was only slower is not among them ([race], `late`). */
     class Won<T>(val link: String, val value: T, val failed: Map<String, Throwable> = emptyMap())
 
     /**
      * Asks [links] in order: the next one starts when all before it have failed or [headStart] ms went by without an answer, and the first answer wins.
      * [isAnswer]: this failure is the word of the service itself (the subscription has ended), no other name says anything else. When every name failed,
      * the failure of the first one is thrown: it is the link the person knows.
+     *
+     * [late]: how a name ended that was still silent when another one won. It is asked to its own end, not cut: three seconds of silence are our haste and
+     * not a blocked name. Until 0.7.44 such a name was reported with a timeout it never had (95 devices in a day, 2026-12-30).
      */
-    fun <T> race(links: List<String>, headStart: Long = HEAD_START_MILLIS, isAnswer: (Throwable) -> Boolean = { false }, ask: (String) -> T): Won<T> {
+    fun <T> race(
+        links: List<String>,
+        headStart: Long = HEAD_START_MILLIS,
+        isAnswer: (Throwable) -> Boolean = { false },
+        late: (winner: String, link: String, error: Throwable?) -> Unit = { _, _, _ -> },
+        ask: (String) -> T,
+    ): Won<T> {
         if (links.size == 1) return Won(links[0], ask(links[0]))
         val pool = Executors.newCachedThreadPool { job -> Thread(job, "subscription-name").apply { isDaemon = true } }
         val done = LinkedBlockingQueue<Pair<String, Result<T>>>()
+        var unfinished = 0
         try {
             val failed = LinkedHashMap<String, Throwable>()
             var started = 0
@@ -62,17 +72,20 @@ object SpareNames {
                     continue
                 }
                 val (link, result) = next
-                val error = result.exceptionOrNull() ?: return Won(
-                    link, result.getOrThrow(),
-                    links.take(started).filter { it != link }.associateWith { failed[it] ?: java.net.SocketTimeoutException("silent") },
-                )
+                val error = result.exceptionOrNull()
+                if (error == null) {
+                    unfinished = started - failed.size - 1
+                    val rest = unfinished
+                    if (rest > 0) pool.execute { repeat(rest) { done.take().let { (name, end) -> runCatching { late(link, name, end.exceptionOrNull()) } } } }
+                    return Won(link, result.getOrThrow(), failed)
+                }
                 if (isAnswer(error)) throw error
                 failed[link] = error
                 if (failed.size == links.size) throw failed.getValue(links[0])
                 if (failed.size == started) startNext()
             }
         } finally {
-            pool.shutdownNow()
+            if (unfinished > 0) pool.shutdown() else pool.shutdownNow()
         }
     }
 }

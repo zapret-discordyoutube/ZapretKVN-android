@@ -34,6 +34,7 @@ class SpareNamesTest {
     private val link = "https://one.example$path"
     private val blocked = CopyOnWriteArrayList<String>()
     private val silent = CopyOnWriteArrayList<String>()
+    private val slow = CopyOnWriteArrayList<String>()
     private val asked = CopyOnWriteArrayList<String>()
     private var headers = mapOf<String, String>()
     private var ended = false
@@ -58,6 +59,7 @@ class SpareNamesTest {
     private fun open(url: URL): HttpURLConnection {
         asked += url.host
         if (url.host in silent) Thread.sleep(20_000)
+        if (url.host in slow) Thread.sleep(SpareNames.HEAD_START_MILLIS + 1_500)
         if (url.host in blocked || url.host in silent) throw IOException("Connection reset")
         return URL("http://127.0.0.1:${server.address.port}${url.path}").openConnection() as HttpURLConnection
     }
@@ -123,6 +125,23 @@ class SpareNamesTest {
         assertEquals(body, refresh())
         val took = (System.nanoTime() - from) / 1_000_000
         assertTrue("$took ms", took in SpareNames.HEAD_START_MILLIS..15_000)
+        assertTrue("nothing is said about a name that may still answer", failures.isEmpty())
+        val until = System.nanoTime() + 60_000_000_000
+        while (failures.isEmpty() && System.nanoTime() < until) Thread.sleep(100)
+        assertEquals("told when it really ended without an answer", listOf("one.example" to "helped"), failures.map { it.host to it.spare })
+    }
+
+    @Test
+    fun `a name that is only slow is no trouble and is asked first again`() {
+        headers = mapOf(SpareNames.HEADER to "one.example, two.example")
+        added()
+        slow += "one.example"
+        assertEquals(body, refresh())
+        assertEquals("two.example", java.net.URI(fetcher.answeredLink(link)).host)
+        val until = System.nanoTime() + 60_000_000_000
+        while (fetcher.answeredLink(link) != link && System.nanoTime() < until) Thread.sleep(100)
+        assertEquals(link, fetcher.answeredLink(link))
+        assertTrue(failures.isEmpty())
     }
 
     @Test

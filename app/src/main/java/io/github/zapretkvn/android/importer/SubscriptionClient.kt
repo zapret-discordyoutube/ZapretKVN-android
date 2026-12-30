@@ -123,7 +123,10 @@ class HttpSubscriptionFetcher(
         val links = (listOfNotNull(answered[source.url]?.takeIf { it in spare }, source.url) + spare).distinct()
         val tracks = java.util.concurrent.ConcurrentHashMap<String, Track>()
         val won = try {
-            SpareNames.race(links, isAnswer = { it is AccessLost }) { link ->
+            SpareNames.race(links, isAnswer = { it is AccessLost }, late = { winner, link, error ->
+                // the link of the person was only slower than the head start: it works and is asked first again; or it is silent to its end
+                if (link == source.url) { if (error == null || error is AccessLost) answered.remove(source.url, winner) else fail(source.url, tracks, error, links, winner) }
+            }) { link ->
                 if (link != source.url) log("subscription: спрашиваю подписку по запасному имени")
                 fetchTracked(source.copy(url = link), Track().also { tracks[link] = it }, source.url)
             }
@@ -140,6 +143,7 @@ class HttpSubscriptionFetcher(
         if (won.link == source.url) answered -= source.url
         else {
             answered[source.url] = won.link
+            if (source.url !in won.failed) log("subscription: основное имя ещё молчит, запасное ответило раньше")
             won.failed[source.url]?.let { fail(source.url, tracks, it, links, won.link) }
             log("subscription: ответило запасное имя подписки")
         }

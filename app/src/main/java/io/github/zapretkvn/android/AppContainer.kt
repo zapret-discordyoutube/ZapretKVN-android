@@ -676,6 +676,17 @@ class AppContainer(
                 .distinctUntilChanged()
                 .collectLatest { listen -> if (listen) releaseWaitClient().run() }
         }
+        // Минута покоя: VPN часто выключают на миг, чтобы включить снова или сменить сервер.
+        backgroundScope.launch {
+            combine(vpnController.state.map { it is VpnConnectionState.Stopped }, appForeground.foreground, updateController.state) { stopped, shown, update ->
+                stopped && !shown && update is io.github.zapretkvn.android.updates.UpdateState.Ready
+            }.distinctUntilChanged().collectLatest { quiet ->
+                if (quiet) {
+                    kotlinx.coroutines.delay(QUIET_BEFORE_UPDATE_MILLIS)
+                    updateController.installWhenQuiet()
+                }
+            }
+        }
     }
 
     private fun releaseWaitClient() = ReleaseWaitClient(
@@ -759,6 +770,7 @@ class AppContainer(
         /** What of the run's journal is read for an automatic upload, before it is compacted. */
         const val RUN_JOURNAL_BYTES = 3_000_000
         const val RELEASE_WAIT_CONNECT_MILLIS = 15_000
+        const val QUIET_BEFORE_UPDATE_MILLIS = 60_000L
         const val RELEASE_WAIT_MAX_BYTES = 16 * 1024
     }
 
