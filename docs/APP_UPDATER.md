@@ -21,8 +21,8 @@ notifications and `JobScheduler`.
 
 Android 12+, the previous version installed by the app itself, the app in the background, the VPN off (`canInstallUpdateUnattended`): an
 install ends the process and with it the VPN. A new version is downloaded while the VPN runs (the listener of the queue service lives
-then), so since 0.7.45 the ready file is installed a minute after the VPN was switched off (`UpdateController.installWhenQuiet`), one
-silent attempt for a version. Everybody else presses «Установить» on the banner or in the notification. Found 2026-12-30: the queue
+then), so since 0.7.45 the ready file is installed when the VPN is switched off (`UpdateController.installWhenQuiet`), one silent attempt
+for a version. The file is checked first; a VPN that was switched on again meanwhile keeps the update for the next time. No timer. Everybody else presses «Установить» on the banner or in the notification. Found 2026-12-30: the queue
 service had halted every Android release at 5 %, because its rule expects 60 % of the programs back within three minutes, which only a
 program that installs by itself can do.
 

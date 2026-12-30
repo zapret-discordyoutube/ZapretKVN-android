@@ -484,6 +484,12 @@ class UpdateController(
             coroutineContext.ensureActive()
             verifier.verify(file, candidate.metadata)
             coroutineContext.ensureActive()
+            // VPN выключают и на миг. Пока файл проверялся, его могли включить снова или открыть приложение: тогда установки нет до следующего раза.
+            if (!userInitiated && !environment.canInstallUnattended()) {
+                prefs.silentAttemptVersionCode = 0
+                mutableState.value = UpdateState.Ready(candidate)
+                return
+            }
             prefs.installingVersionCode = candidate.metadata.versionCode
             prefs.installingVersionName = candidate.metadata.versionName
             rememberAttempt(candidate.metadata.versionName)

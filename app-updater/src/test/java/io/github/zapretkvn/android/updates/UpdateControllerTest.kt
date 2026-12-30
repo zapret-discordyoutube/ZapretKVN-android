@@ -384,6 +384,19 @@ class UpdateControllerTest {
     }
 
     @Test
+    fun `the VPN switched on again while the file was checked keeps the update for the next time`() {
+        val answers = ArrayDeque(listOf(false, true, false, true, true))
+        val setup = controller(bytes, foreground = false, unattendedNow = { answers.removeFirstOrNull() ?: true })
+        val job = setup.controller.startBackground { UpdateChannel.Stable }!!
+        runBlocking { withTimeout(15_000) { job.join() } }
+        setup.controller.installWhenQuiet()
+        runBlocking { withTimeout(15_000) { while (setup.prefs.silentAttemptVersionCode != 0L || setup.controller.state.value !is UpdateState.Ready) kotlinx.coroutines.delay(20) } }
+        assertEquals(0, setup.installs.size)
+        runBlocking { withTimeout(15_000) { while (setup.installs.isEmpty()) { setup.controller.installWhenQuiet(); kotlinx.coroutines.delay(50) } } }
+        assertEquals(listOf(true), setup.silentFlags)
+    }
+
+    @Test
     fun `a silent attempt that never finished is not repeated and the user is asked instead`() {
         val notes = mutableListOf<String>()
         val prefs = InMemoryUpdatePrefs().apply { silentAttemptVersionCode = 2 }
