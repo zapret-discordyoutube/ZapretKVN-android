@@ -67,7 +67,7 @@ class DnsAddressBook(
     private fun normalize(address: String) = address.trim().lowercase(Locale.ROOT)
 
     private companion object {
-        /** `dns: exchanged A rr1.sn-x.googlevideo.com. 193 IN A 74.125.11.70` (и AAAA). */
-        val ANSWER = Regex("""dns: exchanged (?:A|AAAA) (\S+?)\.? \d+ IN (?:A|AAAA) ([0-9a-fA-F:.]+)""")
+        /** `dns: exchanged A rr1.sn-x.googlevideo.com. 193 IN A 74.125.11.70` (и AAAA); «optimistic» — ответ последних суток, отданный сразу. */
+        val ANSWER = Regex("""dns: (?:exchanged|optimistic) (?:A|AAAA) (\S+?)\.? \d+ IN (?:A|AAAA) ([0-9a-fA-F:.]+)""")
     }
 }

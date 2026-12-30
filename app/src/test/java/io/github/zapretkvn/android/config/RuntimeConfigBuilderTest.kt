@@ -969,6 +969,7 @@ class RuntimeConfigBuilderTest {
         assertFalse(servers.any { it.string("type") == "https" })
         assertFalse(servers.any { it.string("type") == "fakeip" })
         assertEquals("4096", (dns["cache_capacity"] as JsonPrimitive).content)
+        assertEquals("24h", (dns["optimistic"] as JsonObject).string("timeout"))
         assertTrue((dns["reverse_mapping"] as JsonPrimitive).boolean)
         assertTrue(
             rules.any {
