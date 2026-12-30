@@ -89,6 +89,12 @@ android {
             }
         }
 
+        // The time of the commit this version is made of: the banner says how old the version is.
+        val sourceTime = providers.exec {
+            commandLine("git", "log", "-1", "--format=%ct")
+            isIgnoreExitValue = true
+        }.standardOutput.asText.map { it.trim().toLongOrNull()?.times(1000) ?: 0L }.getOrElse(0L)
+        buildConfigField("long", "SOURCE_TIME_MILLIS", "${sourceTime}L")
         buildConfigField("String", "CORE_TAG", "\"$coreTag\"")
         buildConfigField("String", "UPDATE_REPOSITORY", "\"$updateRepository\"")
         buildConfigField("String", "DEFAULT_UPDATE_CHANNEL", "\"$defaultUpdateChannel\"")

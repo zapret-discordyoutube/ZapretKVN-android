@@ -246,8 +246,16 @@ class UpdateController(
 
     /** Пользователь скрыл плашку для этой версии. */
     fun dismissBanner(versionCode: Long) {
+        prefs.bannerDismissedAtMillis = System.currentTimeMillis()
         prefs.bannerDismissedVersionCode = versionCode
         mutableDismissed.value = versionCode
+    }
+
+    /** Приложение открыли: у того, кто отстал больше чем на неделю, скрытая плашка возвращается, но не чаще раза в неделю. */
+    fun remindOfOldVersion(ownAgeMillis: Long, now: Long = System.currentTimeMillis()) {
+        if (ownAgeMillis <= REMIND_MILLIS || prefs.bannerDismissedVersionCode == 0L || now - prefs.bannerDismissedAtMillis in 0 until REMIND_MILLIS) return
+        prefs.bannerDismissedVersionCode = 0
+        mutableDismissed.value = 0
     }
 
     fun cleanupStaleFiles() {
@@ -640,6 +648,7 @@ class UpdateController(
             }.toMap(LinkedHashMap())
         }
 
+        const val REMIND_MILLIS = 7L * 24 * 60 * 60 * 1000
         const val PROGRESS_INTERVAL_NANOS = 250_000_000L
         const val CHECK_FAILED = "Не удалось проверить обновления. Проверим позже."
         const val DOWNLOAD_FAILED = "Не удалось загрузить обновление. Попробуем позже."

@@ -42,9 +42,20 @@ class UpdateBannerPresenterTest {
     private val candidate = testCandidate("0.5.2")
 
     @Test
+    fun `a version older than a week is told by its age and can be put off`() {
+        assertFalse(presentBanner(UpdateState.Ready(candidate), 0, ownAgeDays = 7)!!.later)
+        val old = presentBanner(UpdateState.Ready(candidate), 0, ownAgeDays = 22)!!
+        assertEquals("Ваша версия вышла 22 дня назад. Новая лучше держит связь", old.text)
+        assertEquals("Обновить", old.actionLabel)
+        assertTrue(old.later && old.dismissible)
+        assertNull(presentBanner(UpdateState.Ready(candidate), old.versionCode, ownAgeDays = 22))
+        assertEquals("a download that runs keeps its own words", null, presentBanner(UpdateState.Downloading(candidate, 1, 2, 0), 0, ownAgeDays = 22)!!.actionLabel)
+    }
+
+    @Test
     fun `ready shows an install button`() {
         val ui = presentBanner(UpdateState.Ready(candidate), dismissedVersionCode = 0)!!
-        assertEquals("Обновление 0.5.2 готово", ui.text)
+        assertEquals("Готова новая версия 0.5.2: VPN реже обрывается. Установка займёт полминуты", ui.text)
         assertEquals(BannerAction.Install, ui.action)
         assertTrue(ui.dismissible)
         // Состояние «нужно подтверждение» выглядит так же: нажатие откроет подтверждение Android.

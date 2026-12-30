@@ -368,6 +368,20 @@ class UpdateControllerTest {
     }
 
     @Test
+    fun `a hidden banner comes back once a week and only for an old version`() {
+        val setup = controller(bytes)
+        val day = 24L * 60 * 60 * 1000
+        val now = System.currentTimeMillis()
+        setup.controller.dismissBanner(2)
+        setup.controller.remindOfOldVersion(30 * day, now + 6 * day)
+        assertEquals("not within the week", 2L, setup.controller.bannerDismissedVersionCode.value)
+        setup.controller.remindOfOldVersion(6 * day, now + 8 * day)
+        assertEquals("not for a fresh version", 2L, setup.controller.bannerDismissedVersionCode.value)
+        setup.controller.remindOfOldVersion(30 * day, now + 8 * day)
+        assertEquals(0L, setup.controller.bannerDismissedVersionCode.value)
+    }
+
+    @Test
     fun `an update downloaded under a running VPN is installed once the VPN is off`() {
         var quiet = false
         val setup = controller(bytes, foreground = false, unattendedNow = { quiet })

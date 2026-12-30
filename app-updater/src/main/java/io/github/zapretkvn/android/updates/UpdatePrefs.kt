@@ -13,6 +13,9 @@ interface UpdatePrefs {
     /** Версия (versionCode), для которой пользователь скрыл плашку на Главной. */
     var bannerDismissedVersionCode: Long
 
+    /** Когда плашку скрыли (мс); 0 — неизвестно. */
+    var bannerDismissedAtMillis: Long
+
     /** versionCode, установка которого передана системе; 0 — ничего не ожидается. */
     var installingVersionCode: Long
     var installingVersionName: String?
@@ -52,6 +55,9 @@ class InMemoryUpdatePrefs : UpdatePrefs {
     override var bannerDismissedVersionCode: Long = 0
 
     @Volatile
+    override var bannerDismissedAtMillis: Long = 0
+
+    @Volatile
     override var installingVersionCode: Long = 0
 
     @Volatile
@@ -87,6 +93,12 @@ class SharedUpdatePrefs(context: Context) : UpdatePrefs {
         get() = prefs.getString(KEY_ROUTE, null)?.let { name -> UpdateRoute.entries.firstOrNull { it.name == name } }
         set(value) {
             prefs.edit().apply { if (value == null) remove(KEY_ROUTE) else putString(KEY_ROUTE, value.name) }.apply()
+        }
+
+    override var bannerDismissedAtMillis: Long
+        get() = prefs.getLong("banner_dismissed_at", 0)
+        set(value) {
+            prefs.edit().putLong("banner_dismissed_at", value).apply()
         }
 
     override var bannerDismissedVersionCode: Long

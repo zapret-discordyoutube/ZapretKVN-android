@@ -683,6 +683,9 @@ class AppContainer(
                 .distinctUntilChanged()
                 .collectLatest { listen -> if (listen) releaseWaitClient().run() }
         }
+        backgroundScope.launch {
+            appForeground.foreground.collect { shown -> if (shown) updateController.remindOfOldVersion(io.github.zapretkvn.android.ui.update.ownAgeMillis()) }
+        }
         // Готовое обновление ставится, когда VPN выключили и приложение свёрнуто. Включили снова, пока файл проверялся, — установки нет (runInstall).
         backgroundScope.launch {
             combine(vpnController.state.map { it is VpnConnectionState.Stopped }, appForeground.foreground, updateController.state) { stopped, shown, update ->

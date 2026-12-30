@@ -1,5 +1,8 @@
 package io.github.zapretkvn.android.updates
 
+import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.activity.compose.setContent
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.hasClickAction
@@ -91,6 +94,30 @@ class UpdateUiInstrumentedTest {
         composeRule.waitForIdle()
         assertEquals(BannerAction.Install, action)
         assertTrue(dismissed)
+    }
+
+    /** Pictures of the banner with the words of the owner (2026-12-30), opt-in: `-e kvnShots 1`; /sdcard/Android/data/<package>/files. */
+    @Test
+    fun picturesOfTheBanner() {
+        org.junit.Assume.assumeTrue(androidx.test.platform.app.InstrumentationRegistry.getArguments().getString("kvnShots") == "1")
+        for (dark in listOf(false, true)) {
+            composeRule.activity.runOnUiThread {
+                composeRule.activity.setContent {
+                    ZapretTheme(darkTheme = dark) {
+                        androidx.compose.material3.Surface(androidx.compose.ui.Modifier.fillMaxSize()) {
+                            androidx.compose.foundation.layout.Column(androidx.compose.ui.Modifier.padding(16.dp, 64.dp), verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(16.dp)) {
+                                UpdateBanner(UpdateBannerUi(500, "Готова новая версия 0.7.48: VPN реже обрывается. Установка займёт полминуты", BannerAction.Install, null, true), {}, {})
+                                UpdateBanner(UpdateBannerUi(500, "Ваша версия вышла 22 дня назад. Новая лучше держит связь", BannerAction.Install, null, true, "Обновить", true), {}, {})
+                            }
+                        }
+                    }
+                }
+            }
+            composeRule.waitForIdle()
+            Thread.sleep(800)
+            val picture = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()
+            java.io.File(composeRule.activity.getExternalFilesDir(null), "banner-${if (dark) "dark" else "light"}.png").outputStream().use { picture.compress(android.graphics.Bitmap.CompressFormat.PNG, 90, it) }
+        }
     }
 
     @Test

@@ -20,6 +20,12 @@ import io.github.zapretkvn.core.designsystem.Spacing
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 
+private const val DAY_MILLIS = 24L * 60 * 60 * 1000
+
+/** How long ago this version was made; 0 = unknown. */
+internal fun ownAgeMillis(now: Long = System.currentTimeMillis()): Long =
+    io.github.zapretkvn.android.BuildConfig.SOURCE_TIME_MILLIS.takeIf { it > 0 }?.let { (now - it).coerceAtLeast(0) } ?: 0
+
 /**
  * Главная с тихой плашкой обновления сверху. Дерево composable не меняется, когда плашка появляется или
  * исчезает, поэтому прокрутка Главной не сбрасывается.
@@ -27,7 +33,9 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 @Composable
 internal fun HomeWithUpdateBanner(deps: AppDependencies, nav: AppNavigation, padding: PaddingValues) {
     val banner by remember(deps.updates) {
-        combine(deps.updates.state, deps.updates.bannerDismissedVersionCode, ::presentBanner).distinctUntilChanged()
+        combine(deps.updates.state, deps.updates.bannerDismissedVersionCode) { state, dismissed ->
+            presentBanner(state, dismissed, (ownAgeMillis() / DAY_MILLIS).toInt())
+        }.distinctUntilChanged()
     }.collectAsStateWithLifecycle(initialValue = null)
     val layoutDirection = LocalLayoutDirection.current
     val homePadding = PaddingValues(

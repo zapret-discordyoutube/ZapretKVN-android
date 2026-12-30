@@ -63,7 +63,15 @@ fun UpdateBanner(
                         TextButton(
                             onClick = { onAction(action) },
                             modifier = Modifier.heightIn(min = 48.dp).testTag("update-banner-action"),
-                        ) { Text(action.label) }
+                            colors = androidx.compose.material3.ButtonDefaults.textButtonColors(contentColor = onToneContainer(Tone.Accent)),
+                        ) { Text(ui.actionLabel ?: action.label) }
+                    }
+                    if (ui.later) {
+                        TextButton(
+                            onClick = onDismiss,
+                            modifier = Modifier.heightIn(min = 48.dp).testTag("update-banner-later"),
+                            colors = androidx.compose.material3.ButtonDefaults.textButtonColors(contentColor = onToneContainer(Tone.Accent)),
+                        ) { Text("Позже") }
                     }
                 },
             ) {
@@ -76,7 +84,7 @@ fun UpdateBanner(
                         .semantics { liveRegion = LiveRegionMode.Polite },
                 )
             }
-            if (ui.dismissible) {
+            if (ui.dismissible && !ui.later) {
                 IconButton(onClick = onDismiss, modifier = Modifier.size(48.dp)) {
                     Icon(
                         ZapretIcons.Close,

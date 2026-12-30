@@ -27,7 +27,7 @@ class AndroidUpdateNotifier(context: Context) : UpdateNotifier {
         }
         post(
             id = NOTIFICATION_READY,
-            text = "Обновление $versionName готово — нажмите, чтобы установить",
+            text = "Обновление $versionName готово. Нажмите, чтобы установить: VPN на это время выключится",
             tap = PendingIntent.getActivity(appContext, NOTIFICATION_READY, open, IMMUTABLE_UPDATE),
         )
     }
@@ -36,7 +36,7 @@ class AndroidUpdateNotifier(context: Context) : UpdateNotifier {
         val confirmation = Intent(intent).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         post(
             id = NOTIFICATION_READY,
-            text = "Обновление $versionName готово — нажмите, чтобы установить",
+            text = "Обновление $versionName готово. Нажмите, чтобы установить: VPN на это время выключится",
             tap = PendingIntent.getActivity(appContext, NOTIFICATION_READY, confirmation, IMMUTABLE_UPDATE),
         )
     }
@@ -78,6 +78,7 @@ class AndroidUpdateNotifier(context: Context) : UpdateNotifier {
             .setSmallIcon(R.drawable.ic_vpn_notification)
             .setContentTitle("Zapret KVN")
             .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setContentIntent(tap)
             .setAutoCancel(true)
             .setOnlyAlertOnce(true)
