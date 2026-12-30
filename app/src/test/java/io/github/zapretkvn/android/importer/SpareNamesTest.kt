@@ -144,6 +144,35 @@ class SpareNamesTest {
         assertTrue(failures.isEmpty())
     }
 
+    /** The owner's phone, 2026-12-30: eight crashes in a day, «subscription-name», InterruptedException. */
+    @Test
+    fun `a name that is stopped when the race is over does not end the app`() {
+        val crashes = CopyOnWriteArrayList<Throwable>()
+        val before = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { _, error -> crashes += error }
+        try {
+            val stopped = java.util.concurrent.CountDownLatch(1)
+            val ended = IOException("the subscription has ended")
+            try {
+                SpareNames.race(listOf("a", "b"), headStart = 50, isAnswer = { it === ended }) { link ->
+                    if (link == "b") throw ended
+                    // what a blocking socket does on Android: the interrupt stays set and the call ends later
+                    while (!Thread.currentThread().isInterrupted) Thread.onSpinWait()
+                    stopped.countDown()
+                    "late"
+                }
+                fail("the word of the service ends the race")
+            } catch (error: IOException) {
+                assertEquals(ended, error)
+            }
+            assertTrue(stopped.await(60, java.util.concurrent.TimeUnit.SECONDS))
+            Thread.sleep(300)
+            assertTrue("${crashes.map { it.javaClass.simpleName }}", crashes.isEmpty())
+        } finally {
+            Thread.setDefaultUncaughtExceptionHandler(before)
+        }
+    }
+
     @Test
     fun `the list is the whole truth and no header leaves it alone`() {
         headers = mapOf(SpareNames.HEADER to "one.example, two.example, three.example")

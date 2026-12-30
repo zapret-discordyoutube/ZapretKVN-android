@@ -450,6 +450,13 @@ class AppContainer(
         }
         // Every WARN and ERROR line of the journal is counted by its signature (contract errors-and-auto-logs-v2); the reporter's own lines are not its problem.
         reporter.loadProblems()
+        // A background failure the app lived through is told at once, with its place; it is no `crash:*`, the app has not ended.
+        appCrashStore.onSurvived = { record ->
+            io.github.zapretkvn.android.clientreports.AppErrorFacts.crash(record)?.let { (at, error) ->
+                val name = error.code.removePrefix("crash:")
+                reporter.onProblem("exception", "background", "ERROR", name, error.frames, "${record.threadName}: $name", "$name " + error.frames.take(3).joinToString(" < "), at)
+            }
+        }
         io.github.zapretkvn.android.diagnostics.RuntimeLog.onProblem = { record ->
             val said = io.github.zapretkvn.clientreports.ErrorSignatures.problemOf(record.layer.title, record.text)
             if (said != null && !said.startsWith("client-report:")) {

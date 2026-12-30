@@ -20,7 +20,19 @@ import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 
 /** Stores only the newest uncaught app crash. It never writes runtime/core traffic logs. */
-class AppCrashStore(root: File) {
+class AppCrashStore(
+    root: File,
+    private val isMain: (Thread) -> Boolean = { it === android.os.Looper.getMainLooper().thread },
+) {
+    /** Told about a background failure the app lived through, on the thread that failed. Until the reporter is there the newest one waits. */
+    @Volatile
+    var onSurvived: ((AppCrashRecord) -> Unit)? = null
+        set(value) {
+            field = value
+            if (value != null) waiting.getAndSet(null)?.let { runCatching { value(it) } }
+        }
+    private val waiting = java.util.concurrent.atomic.AtomicReference<AppCrashRecord?>()
+
     private val directory = File(root, DIRECTORY_NAME)
     private val file = AtomicFile(File(directory, FILE_NAME))
     private val installed = AtomicBoolean(false)
@@ -29,6 +41,13 @@ class AppCrashStore(root: File) {
         if (!installed.compareAndSet(false, true)) return
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
+            if (!isMain(thread)) {
+                // One failed helper is no reason to end the app and the VPN with it (owner 2026-12-30: «чтобы такое вообще не могло случаться»). The thread
+                // is over, everything else goes on. In 0.7.41-0.7.44 an interrupt nobody caught, in a thread that was not needed any more, ended the app
+                // on more than half of the devices. Only a failure of the main thread, which draws and holds the services, still ends the process.
+                runCatching { survived(thread.name, throwable) }
+                return@setDefaultUncaughtExceptionHandler
+            }
             runCatching { record(thread.name, throwable) }
             if (previous != null) {
                 previous.uncaughtException(thread, throwable)
@@ -36,6 +55,12 @@ class AppCrashStore(root: File) {
                 Process.killProcess(Process.myPid())
             }
         }
+    }
+
+    private fun survived(threadName: String, throwable: Throwable) {
+        val record = describe(threadName, throwable)
+        RuntimeLog.app(2, "фоновый поток «$threadName» завершился ошибкой ${record.rootType ?: record.exceptionType}, приложение работает дальше")
+        onSurvived?.invoke(record) ?: waiting.set(record)
     }
 
     fun read(): AppCrashRecord? = runCatching {

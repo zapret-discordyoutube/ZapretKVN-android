@@ -62,7 +62,9 @@ object SpareNames {
             fun startNext() {
                 val link = links.getOrNull(started) ?: return
                 started++
-                pool.execute { done.put(link to runCatching { ask(link) }) }
+                // `offer`, not `put`: the slower name is interrupted when the race is over, and `put` answers an interrupt with an exception that nobody
+                // catches here. It ended the whole app in 0.7.41-0.7.44 whenever a spare name was quicker. The queue has no limit, so `offer` never refuses.
+                pool.execute { done.offer(link to runCatching { ask(link) }) }
             }
             startNext()
             while (true) {
