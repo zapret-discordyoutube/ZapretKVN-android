@@ -44,12 +44,13 @@ internal class SessionHealthVerifier(private val container: AppContainer) {
             networkAgeMs = session.networkMonitor.networkAgeMillis?.coerceIn(0, AttemptBlock.MAX_NETWORK_AGE_MS),
             screenOn = container.screenOn,
         )
-        fun reportAttempt(session: CoreSession, config: ParsedConfig, startedAt: Long, startedElapsed: Long, facts: AttemptFacts) =
-            this.reportAttempt(session, config, startedAt, startedElapsed, facts.copy(attempt = around))
         val startedAt = System.currentTimeMillis()
         val startedElapsed = android.os.SystemClock.elapsedRealtime()
+        val data = FirstData(startedElapsed)
+        fun reportAttempt(session: CoreSession, config: ParsedConfig, startedAt: Long, startedElapsed: Long, facts: AttemptFacts) =
+            this.reportAttempt(session, config, startedAt, startedElapsed, facts.copy(attempt = around.copy(firstDataMs = data.millis)))
         val result = try {
-            withListedServer(session, config, reportStages) { runPipeline(session, config, dnsServer, reportStages) }
+            withListedServer(session, config, reportStages) { runPipeline(session, config, dnsServer, reportStages, data) }.also { data.seen() }
         } catch (cancelled: CancellationException) {
             // Бюджет запуска кончился на проверке: сервер не дал рабочего трафика за отведённое время.
             // Это отказ, а не отмена; отмена — переключение или остановка. Отказ и линия, которую обогнала запасная (StartRace).
@@ -123,6 +124,7 @@ internal class SessionHealthVerifier(private val container: AppContainer) {
         config: ParsedConfig,
         dnsServer: String,
         reportStages: Boolean,
+        data: FirstData,
     ): HealthCheckResult {
         val controller = container.vpnController
         val token = session.generation
@@ -130,12 +132,12 @@ internal class SessionHealthVerifier(private val container: AppContainer) {
         val rescueByAcceptance = io.github.zapretkvn.android.network.probes.StartRescue.appliesTo(selected(session, config)?.second)
         if (rescueByAcceptance && reportStages) {
             // How the naive server's answer stood when the check ended: the evidence for StartRescue in every naive attempt, whichever way it went.
-            return try { verifyOnPipeline(session, config, dnsServer, reportStages, controller, token) } finally {
+            return try { verifyOnPipeline(session, config, dnsServer, reportStages, controller, token, data) } finally {
                 controller.startConnectionDiagnosticStage(token, NAIVE_ANSWER_END_STAGE, "Ответ сервера naive к концу проверки")
                 controller.finishConnectionDiagnosticStage(token, NAIVE_ANSWER_END_STAGE, DiagnosticStageStatus.Success, "answered=${session.naiveServerAnswered(selected(session, config)?.first.orEmpty())}")
             }
         }
-        return verifyOnPipeline(session, config, dnsServer, reportStages, controller, token)
+        return verifyOnPipeline(session, config, dnsServer, reportStages, controller, token, data)
     }
 
     private suspend fun verifyOnPipeline(
@@ -145,6 +147,7 @@ internal class SessionHealthVerifier(private val container: AppContainer) {
         reportStages: Boolean,
         controller: io.github.zapretkvn.android.vpn.VpnController,
         token: Long,
+        data: FirstData,
     ): HealthCheckResult {
         val rescueByAcceptance = io.github.zapretkvn.android.network.probes.StartRescue.appliesTo(selected(session, config)?.second)
         // The warmth of THIS line: until 0.7.40 any byte of the session counted, so a line taken after another one had worked got a single
@@ -155,7 +158,7 @@ internal class SessionHealthVerifier(private val container: AppContainer) {
             internalDnsServer = dnsServer,
             proxyIpFamily = BootstrapConfig.selectedProxyIpFamily(config),
             strictPrivateDns = session.networkPolicyKey.strictPrivateDns,
-            transportWarm = { session.proxyDownlink().let { it == null || it > before } },
+            transportWarm = { session.proxyDownlink().let { now -> (now == null || now > before).also { if (now != null && it) data.seen() } } },
             serverAccepted = if (rescueByAcceptance) acceptedSignal(session, selected(session, config)?.first.orEmpty(), token, reportStages) else ({ false }),
             onNetworkLease = { identity -> controller.recordConnectionVpnNetwork(token, identity.toString()) },
             onNetworkLost = { controller.recordConnectionVpnNetwork(token, lost = true) },
@@ -263,6 +266,17 @@ internal class SessionHealthVerifier(private val container: AppContainer) {
             handshakeSilent = handshakeSilent,
             health = if (trafficFailed) HealthCheckFact.of(error, waitedSince(startedElapsed)) else null,
         )
+    }
+
+    /** When something first came back through this line ([AttemptBlock.firstDataMs]): a byte seen by a decision of the check, or its answer. */
+    private class FirstData(private val from: Long) {
+        @Volatile
+        var millis: Long? = null
+            private set
+
+        fun seen() {
+            if (millis == null) millis = (android.os.SystemClock.elapsedRealtime() - from).coerceAtLeast(0)
+        }
     }
 
     private fun waitedSince(startedElapsed: Long): Long = android.os.SystemClock.elapsedRealtime() - startedElapsed
