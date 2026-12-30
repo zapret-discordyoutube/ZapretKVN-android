@@ -2,9 +2,9 @@
   "schema": 1,
   "releases": {
     "windows": "1.0.34",
-    "android": "v0.7.46"
+    "android": "v0.7.47"
   },
-  "checked_at_utc": "2026-12-30T19:52:14.560282+00:00",
+  "checked_at_utc": "2026-12-30T20:33:32.194362+00:00",
   "amnezia": {
     "id": "amnezia",
     "repository": "amnezia-vpn/amneziawg-go",
@@ -54,7 +54,7 @@
     "reason": "Android-only core patch added on the same core versions as Windows; the upstream port is a separate task"
   },
   "hold": {
-    "carried_from_android": "v0.7.45",
+    "carried_from_android": "v0.7.46",
     "owner_decision": "2026-12-02",
     "reason": "upstream core moved on and the patch series is not ported yet; the verified core pair is carried over"
   }
