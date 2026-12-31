@@ -437,6 +437,7 @@ internal class CoreSession(
             runCatching { server?.proxyFlows(RuntimeLog.flowCursor(), RuntimeLog.FLOW_LIMIT) }.getOrNull(),
         )
         slotTraffic?.onSnapshot(sample.active, sample.closed)
+        noteMoving(sample.active)
         openFlows = sample.active
         if (io.github.zapretkvn.clientreports.ReportChecks.zeroDownLive) runCatching { observeZeroDown(sample) }
         if (io.github.zapretkvn.clientreports.ReportChecks.videoNodesLive) runCatching { observeVideoNodes(sample) }
@@ -634,6 +635,22 @@ internal class CoreSession(
 
     /** The open flows of the newest sample. */
     @Volatile private var openFlows = emptyList<io.github.zapretkvn.runtimelog.FlowSnap>()
+
+    private val lastCame = HashMap<String, Long>()
+
+    /** When every open flow got something last: a line that answers nothing new may still carry an old download or a call. */
+    private fun noteMoving(active: List<io.github.zapretkvn.runtimelog.FlowSnap>) = synchronized(lastCame) {
+        val before = openFlows.associate { it.id to it.downlink }
+        val now = android.os.SystemClock.elapsedRealtime()
+        lastCame.keys.retainAll(active.mapTo(HashSet()) { it.id })
+        active.forEach { if (it.downlink > (before[it.id] ?: 0L)) lastCame[it.id] = now }
+    }
+
+    /** The app left [server] because it does not answer: what got nothing for [ALIVE_MILLIS] is closed, so that the programs ask again at once; what still comes is never cut (owner 2026-12-31). */
+    fun leaveDeadServer(server: String): Int = synchronized(lastCame) {
+        val since = android.os.SystemClock.elapsedRealtime() - ALIVE_MILLIS
+        openFlows.filter { it.outbound == server && it.closedAtEpochMillis == 0L && (lastCame[it.id] ?: 0L) < since }.map { it.id }
+    }.let(::closeFlows)
 
     /** The app left [server] because it is slow: its downloads are closed and asked again through the new one, a call lives on ([io.github.zapretkvn.android.engines.failover.TalkFlows]). */
     fun leaveSlowServer(server: String): Int = closeFlows(io.github.zapretkvn.android.engines.failover.TalkFlows.toClose(openFlows, server))
@@ -1161,6 +1178,9 @@ internal class CoreSession(
 
         /** Источник чаще 5 с (status главной, 1 Гц) прореживается до одного отсчёта в этот срок. */
         const val SAMPLE_MIN_INTERVAL_MILLIS = 4_500L
+
+        /** A flow that got something within this time is alive. */
+        const val ALIVE_MILLIS = 15_000L
 
         /** Два клиента не должны дать два отсчёта подряд при переключении источника. */
         const val SAMPLE_DEDUP_MILLIS = 1_500L

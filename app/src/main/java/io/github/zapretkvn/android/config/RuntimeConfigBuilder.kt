@@ -38,28 +38,18 @@ internal data class ManagedHealthEndpoint(
  * measures the policy instead of the tunnel. ManagedHealthProbeTest guards this list.
  */
 internal object ManagedHealthProbe {
-    val endpoints = listOf(
-        ManagedHealthEndpoint(
-            code = "cloudflare",
-            host = "cp.cloudflare.com",
-            url = "https://cp.cloudflare.com/generate_204",
-        ),
-        ManagedHealthEndpoint(
-            code = "gstatic",
-            host = "connectivitycheck.gstatic.com",
-            url = "https://connectivitycheck.gstatic.com/generate_204",
-        ),
-        ManagedHealthEndpoint(
-            code = "google",
-            host = "www.google.com",
-            url = "https://www.google.com/generate_204",
-        ),
-    )
-    val hosts = endpoints.map(ManagedHealthEndpoint::host)
+    /** The list of the running session ([CheckSites]): it changes only at a start, together with the routes and DNS rules of these hosts. */
+    @Volatile
+    var endpoints: List<ManagedHealthEndpoint> = CheckSites.builtIn
+        private set
+    val hosts: List<String> get() = endpoints.map(ManagedHealthEndpoint::host)
+
+    fun use(list: List<ManagedHealthEndpoint>) { endpoints = list }
 
     /** Host sets written by earlier releases, still recognized in exported configs. */
     val legacyHostSets = listOf(
         setOf("cp.cloudflare.com", "connectivitycheck.gstatic.com", "dns.opendns.com"),
+        setOf("cp.cloudflare.com", "connectivitycheck.gstatic.com", "www.google.com"),
     )
 }
 

@@ -361,7 +361,7 @@ fi
     "$OUTPUT_DIR" \
     "$RELEASE_REPOSITORY"
 
-# F-Droid comes after the verified Forgejo release and before Telegram. It never fails the release:
+# F-Droid comes after the verified Forgejo release, beside Telegram. It never fails the release:
 # the Forgejo release is immutable and the periodic F-Droid synchronizer retries the same assets.
 publish_to_fdroid() {
     local marker="$OUTPUT_DIR/.fdroid-published" abi
@@ -395,7 +395,9 @@ publish_to_fdroid() {
         return 1
     fi
 }
-publish_to_fdroid || echo "F-Droid step incomplete (see above); continuing with Telegram." >&2
+# Beside Telegram, not before it: the repository checks the signature of every old APK again (831 files, 20 minutes on 2026-12-31).
+{ publish_to_fdroid || echo "F-Droid step incomplete (see above)." >&2; } &
+fdroid_pid=$!
 
 # Telegram announcement is the mandatory final step of a stable release (unless
 # explicitly skipped): the Forgejo release is now visible, so announce it once
@@ -481,6 +483,8 @@ fi
 
 "$PROJECT_ROOT/scripts/prune-local-archive.sh" "$PROJECT_ROOT/build/local-release" "$TAG" \
     || echo "Warning: local release archive pruning failed." >&2
+
+wait "$fdroid_pid" || true
 
 dispatch_payload="$(jq -n --arg tag "$TAG" '{ref:"main",inputs:{tag:$tag}}')"
 if forgejo_api \

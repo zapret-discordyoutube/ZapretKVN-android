@@ -198,6 +198,7 @@ class AppContainer(
         fallbacks = { url -> subscriptionSourceStore.fallbacks(url) },
         onServerIds = { url, serviceReply, value -> runCatching { clientReporter.serverIds.update(url, serviceReply, value); lineWeights.update(url, serviceReply, value); lineNotes.update(url, serviceReply, value) } },
         onRowCaps = { url, serviceReply, value -> runCatching { rowCaps.update(url, serviceReply, value) } },
+        onCheckSites = { serviceReply, value -> runCatching { checkSites.update(serviceReply, value) } },
         // Аккаунт WARP из подписки сервиса: заполняется только недостающий, сбой не роняет загрузку подписки, в журнал
         // идёт только итог.
         onWarpAccount = { _, serviceReply, value, edges ->
@@ -374,6 +375,8 @@ class AppContainer(
         }
     internal val lineWeights = io.github.zapretkvn.android.clientreports.LineWeightStore(File(appContext.noBackupFilesDir, "subscriptions/line-weights.json"))
         .also { store -> io.github.zapretkvn.android.engines.failover.LineWeights.source = { tag -> store.of(serverIdStore.tagNow(tag)) } }
+
+    internal val checkSites = io.github.zapretkvn.android.config.CheckSitesStore(File(appContext.noBackupFilesDir, "subscriptions/check-sites.txt"))
 
     /** Which of the service's servers carry IPv6 (`zapret-row-caps`), for «Адреса для приложений» = Авто. */
     internal val rowCaps = io.github.zapretkvn.android.clientreports.RowCapsStore(File(appContext.noBackupFilesDir, "subscriptions/row-caps.json"))

@@ -1,5 +1,6 @@
 package io.github.zapretkvn.android.network.probes
 
+import io.github.zapretkvn.android.config.CheckSites
 import io.github.zapretkvn.android.config.ManagedHealthProbe
 import io.github.zapretkvn.android.diagnostics.VpnTestHooks
 import io.github.zapretkvn.android.network.VpnNetworkProvider
@@ -91,7 +92,7 @@ class VpnLivenessProbe(
                 val left = MOST_MILLIS - (System.nanoTime() - started) / 1_000_000
                 withTimeoutOrNull(left.coerceAtLeast(1)) { answer.await() == null } == true
             }
-            return if (silent.size >= 2) LivenessResult.Dead("sick_exit silent=" + silent.joinToString(",") { it.first.code }) else LivenessResult.Alive("most", (System.nanoTime() - started) / 1_000_000)
+            return if (silent.size >= CheckSites.silentOf(asked.size)) LivenessResult.Dead("sick_exit silent=" + silent.joinToString(",") { it.first.code }) else LivenessResult.Alive("most", (System.nanoTime() - started) / 1_000_000)
         } finally {
             requests.cancel()
         }
@@ -110,7 +111,8 @@ class VpnLivenessProbe(
             connection.instanceFollowRedirects = false
             connection.useCaches = false
             connection.setRequestProperty("Connection", "close")
-            LivenessAnswer.reason(connection.responseCode)
+            // over https any status is the word of the site itself: the line carried it there and back
+            if (connection.responseCode > 0) null else "no_http"
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: IOException) {

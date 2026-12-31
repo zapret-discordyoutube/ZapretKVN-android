@@ -1141,8 +1141,18 @@ Proof: `FailbackInstrumentedTest`, a download of 24 MB over the replacement thro
 
 - The speed check (`SlowServerSwitch`) and slow YouTube try another server for some seconds. The open connections live on through the trial and the way
   back; after a move the downloads of the slow server are closed and asked again, a UDP talk that is no QUIC and no DNS stays (`TalkFlows`).
-- A check site that refuses is an answer (`LivenessAnswer`): 9 of our 19 exits get 403 «Just a moment…» from cp.cloudflare.com (2026-12-31). Counted as
+- A check site that refuses is an answer (`VpnLivenessProbe`): 9 of our 19 exits get 403 «Just a moment…» from cp.cloudflare.com (2026-12-31). Counted as
   silence it was one of the three sites of the sick-exit check for ever, and one slow answer more took a working server out for an hour.
+
+## What may close a live connection (0.7.54)
+
+Owner 2026-12-31: «Связь рвать ни в коем случае нельзя никогда». Only the person, a dead other side, the ended right of the person or a machine that goes down.
+
+- A line that does not answer is left with its living flows open: `CoreSession.leaveDeadServer` closes what got nothing for 15 s, so that programs ask again.
+- A UDP talk may be silent for five minutes (`UdpPatience`, the last step before the core). sing-box closed STUN after 10 s and DTLS after 30 s: the beginning
+  of every call. On Windows a call quiet for 15 s got no answer any more without it.
+- A line is checked by four sites of four owners (`CheckSites`, fixed at the start of a session with their routes; another list may come in
+  `zapret-check-sites`). An exit is sick when all but one say nothing, twice.
 
 ## Short breaks of a line (`line_pauses`, core patch 0081)
 

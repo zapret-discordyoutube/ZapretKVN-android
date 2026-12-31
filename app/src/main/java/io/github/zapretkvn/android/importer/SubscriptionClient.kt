@@ -90,6 +90,8 @@ class HttpSubscriptionFetcher(
     private val onServerIds: (url: String, serviceReply: Boolean, value: String?) -> Unit = { _, _, _ -> },
     // `zapret-row-caps`: which of the service's servers carry IPv6 (owner order «IPv6 equal to IPv4», 2026-12-03).
     private val onRowCaps: (url: String, serviceReply: Boolean, value: String?) -> Unit = { _, _, _ -> },
+    // `zapret-check-sites`: the sites a line is checked by (owner 2026-12-31).
+    private val onCheckSites: (serviceReply: Boolean, value: String?) -> Unit = { _, _ -> },
     // Ответ подписки получен: аккаунт WARP, который сервис отдаёт в заголовке [WARP_ACCOUNT_HEADER] (владелец 2026-11-27).
     private val onWarpAccount: (url: String, serviceReply: Boolean, value: String?, edges: String?) -> Unit = { _, _, _, _ -> },
     // Подписка не получена после попытки по сети: HTTP-статус ответа (null — ответа не было), ошибка и путь
@@ -205,6 +207,7 @@ class HttpSubscriptionFetcher(
             onUpdateInterval(url, reply.updateIntervalHours)
             onServerIds(url, serviceReply, reply.serverIds)
             onRowCaps(url, serviceReply, reply.rowCaps)
+            onCheckSites(serviceReply, reply.checkSites)
         }
         onWarpAccount(source.url, serviceReply, reply.warpAccount, reply.warpEdges)
         runCatching { onProviderInfo(source.url, info) }
@@ -349,6 +352,8 @@ class HttpSubscriptionFetcher(
         val warpEdges: String? = null,
         /** Значение заголовка `zapret-row-caps` (какие серверы сервиса пропускают IPv6) или null. */
         val rowCaps: String? = null,
+        /** Значение заголовка `zapret-check-sites`; null = нет. */
+        val checkSites: String? = null,
         /** `profile-update-interval`: how often the provider asks to be refetched, hours; null = not sent. */
         val updateIntervalHours: Int? = null,
         /** Values of [SubscriptionProviderInfo.HEADERS] present in the reply, lower-case names. */
@@ -366,6 +371,7 @@ class HttpSubscriptionFetcher(
                 warpAccount = header(WARP_ACCOUNT_HEADER),
                 warpEdges = header(WARP_EDGES_HEADER),
                 rowCaps = header(io.github.zapretkvn.clientreports.RowCapsHeader.NAME),
+                checkSites = header(io.github.zapretkvn.android.config.CheckSites.HEADER),
                 updateIntervalHours = updateInterval(header(UPDATE_INTERVAL_HEADER)),
                 providerHeaders = SubscriptionProviderInfo.HEADERS.mapNotNull { name -> header(name)?.let { name to it } }.toMap(),
                 outcome = header(OUTCOME_HEADER),

@@ -514,6 +514,7 @@ internal class SessionStarter(
 
         controller.startConnectionDiagnosticStage(token, "runtime_config", "Runtime overlay")
         RuntimeLog.configure(uiSettings.resetStalledFlows)
+        io.github.zapretkvn.android.config.ManagedHealthProbe.use(io.github.zapretkvn.android.config.CheckSites.parse(container.checkSites.read()))   // before the routes of these hosts are written
         val uplinkIpv6 = uplinkHasIpv6(underlying.network)
         val serverIpv6First = ServerIpv6First.enabled(uiSettings.serverIpv6First, uplinkIpv6)
         // A new attempt starts without the old «У сервера есть IPv6» hint; the facts below let a failed start say why IPv4 may be the problem.
@@ -740,7 +741,7 @@ internal class SessionStarter(
         )
         container.maskingTrial.logLine()?.let { RuntimeLog.app(4, it) }
         container.maskingTrial.publish(MaskingServerKeys.tunable(profileId, effectiveConfig.root, foreignServers))
-        val runtimeJson = runtimeReady.json
+        val runtimeJson = runtimeReady.config.root?.let { io.github.zapretkvn.android.config.JsonConfig.format(io.github.zapretkvn.android.config.UdpPatience.apply(it)) } ?: runtimeReady.json
         val parseStartedAt = SystemClock.elapsedRealtime()
         val runtimeConfig = runtimeReady.config
         val parseMillis = SystemClock.elapsedRealtime() - parseStartedAt

@@ -664,7 +664,7 @@ class RuntimeConfigBuilderTest {
         }
         assertEquals("ipv4_only", dns.string("strategy"))
         assertEquals(
-            listOf("cp.cloudflare.com", "connectivitycheck.gstatic.com", "www.google.com"),
+            CheckSites.builtIn.map { it.host },
             (health["domain"] as JsonArray).map { (it as JsonPrimitive).content },
         )
         assertEquals("zapret-secure-dns", dns.string("final"))
@@ -1136,7 +1136,7 @@ class RuntimeConfigBuilderTest {
             (it as JsonPrimitive).content
         }
         assertEquals(
-            listOf("cp.cloudflare.com", "connectivitycheck.gstatic.com", "www.google.com"),
+            CheckSites.builtIn.map { it.host },
             healthDomains,
         )
         val rebuiltAndroid = RuntimeConfigBuilder.build(

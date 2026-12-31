@@ -445,7 +445,8 @@ internal class ServerSwitchCoordinator(
 
     /** The check of the line and, when it fails, what that means ([LineVerdict]). [suspected]: what started it; null = a complaint of the core. */
     private suspend fun judgeLine(session: CoreSession, suspected: StallEvent.Suspected?): LivenessResult {
-        if (suspected?.kind == StallKind.SickExit) return container.vpnLivenessProbe.checkMost()
+        // Twice: the first check takes up to 10 s when sites are silent, so the second one asks at another moment.
+        if (suspected?.kind == StallKind.SickExit) return container.vpnLivenessProbe.checkMost().let { if (it is LivenessResult.Dead) container.vpnLivenessProbe.checkMost() else it }
         val early = suspected?.kind == StallKind.Waiting
         val beside = suspected?.takeIf { it.kind == StallKind.NewUnanswered }
         val unansweredSince = clock() - (beside?.silentForMillis ?: 0)
@@ -596,8 +597,8 @@ internal class ServerSwitchCoordinator(
                         "переключение на ${server(decision.toId)}.",
                 )
                 val startedAt = clock()
-                // Something still comes through the line that is left: it ends where it began.
-                if (besideDownload != null) session.keepOpenConnections(decision.groupTag, KEEP_OPEN_MILLIS)
+                // What still comes through the line that is left ends where it began; the silent rest is closed after the move ([CoreSession.leaveDeadServer]).
+                session.keepOpenConnections(decision.groupTag, KEEP_OPEN_MILLIS)
                 besideDownload = null
                 runOperation(Operation.Failover) { previous ->
                     previous?.cancelAndJoin()
@@ -631,6 +632,8 @@ internal class ServerSwitchCoordinator(
         when (outcome) {
             SwitchOutcome.Committed -> {
                 supervisor.onSwitchResult(episode, committed = true)
+                currentPlan(session)?.groupTag?.let { session.keepOpenConnections(it, 0) }
+                session.leaveDeadServer(fromId)
                 noteLeftFailed(session, fromId, toId)
                 session.recordUnreachable(fromId, epochClock())
                 session.recordWorked(toId)

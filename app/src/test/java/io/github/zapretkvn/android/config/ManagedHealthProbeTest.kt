@@ -32,7 +32,7 @@ class ManagedHealthProbeTest {
             val uri = URI(endpoint.url)
             assertEquals("https", uri.scheme)
             assertEquals(endpoint.host, uri.host)
-            assertEquals("/generate_204", uri.path)
+            assertTrue("a small page of a connectivity check", uri.path in setOf("/generate_204", "/hotspot-detect.html", "/"))
             assertFalse(endpoint.host, endpoint.host.all { it.isDigit() || it == '.' || it == ':' })
             policyBlockedSuffixes.forEach { suffix ->
                 assertFalse("${endpoint.host} is blocked as $suffix",
