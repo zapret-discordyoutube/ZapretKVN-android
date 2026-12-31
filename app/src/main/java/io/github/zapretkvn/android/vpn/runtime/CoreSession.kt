@@ -437,6 +437,7 @@ internal class CoreSession(
             runCatching { server?.proxyFlows(RuntimeLog.flowCursor(), RuntimeLog.FLOW_LIMIT) }.getOrNull(),
         )
         slotTraffic?.onSnapshot(sample.active, sample.closed)
+        openFlows = sample.active
         if (io.github.zapretkvn.clientreports.ReportChecks.zeroDownLive) runCatching { observeZeroDown(sample) }
         if (io.github.zapretkvn.clientreports.ReportChecks.videoNodesLive) runCatching { observeVideoNodes(sample) }
         if (io.github.zapretkvn.clientreports.ReportChecks.udpHourLive) runCatching { observePackets(sample) }
@@ -630,6 +631,12 @@ internal class CoreSession(
         RuntimeLog.app(4, "zero_down: сетей без ответа на текущем сервере ${facts.size}, другие назначения отвечают: $alive")
         zeroDownSink?.invoke(tag, type, keyFp, facts, alive)
     }
+
+    /** The open flows of the newest sample. */
+    @Volatile private var openFlows = emptyList<io.github.zapretkvn.runtimelog.FlowSnap>()
+
+    /** The app left [server] because it is slow: its downloads are closed and asked again through the new one, a call lives on ([io.github.zapretkvn.android.engines.failover.TalkFlows]). */
+    fun leaveSlowServer(server: String): Int = closeFlows(io.github.zapretkvn.android.engines.failover.TalkFlows.toClose(openFlows, server))
 
     /** Закрывает потоки через прокси по идентификаторам из снимка; возвращает число закрытых. */
     fun closeFlows(ids: List<String>): Int {

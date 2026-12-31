@@ -46,6 +46,11 @@ internal class SmartSwitchHost(
 ) : SlowSwitchHost {
     private data class Trial(val groupTag: String, val previousId: String)
 
+    private companion object {
+        /** Longer than the whole episode of the check ([SlowServerSwitchEngine], 120 s). */
+        const val TRIAL_MILLIS = 150_000L
+    }
+
     @Volatile private var groupTag: String? = null
     @Volatile private var trial: Trial? = null
 
@@ -63,6 +68,8 @@ internal class SmartSwitchHost(
     override suspend fun trialSwitch(currentId: String, candidateId: String): Boolean {
         val group = groupTag ?: return false
         if (!context.canTrial(session, currentId)) return false
+        // A trial is no reason to cut anything: the way back after a candidate that is not faster used to cut a call twice.
+        session.keepOpenConnections(group, TRIAL_MILLIS)
         return when (val outcome = switcher.trial(session, group, candidateId)) {
             SwitchOutcome.Committed -> {
                 trial = Trial(group, currentId)
@@ -71,6 +78,7 @@ internal class SmartSwitchHost(
             }
             is SwitchOutcome.RolledBack, is SwitchOutcome.CoreUnreachable -> {
                 switcher.restore(session, group, currentId)
+                session.keepOpenConnections(group, 0)
                 log(
                     "Пробное переключение не выполнено: " +
                         (outcome as? SwitchOutcome.CoreUnreachable)?.error?.message.orEmpty(),
@@ -90,9 +98,12 @@ internal class SmartSwitchHost(
         trial = null
         switcher.persist(session, current.groupTag, candidateId)?.let {
             switcher.restore(session, current.groupTag, current.previousId)
+            session.keepOpenConnections(current.groupTag, 0)
             log("Выбор $candidateId не сохранён в профиле; возврат на ${current.previousId}.")
             return false
         }
+        session.keepOpenConnections(current.groupTag, 0)
+        session.leaveSlowServer(current.previousId)
         session.resetThroughputWindow()
         context.onCommitted(session)
         return true
@@ -104,6 +115,7 @@ internal class SmartSwitchHost(
         switcher.restore(session, current.groupTag, current.previousId)?.let { error ->
             log("Возврат на ${current.previousId} не удался: ${error.message.orEmpty()}")
         }
+        session.keepOpenConnections(current.groupTag, 0)
         session.resetThroughputWindow()
     }
 

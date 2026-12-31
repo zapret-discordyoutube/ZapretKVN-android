@@ -23,6 +23,11 @@ internal class YoutubeSwitchHostImpl(
     private val controller: VpnController,
     private val verdicts: Channel<SlowVideoDetector.Verdict>,
 ) : YoutubeSwitchHost {
+    private companion object {
+        /** Longer than one trial with its wait for the video; every trial asks anew. */
+        const val TRIAL_MILLIS = 150_000L
+    }
+
     @Volatile private var groupTag: String? = null
 
     override suspend fun snapshot(): SlowSwitchSnapshot? {
@@ -34,6 +39,8 @@ internal class YoutubeSwitchHostImpl(
     override suspend fun trialSwitch(currentId: String, candidateId: String): Boolean {
         val group = groupTag ?: return false
         if (!context.canTrial(session, currentId)) return false
+        // Only the video moves ([dropVideoFlows]); a call beside it lives on.
+        session.keepOpenConnections(group, TRIAL_MILLIS)
         return when (val outcome = switcher.trial(session, group, candidateId)) {
             SwitchOutcome.Committed -> {
                 context.timeline("YouTube медленный: пробное переключение на ${redact(candidateId)}.")
@@ -41,6 +48,7 @@ internal class YoutubeSwitchHostImpl(
             }
             is SwitchOutcome.RolledBack, is SwitchOutcome.CoreUnreachable -> {
                 switcher.restore(session, group, currentId)
+                session.keepOpenConnections(group, 0)
                 log(
                     "Пробное переключение для YouTube не выполнено: " +
                         (outcome as? SwitchOutcome.CoreUnreachable)?.error?.message.orEmpty(),
@@ -82,6 +90,7 @@ internal class YoutubeSwitchHostImpl(
             log("Выбор $candidateId не сохранён в профиле.")
             return false
         }
+        session.keepOpenConnections(group, 0)
         session.resetThroughputWindow()
         context.onCommitted(session)
         return true
@@ -92,6 +101,7 @@ internal class YoutubeSwitchHostImpl(
         switcher.restore(session, group, id)?.let { error ->
             log("Возврат на $id не удался: ${error.message.orEmpty()}")
         }
+        session.keepOpenConnections(group, 0)
         session.resetThroughputWindow()
         RuntimeLog.resetVideoDetector()
     }
