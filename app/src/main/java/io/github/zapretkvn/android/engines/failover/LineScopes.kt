@@ -23,6 +23,12 @@ internal object LineScopes {
     @Volatile
     var line: (String) -> Pair<String, String>? = { null }
 
+    /** The service sees that the line loses the connection to a part of the sites from time to time (`state` = "drops"). */
+    @Volatile
+    var drops: (String) -> Boolean = { false }
+
+    fun dropsConnections(tag: String): Boolean = runCatching { drops(tag) }.getOrDefault(false)
+
     fun lineOf(tag: String): Pair<String, String>? = runCatching { line(tag) }.getOrNull()
 
     fun takesPackets(tag: String): Boolean = runCatching { packets(tag) }.getOrDefault(false)

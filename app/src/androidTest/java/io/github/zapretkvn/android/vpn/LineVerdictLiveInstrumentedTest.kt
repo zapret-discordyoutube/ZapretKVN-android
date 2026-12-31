@@ -175,6 +175,95 @@ class LineVerdictLiveInstrumentedTest {
         assertTrue("the download stayed on the slow server", downloads.get() > 1)
     }
 
+    /**
+     * Owner 2026-12-31, «Да»: the service says that the entry of the line restarts in four minutes. The person chose the line by hand, and still new connections go
+     * to the other server before it; a talk goes on through the old one.
+     */
+    @Test
+    fun aServerThatRestartsSoonIsLeftAndTheTalkGoesOn() = runBlocking<Unit> {
+        assumeTrue("no talk program on the device", shell("ls /data/local/tmp/kvntalk") == "/data/local/tmp/kvntalk")
+        val server = connect(single = true, apps = setOf("com.android.shell"))
+        val talk = InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand("/data/local/tmp/kvntalk 110")
+        delay(5_000)
+        val at = System.currentTimeMillis() + 240_000
+        val source = io.github.zapretkvn.android.engines.failover.PlannedRestart.source
+        try {
+            io.github.zapretkvn.android.engines.failover.PlannedRestart.source = { if (it == server) at else null }
+            val began = System.currentTimeMillis()
+            while (selected() == server && System.currentTimeMillis() - began < 80_000) delay(250)
+            val movedTo = selected()
+            log("restart: moved after ${System.currentTimeMillis() - began} ms")
+            assertTrue("the server that restarts was not left", movedTo != server)
+            assertTrue("no page through the other server", (1..5).any { page(PAGES[0]) })
+            val said = FileInputStream(talk.fileDescriptor).bufferedReader().readText().trim()
+            log("restart: talk $said, still on the other: ${selected() == movedTo}")
+            io.github.zapretkvn.android.diagnostics.RuntimeLog.tailLines(200_000).filter { "перезапустится" in it }.forEach { log("restart: " + it.replace(HIDE, "<x>").takeLast(200)) }
+            assertEquals("the app went back before the restart", movedTo, selected())
+            val (sent, answered) = Regex("sent (\\d+) answered (\\d+)").find(said)!!.destructured
+            assertTrue("the talk was cut: $said", answered.toInt() >= sent.toInt() * 9 / 10)
+        } finally {
+            io.github.zapretkvn.android.engines.failover.PlannedRestart.source = source
+        }
+    }
+
+    /**
+     * Owner 2026-12-31, «Да, нужно показывать»: a setting changed while a download goes on asks once and cuts nothing; after a quiet minute it comes by itself. Then the
+     * hint about a line that loses connections and its «Перейти». Pictures of the real screens in both themes.
+     */
+    @Test
+    fun aSettingAsksBeforeItCutsAndADroppingLineIsLeftByTheHint() = runBlocking<Unit> {
+        val server = connect(single = true)
+        val dir = java.io.File(context.getExternalFilesDir(null), "shots").apply { mkdirs() }
+        fun shot(name: String) {
+            android.os.SystemClock.sleep(1_500)
+            InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()?.let { picture -> java.io.File(dir, "$name.png").outputStream().use { picture.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) } }
+        }
+        suspend fun bothThemes(name: String) {
+            for (theme in listOf(io.github.zapretkvn.android.ui.ThemeMode.Light, io.github.zapretkvn.android.ui.ThemeMode.Dark)) {
+                container.uiSettingsStore.setThemeMode(theme)
+                shot("${theme.name.lowercase()}-$name")
+            }
+        }
+        val setting = container.vpnController.settingRestart
+        val activity = androidx.test.core.app.ActivityScenario.launch(io.github.zapretkvn.android.MainActivity::class.java)
+        browse(download = true)
+        delay(15_000)
+        val generation = container.vpnController.currentGeneration()
+        container.vpnController.restartIfConnected("Смена маскировки")
+        container.vpnController.restartIfConnected("Изменение маршрутизации")
+        assertEquals("Смена маскировки", setting.question.value?.reason)
+        bothThemes("setting-question")
+        setting.applyLater()
+        assertTrue(setting.waiting.value)
+        bothThemes("setting-waits")
+        delay(5_000)
+        assertEquals("the download was cut", generation, container.vpnController.currentGeneration())
+        assertEquals("the download was cut", 1, downloads.get())
+        stop.set(true)
+        val began = System.currentTimeMillis()
+        while (setting.waiting.value && System.currentTimeMillis() - began < 240_000) delay(500)
+        log("setting: came ${System.currentTimeMillis() - began} ms after the download ended")
+        assertTrue("the setting never came", !setting.waiting.value)
+        withTimeout(60_000) { while (container.vpnController.currentGeneration() == generation || container.vpnController.state.value !is VpnConnectionState.Connected) delay(300) }
+        delay(8_000)
+        val source = io.github.zapretkvn.android.engines.failover.LineScopes.drops
+        try {
+            io.github.zapretkvn.android.engines.failover.LineScopes.drops = { it == server }
+            activity.recreate()
+            assertTrue(container.dropsHint.shows(selected()))
+            bothThemes("line-drops")
+            container.vpnController.leaveDroppingLine()
+            withTimeout(60_000) { while (selected() == server) delay(250) }
+            val opened = (1..8).any { n -> page(PAGES[n % PAGES.size]).also { log("drops: page $n $it, on ${selected()}") } || run { delay(2_000); false } }
+            io.github.zapretkvn.android.diagnostics.RuntimeLog.tailLines(200_000).filter { "Путь:" in it || "теряет" in it }.takeLast(12).forEach { log("drops: " + it.replace(HIDE, "<x>").takeLast(220)) }
+            assertTrue("no page through the other server", opened)
+            shot("dark-after-leave")
+        } finally {
+            io.github.zapretkvn.android.engines.failover.LineScopes.drops = source
+            activity.close()
+        }
+    }
+
     /** Nothing new is answered any more, though the old download goes on: the pages need another server, the download ends where it began. */
     @Test
     fun aServerThatAnswersNothingNewIsLeftAndTheDownloadGoesOn() = runBlocking<Unit> {

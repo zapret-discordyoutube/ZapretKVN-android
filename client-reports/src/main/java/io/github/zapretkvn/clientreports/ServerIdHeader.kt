@@ -7,6 +7,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.longOrNull
 
 /**
  * Заголовок `zapret-server-ids` ответа подписки сервиса (решение владельца 19.11.2026): id каталога
@@ -21,9 +22,21 @@ import kotlinx.serialization.json.intOrNull
 /**
  * [byHand]: the line has a Russian exit without any bypass, only the person may choose it. [short] stands under the name, [full] on the page of the line.
  * [packets]: the exit of this NaiveProxy line takes UDP apart (`udp` = "uot2-own", 2026-12-29), so calls and games may go through it.
+ * [restartAt]: when the entry of the line restarts, unix seconds, 0 = not planned (`state` = "reboot"). [drops]: the service sees that the line loses
+ * the connection to a part of the sites from time to time (`state` = "drops").
  */
-data class LineNote(val byHand: Boolean, val short: String, val full: String, val packets: Boolean = false) {
+data class LineNote(
+    val byHand: Boolean,
+    val short: String,
+    val full: String,
+    val packets: Boolean = false,
+    val restartAt: Long = 0,
+    val drops: Boolean = false,
+) {
     companion object {
+        const val REBOOT = "reboot"
+        const val DROPS = "drops"
+
         const val RUSSIA_ONLY = "ru_only"
 
         /**
@@ -59,8 +72,18 @@ object ServerIdHeader {
         val fields = entry as? JsonObject ?: return@mapNotNull null
         if (name.isBlank() || entryRef(fields) == null) return@mapNotNull null
         val said = fields["note"] as? JsonObject
-        val note = LineNote(fields.words("egress_scope", 40) == LineNote.RUSSIA_ONLY, said?.words("short", 120).orEmpty(), said?.words("full", 600).orEmpty(), fields.words("udp", 40) == LineNote.UDP_OVER_TCP)
-        if (note.byHand || note.short.isNotEmpty() || note.packets) name to note else null
+        val state = fields["state"] as? JsonObject
+        val word = state?.words("word", 40)   // a word this app does not know says nothing
+        val restartAt = if (word != LineNote.REBOOT) 0 else (state["at"] as? JsonPrimitive)?.takeIf { !it.isString }?.longOrNull?.takeIf { it in 1L..32503679999L } ?: 0
+        val note = LineNote(
+            byHand = fields.words("egress_scope", 40) == LineNote.RUSSIA_ONLY,
+            short = said?.words("short", 120).orEmpty(),
+            full = said?.words("full", 600).orEmpty(),
+            packets = fields.words("udp", 40) == LineNote.UDP_OVER_TCP,
+            restartAt = restartAt,
+            drops = word == LineNote.DROPS,
+        )
+        if (note.byHand || note.short.isNotEmpty() || note.packets || note.restartAt > 0 || note.drops) name to note else null
     }.toMap()
 
     private fun JsonObject.words(key: String, limit: Int): String {

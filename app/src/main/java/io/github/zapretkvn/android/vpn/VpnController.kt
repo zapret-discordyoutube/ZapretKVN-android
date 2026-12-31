@@ -3,6 +3,7 @@ package io.github.zapretkvn.android.vpn
 import android.content.Context
 import android.content.Intent
 import android.net.VpnService
+import android.os.SystemClock
 import androidx.core.content.ContextCompat
 import io.github.zapretkvn.android.diagnostics.ConnectionFailureKey
 import io.github.zapretkvn.android.diagnostics.CoreLogNoise
@@ -27,6 +28,7 @@ import io.github.zapretkvn.android.network.probes.services.ServiceId
 import io.github.zapretkvn.android.platform.VpnSystemPolicy
 import java.util.concurrent.atomic.AtomicLong
 import io.github.zapretkvn.android.tailnet.TailnetState
+import io.github.zapretkvn.android.vpn.runtime.RestartTriggers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -155,7 +157,29 @@ class VpnController(
         ContextCompat.startForegroundService(context, ZapretVpnService.resumeIntent(context))
     }
 
+    /** Asks before a setting cuts a call or a download ([SettingRestart]); the main page shows the wait. */
+    internal val settingRestart = SettingRestart(::restartNow)
+
+    /** A setting that the running core does not have yet, or a start the person asked for in so many words ([RestartTriggers.USER_REASON]). */
     fun restartIfConnected(reason: String) {
+        if (mutableState.value !is VpnConnectionState.Connected) return
+        val now = SystemClock.elapsedRealtime()
+        when (reason) {
+            RestartTriggers.USER_REASON -> restartNow(reason)
+            in RestartTriggers.OWN_REASONS -> settingRestart.whenQuiet(reason, now)
+            else -> settingRestart.setting(reason, now)
+        }
+    }
+
+    /** Set by the runtime: the person agreed to leave a line that loses connections. */
+    @Volatile
+    internal var onLeaveDropping: (() -> Unit)? = null
+
+    internal fun leaveDroppingLine() {
+        if (mutableState.value is VpnConnectionState.Connected) onLeaveDropping?.invoke()
+    }
+
+    private fun restartNow(reason: String) {
         val connected = mutableState.value as? VpnConnectionState.Connected ?: return
         ContextCompat.startForegroundService(
             context,
@@ -350,6 +374,7 @@ class VpnController(
         sessionHistory.onState(generation, safeState)
         mutablePathStatus.value = PathStatus.Ok
         mutableState.value = safeState
+        if (safeState !is VpnConnectionState.Connected) settingRestart.ended()   // the next start has every setting
         synchronized(trafficLock) {
             when (safeState) {
                 is VpnConnectionState.Connected -> {
@@ -533,15 +558,20 @@ class VpnController(
         proxyUplinkTotal: Long? = null,
         proxyDownlinkTotal: Long? = null,
         proxyConnections: Int? = null,
-    ) = sessionHistory.recordTraffic(
-        generation,
-        elapsedRealtimeMillis,
-        uplinkTotal,
-        downlinkTotal,
-        proxyUplinkTotal,
-        proxyDownlinkTotal,
-        proxyConnections,
-    )
+    ) {
+        if (generation == latestGeneration.get()) {
+            settingRestart.onTraffic(generation, elapsedRealtimeMillis, (proxyUplinkTotal ?: uplinkTotal) + (proxyDownlinkTotal ?: downlinkTotal))
+        }
+        sessionHistory.recordTraffic(
+            generation,
+            elapsedRealtimeMillis,
+            uplinkTotal,
+            downlinkTotal,
+            proxyUplinkTotal,
+            proxyDownlinkTotal,
+            proxyConnections,
+        )
+    }
 
     /** Строка core-лога: важные (уровень <= WARN и маркеры обрыва) копятся всегда, при любом экране. */
     internal fun recordCoreLine(generation: Long, level: Int, message: String) =

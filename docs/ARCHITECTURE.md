@@ -1154,6 +1154,17 @@ Owner 2026-12-31: «Связь рвать ни в коем случае нель
 - A line is checked by four sites of four owners (`CheckSites`, fixed at the start of a session with their routes; another list may come in
   `zapret-check-sites`). An exit is sick when all but one say nothing, twice.
 
+## The next generation of the same rule (0.8.0)
+
+- Xray closed every connection where nothing went either way for 300 s; now the limit is a day (core patch 0083, `protocol/xraycore/config.go`, the policy of
+  level 0; the 600 s in `app/policy/manager.go` are only for level 1). A dead side is found by TCP keep-alive and by the program itself. The server has a limit of its own.
+- An entry that restarts (`state` {"word":"reboot","at":unix s} of a line in `zapret-server-ids`): `PlannedRestart` says when to go (10 to 5 minutes before, every
+  app at its own moment), `ServerSwitchCoordinator.leaveRestartingTick` moves the new connections to a spare line that answered. Also from a line chosen by hand;
+  the choice is kept, the way back opens 30 minutes after the restart. Only while the screen is on (no timer of our own); with the screen off the alarms of the core do it.
+- A changed setting asks before it cuts (`SettingRestart`, every `VpnController.restartIfConnected` goes through it): more than 160 KB in the last minute = the question,
+  «Когда станет тихо» = the start comes with the first quiet minute, several settings are one start. What the app wants for itself waits without a question.
+- A line that loses connections (`state` {"word":"drops"}): one hint on the main page for every time the word appears (`DropsHint`). The app counts nothing itself.
+
 ## Short breaks of a line (`line_pauses`, core patch 0081)
 
 Owner 2026-12-31: «системы должны даже короткие обрывы находить»; until then a silence was seen from 23 s on. The core counts them in the byte counters

@@ -10,6 +10,7 @@ import io.github.zapretkvn.android.diagnostics.VpnTestHooks
 import io.github.zapretkvn.android.engines.failover.FailbackPlan
 import io.github.zapretkvn.android.engines.failover.LatencyHint
 import io.github.zapretkvn.android.engines.failover.LineScopes
+import io.github.zapretkvn.android.engines.failover.PlannedRestart
 import io.github.zapretkvn.android.engines.failover.SlowServerSwitchEngine
 import io.github.zapretkvn.android.engines.failover.SlowServerSwitchPolicy
 import io.github.zapretkvn.android.engines.failover.SlowSwitchGate
@@ -149,6 +150,13 @@ internal class ServerSwitchCoordinator(
     /** A line the service calls full ([io.github.zapretkvn.android.engines.failover.LineWeights]) is left once a better one answers; see [leaveFullTick]. */
     private var leaveFullJob: Job? = null
     private var leaveFullNextAt = 0L
+    private var leaveRestartingJob: Job? = null
+    private var leaveRestartingNextAt = 0L
+    private val restartSpread = Math.random()
+
+    init {
+        controller.onLeaveDropping = { postToActor { sessions.active()?.let(::leaveDropping) } }
+    }
     @Volatile private var returnToPickEnabled = true
 
     /** The rules of a server outage (module :outage, the same as on Windows): when it begins, when it is over, that it is told once. */
@@ -1057,6 +1065,10 @@ internal class ServerSwitchCoordinator(
             failback.postpone(now + out)
             return
         }
+        PlannedRestart.closedUntil(PlannedRestart.of(pick), now)?.let { until ->
+            failback.postpone(until)
+            return
+        }
         val groupTag = plan.groupTag
         failbackJob = scope.launch {
             val verdict = try {
@@ -1208,6 +1220,98 @@ internal class ServerSwitchCoordinator(
         }
     }
 
+    /**
+     * The entry of this line restarts in a few minutes ([PlannedRestart]): new connections go to a spare line that answered a check, the open
+     * ones live on until the machine really goes. Also from a line chosen by hand (owner 2026-12-31, «Да»): the choice is kept and the way back
+     * opens after the restart. A line with a Russian exit has no spare of its kind. On the same screen-on step as the way back: with the screen
+     * off the alarms of the core lead away from a line that went silent.
+     */
+    private fun leaveRestartingTick(session: CoreSession) {
+        val now = epochClock()
+        if (now < leaveRestartingNextAt || leaveRestartingJob?.isActive == true) return
+        leaveRestartingNextAt = now + LEAVE_RESTARTING_LOOK_MILLIS
+        if (!isCurrent(session) || !screenInteractive || operationActive() || supervisor.busy || failbackJob?.isActive == true || leaveFullJob?.isActive == true) return
+        val plan = currentPlan(session) ?: return
+        val from = plan.currentId
+        if (!PlannedRestart.leaveNow(PlannedRestart.of(from), now, restartSpread) || LineScopes.onlyByHand(from)) return
+        moveToSpare(session, plan, SpareReason.Restart)
+    }
+
+    private enum class SpareReason(val words: String, val shown: String) {
+        Restart("скоро перезапустится", "прежний скоро перезапустится"),
+        Drops("временами теряет связь", "прежний терял связь"),
+    }
+
+    /** «Перейти» of the hint about a line that loses connections ([io.github.zapretkvn.android.engines.failover.DropsHint]): the person said yes, so the other line becomes their choice. */
+    private fun leaveDropping(session: CoreSession) {
+        if (!isCurrent(session) || operationActive() || supervisor.busy || leaveRestartingJob?.isActive == true) {
+            controller.publishMessage(session.generation, "Сейчас уже идёт переключение сервера.")
+            return
+        }
+        currentPlan(session)?.let { moveToSpare(session, it, SpareReason.Drops) }
+    }
+
+    /** New connections go to the first of the best lines that answers a check, the open ones live on where they began. */
+    private fun moveToSpare(session: CoreSession, plan: FailoverPlan, why: SpareReason) {
+        bindFailback(session)
+        val now = epochClock()
+        val spares = supervisor.candidates(plan, latencyHints(session.profileId))
+            .filterNot { PlannedRestart.noSpare(PlannedRestart.of(it.id), now) || LineScopes.dropsConnections(it.id) }
+            .sortedBy { it.weight == 0 }
+            .take(SPARES_ASKED)
+        leaveRestartingJob = scope.launch {
+            val answered = spares.firstOrNull { spare ->
+                try {
+                    session.checkServerFirst(plan.groupTag, spare.id) == RelayVerdict.Alive
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Throwable) {
+                    false
+                }
+            }
+            postToActor { onSpareChecked(session, plan.groupTag, plan.currentId, answered?.id, why) }
+        }
+    }
+
+    private fun onSpareChecked(session: CoreSession, groupTag: String, fromId: String, toId: String?, why: SpareReason) {
+        if (!isCurrent(session) || operationActive() || supervisor.busy || currentPlan(session)?.currentId != fromId) return
+        val asked = why == SpareReason.Drops
+        if (toId == null) {
+            timeline("${server(fromId)} ${why.words}, запасная линия пока не ответила: остаёмся.")
+            if (asked) controller.publishMessage(session.generation, "Другой сервер пока не ответил: остаёмся на этом.")
+            return
+        }
+        if (!session.keepOpenConnections(groupTag, KEEP_OPEN_MILLIS)) return   // without it the move would cut what works
+        runOperation(Operation.Failover) { previous ->
+            previous?.cancelAndJoin()
+            val outcome = switcher.switchOrRollback(session, groupTag, toId, SwitchVerifier { candidate, json -> verifyCandidate(candidate, json) })
+            postToActor {
+                if (!isCurrent(session)) return@postToActor
+                if (outcome != SwitchOutcome.Committed) {
+                    timeline("${server(fromId)} ${why.words}; переход на ${server(toId)} не прошёл проверку, остаёмся.")
+                    if (asked) controller.publishMessage(session.generation, "Другой сервер не прошёл проверку: остаёмся на этом.")
+                    return@postToActor
+                }
+                timeline("${server(fromId)} ${why.words}: новые соединения идут через ${server(toId)}, открытые не обрываются.")
+                if (asked) {
+                    failback.personConnected(toId)
+                } else {
+                    failback.leftFailed(fromId, toId, epochClock())
+                    PlannedRestart.of(fromId)?.let { failback.postpone(it + PlannedRestart.STAY_MILLIS) }
+                }
+                saveFailback(session)
+                supervisor.recordExternalSwitch()
+                smartPolicy.onSwitch()
+                session.resetThroughputWindow()
+                stallDetector.reset()
+                controller.clearConnectionIdentity(session.generation)
+                onExitChanged(session)
+                ensureIpv4Policy(session, toId)
+                host.showForeground(ForegroundState.Connected, detail = "Сервер ${server(toId)}: ${why.shown}")
+            }
+        }
+    }
+
     /** Настройка «переключать сервер при медленном YouTube» (по умолчанию выключена). */
     fun onYoutubeSwitchSetting(enabled: Boolean) {
         youtubeSwitchEnabled = enabled
@@ -1225,6 +1329,7 @@ internal class ServerSwitchCoordinator(
                 if (interactive) {
                     outageTick(session)
                     failbackTick(session)
+                    leaveRestartingTick(session)
                     leaveFullTick(session)
                 }
             }
@@ -1248,7 +1353,7 @@ internal class ServerSwitchCoordinator(
                 val verdict = withContext(Dispatchers.IO) { runCatching { session.sampleFlows().verdict }.getOrNull() }
                 if (verdict != null) postToActor { onVideoVerdict(session, verdict) }
                 // The way back to the person's own server looks at its plan on the same step: no timer of its own, only while the screen is on.
-                postToActor { outageTick(session); failbackTick(session); leaveFullTick(session) }
+                postToActor { outageTick(session); failbackTick(session); leaveRestartingTick(session); leaveFullTick(session) }
                 homeReturnTick?.let { tick -> withContext(Dispatchers.IO) { runCatching { tick(session) } } }
             }
         }
@@ -1426,6 +1531,8 @@ internal class ServerSwitchCoordinator(
 
         /** How often the full line is looked at (no request), and how long after a try the next one may be made. */
         const val LEAVE_FULL_LOOK_MILLIS = 60_000L
+        const val LEAVE_RESTARTING_LOOK_MILLIS = 60_000L
+        const val SPARES_ASKED = 3
         const val LEAVE_FULL_RETRY_MILLIS = 10L * 60 * 1000
 
         /** Longer than the check of the new server after the switch, so that the way back does not cut the open connections either. */

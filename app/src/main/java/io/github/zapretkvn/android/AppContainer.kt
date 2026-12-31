@@ -371,8 +371,14 @@ class AppContainer(
             io.github.zapretkvn.android.engines.failover.LineScopes.source = { tag -> store.of(serverIdStore.tagNow(tag))?.byHand == true }
             io.github.zapretkvn.android.engines.failover.LineScopes.line = { tag -> serverIdStore.lineBefore(tag)?.let { it.serverId to it.via } }
             io.github.zapretkvn.android.engines.failover.LineScopes.packets = { tag -> store.of(serverIdStore.tagNow(tag))?.packets == true }
+            io.github.zapretkvn.android.engines.failover.LineScopes.drops = { tag -> store.of(serverIdStore.tagNow(tag))?.drops == true }
+            io.github.zapretkvn.android.engines.failover.PlannedRestart.source = { tag -> store.of(serverIdStore.tagNow(tag))?.restartAt?.takeIf { it > 0 }?.times(1000) }
             io.github.zapretkvn.android.engines.failover.LineScopes.words = { tag -> store.of(serverIdStore.tagNow(tag))?.takeIf { it.short.isNotEmpty() || it.full.isNotEmpty() }?.let { it.short to it.full.ifEmpty { it.short } } }
         }
+    internal val dropsHint = io.github.zapretkvn.android.engines.failover.DropsHint(
+        File(appContext.noBackupFilesDir, "subscriptions/drops-told.txt"),
+        io.github.zapretkvn.android.engines.failover.LineScopes::dropsConnections,
+    )
     internal val lineWeights = io.github.zapretkvn.android.clientreports.LineWeightStore(File(appContext.noBackupFilesDir, "subscriptions/line-weights.json"))
         .also { store -> io.github.zapretkvn.android.engines.failover.LineWeights.source = { tag -> store.of(serverIdStore.tagNow(tag)) } }
 

@@ -72,6 +72,29 @@ class LineScopesTest {
         assertEquals(LineNote(false, "", "", packets = true), store.of("🇫🇮 Vdyirus"))
     }
 
+    /** The words of 2026-12-31 about the state of a line; every other word and every spoilt moment says nothing. */
+    @Test
+    fun `the state of a line is read and kept and an unknown word says nothing`() {
+        fun one(state: String) = header("""{"line":{"server_id":"b","product":"vless","state":$state}}""")
+        val file = File(temp.root, "notes.json")
+        LineNoteStore(file).update("https://x.example/a", true, one("""{"word":"reboot","at":1798750000}"""))
+        assertEquals(LineNote(false, "", "", restartAt = 1798750000), LineNoteStore(file).of("line"))
+        LineNoteStore(file).update("https://x.example/a", true, one("""{"word":"drops"}"""))
+        assertEquals(LineNote(false, "", "", drops = true), LineNoteStore(file).of("line"))
+        for (bad in listOf("""{"word":"reboot"}""", """{"word":"reboot","at":"1798750000"}""", """{"word":"reboot","at":-5}""", """{"word":"moving","at":1798750000}""", "\"reboot\"", "null", "7"))
+            assertTrue(bad, ServerIdHeader.notes(one(bad)).isEmpty())
+    }
+
+    @Test
+    fun `a line is left ten to five minutes before its restart and opens again half an hour after it`() {
+        val at = 1798750000_000L
+        fun m(minutes: Double) = at + (minutes * 60_000).toLong()
+        assertEquals(listOf(false, true, false, true), listOf(-10.1 to 1.0, -10.0 to 1.0, -5.1 to 0.0, -5.0 to 0.0).map { (minute, spread) -> PlannedRestart.leaveNow(at, m(minute), spread) })
+        assertTrue(PlannedRestart.leaveNow(at, m(29.0), 0.0) && !PlannedRestart.leaveNow(at, m(30.0), 1.0) && !PlannedRestart.leaveNow(null, at, 1.0))
+        assertTrue(PlannedRestart.noSpare(at, m(-59.0)) && !PlannedRestart.noSpare(at, m(-61.0)) && !PlannedRestart.noSpare(at, m(31.0)))
+        assertEquals(listOf(m(30.0), null, null), listOf(1.0, 30.0, -11.0).map { PlannedRestart.closedUntil(at, m(it)) })
+    }
+
     @Test
     fun `the app never gives it to anybody even when nothing else is left`() {
         LineScopes.source = { it == ru }

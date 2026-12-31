@@ -80,3 +80,4 @@ f4191d26343ba43b0d33b9686201377f10aa803950ba52fdb85df87a45504e77  core-patches/0
 c089f71caef0467169d9ae424ad763ab19c3109cbc3f9f292fb776d299774e7a  core-patches/0080-a-kept-fetch-socket-asks-nothing.patch
 4564984f19b7141bb655e3cbf751fa2ab32d159104a5feb8d26833cb9b3d656a  core-patches/0081-short-breaks-of-a-line-are-counted.patch
 82892e5a44d66e92d0541cb243f2b54c846e8ac044989612358b87da5be0293d  core-patches/0082-a-program-that-is-gone-is-no-error.patch
+9311f34936c6dbb8ed6f3b4d41924f0b525fd28c7416a94056762777e4caf5d2  core-patches/0083-a-silent-connection-lives-a-day.patch

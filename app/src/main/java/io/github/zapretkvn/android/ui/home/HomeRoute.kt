@@ -11,6 +11,7 @@ import io.github.zapretkvn.android.BuildConfig
 import io.github.zapretkvn.android.clientreports.FailureReport
 import io.github.zapretkvn.android.clientreports.SendStatus
 import io.github.zapretkvn.android.config.Ipv6OfferPolicy
+import io.github.zapretkvn.android.engines.failover.DropsHint
 import io.github.zapretkvn.android.network.probes.services.ServiceCatalog
 import io.github.zapretkvn.android.ui.AppDependencies
 import io.github.zapretkvn.android.ui.AppNavigation
@@ -20,6 +21,7 @@ import io.github.zapretkvn.android.ui.nav.AppTab
 import io.github.zapretkvn.android.ui.servers.RenewUi
 import io.github.zapretkvn.android.ui.servers.rememberRenewAction
 import io.github.zapretkvn.android.vpn.Ipv6OfferReason
+import io.github.zapretkvn.android.vpn.SettingRestart
 import io.github.zapretkvn.android.vpn.VpnConnectionState
 import io.github.zapretkvn.android.vpn.runtime.ServerFamilyReadout
 
@@ -86,8 +88,19 @@ fun HomeRoute(deps: AppDependencies, nav: AppNavigation, padding: PaddingValues)
     )
     val stage = homeStage(input)
     val (primary, secondary) = homeActions(stage, appsState.scopeMode)
+    // One thing at a time: a setting that waits for a quiet minute, then the word of the service about the line the person is on.
+    val settingWaits by deps.vpn.settingRestart.waiting.collectAsStateWithLifecycle()
+    val answers by deps.dropsHint.answers.collectAsStateWithLifecycle()
+    val currentTag = CurrentServerLabel.currentTag(selectorGroups).takeIf { vpnState is VpnConnectionState.Connected }
+    val dropping = remember(currentTag, answers, state.profiles) { currentTag?.takeIf(deps.dropsHint::shows) }
+    val hint = when {
+        settingWaits -> HomeHintUi(SettingRestart.WAITING, SettingRestart.NOW)
+        dropping != null -> HomeHintUi(DropsHint.text(server?.title ?: dropping), DropsHint.LEAVE, DropsHint.STAY)
+        else -> null
+    }
     val ui = HomeUi(
         vpnState = shown,
+        hint = hint,
         stage = stage,
         headline = homeHeadline(stage, input),
         primary = primary,
@@ -124,7 +137,7 @@ fun HomeRoute(deps: AppDependencies, nav: AppNavigation, padding: PaddingValues)
                 )
             },
     )
-    val callbacks = remember(deps, nav, renewAction) {
+    val callbacks = remember(deps, nav, renewAction, settingWaits, dropping) {
         HomeCallbacks(
             onAction = { action ->
                 when (action) {
@@ -161,6 +174,15 @@ fun HomeRoute(deps: AppDependencies, nav: AppNavigation, padding: PaddingValues)
             },
             onCheckRenewed = { deps.profiles.state.value.settings.activeProfileId?.let(deps.profiles::refreshNow) },
             onOpenDevices = { nav.openSettingsPage(io.github.zapretkvn.android.ui.settings.SettingsPage.Devices.id) },
+            onHintAction = {
+                if (settingWaits) {
+                    deps.vpn.settingRestart.applyNow()
+                } else if (dropping != null) {
+                    deps.dropsHint.answered(dropping)
+                    deps.vpn.leaveDroppingLine()
+                }
+            },
+            onHintOther = { dropping?.let(deps.dropsHint::answered) },
             onEnableIpv6First = { deps.profiles.settings.setServerIpv6First(true) },
             onOpenWarpSetting = {
                 WarpOfferSpotlight.request()

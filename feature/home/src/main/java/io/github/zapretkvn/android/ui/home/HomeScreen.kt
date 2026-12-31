@@ -136,6 +136,9 @@ enum class ReportButtonState { Available, Sending, Sent, Queued, Hidden }
  */
 data class Ipv6OfferUi(val text: String, val button: String?)
 
+/** One thing the person may decide while the VPN runs: a setting that waits for a quiet minute, a server that loses connections. */
+data class HomeHintUi(val text: String, val action: String, val other: String? = null)
+
 /** Проверка пути до сервера после отказа и отчёт о нём (решения владельца 19.11.2026). */
 data class FailureReportUi(
     /** Идёт проверка пути. */
@@ -182,6 +185,7 @@ data class HomeUi(
     val warpOffer: Boolean = false,
     /** Подсказка «IPv4 не ответил, у сервера есть IPv6»; null — нечего показать. */
     val ipv6Offer: Ipv6OfferUi? = null,
+    val hint: HomeHintUi? = null,
     /** The active subscription ended: «Продлить» and «Обновить»; null while it lives. */
     val ended: SubscriptionEndedUi? = null,
     /** Плитка «Устройства»: включена ли раздача VPN (владелец 2026-12-21: она видна и с Главной; с 2026-12-24 всё живёт на одной странице). */
@@ -208,6 +212,9 @@ class HomeCallbacks(
     val onOpenWarpSetting: () -> Unit = {},
     /** Кнопка подсказки об IPv6: включает «IPv6 к серверу первым» и переподключает (только по нажатию). */
     val onEnableIpv6First: () -> Unit = {},
+    /** The buttons of [HomeUi.hint]. */
+    val onHintAction: () -> Unit = {},
+    val onHintOther: () -> Unit = {},
     /** «О нас» at the bottom of Home (owner 2026-12-19: moved out of the bottom bar). */
     val onOpenAboutUs: () -> Unit = {},
     val onOpenDevices: () -> Unit = {},
@@ -445,6 +452,8 @@ private fun Hero(ui: HomeUi, callbacks: HomeCallbacks) {
                 }
             }
         }
+
+        ui.hint?.let { HintBlock(it, callbacks) }
 
         when (val state = ui.vpnState) {
             is VpnConnectionState.Error -> VpnErrorDetails(
@@ -1202,6 +1211,27 @@ private fun FailureReportBlock(report: FailureReportUi, onSendReport: () -> Unit
             ) {
                 Text(if (report.button == ReportButtonState.Sending) "Отправляем…" else "Отправить отчёт")
             }
+        }
+    }
+}
+
+@Composable
+private fun HintBlock(hint: HomeHintUi, callbacks: HomeCallbacks) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(MaterialTheme.shapes.medium)
+            .background(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f))
+            .padding(Spacing.m)
+            .testTag("home-hint"),
+        verticalArrangement = Arrangement.spacedBy(Spacing.s),
+    ) {
+        Text(hint.text, style = MaterialTheme.typography.bodyMedium)
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
+            hint.other?.let { label ->
+                androidx.compose.material3.OutlinedButton(onClick = callbacks.onHintOther, modifier = Modifier.weight(1f).testTag("home-hint-other")) { Text(label) }
+            }
+            androidx.compose.material3.Button(onClick = callbacks.onHintAction, modifier = Modifier.weight(1f).testTag("home-hint-action")) { Text(hint.action) }
         }
     }
 }

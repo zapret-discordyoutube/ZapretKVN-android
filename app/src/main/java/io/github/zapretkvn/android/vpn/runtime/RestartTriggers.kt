@@ -10,6 +10,13 @@ package io.github.zapretkvn.android.vpn.runtime
 internal object RestartTriggers {
     const val REPLACEMENT_REASON = "Переключение на резервный сервер"
     const val GENERIC = "restart"
+    const val USER_REASON = "Перезапуск пользователем"
+    const val WARP_ACCOUNT_REASON = "Аккаунт WARP зарегистрирован"
+    const val SUBSCRIPTION_REASON = "Подписка обновлена пользователем"
+    const val SUBSCRIPTION_GROUP_REASON = "Группа подписки обновлена пользователем"
+
+    /** Not a setting of the person: the running connection works as it is, so the start waits for a quiet minute without a question. */
+    val OWN_REASONS = setOf(WARP_ACCOUNT_REASON, SUBSCRIPTION_REASON, SUBSCRIPTION_GROUP_REASON)
     const val NAIVE_IPV4_REASON = "Смена IP-семейства DNS: naive-сервер"
 
     /** Все причины, которые приложение передаёт в перезапуск, и их триггеры. */

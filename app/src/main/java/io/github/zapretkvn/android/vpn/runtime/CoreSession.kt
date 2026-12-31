@@ -439,6 +439,7 @@ internal class CoreSession(
         slotTraffic?.onSnapshot(sample.active, sample.closed)
         noteMoving(sample.active)
         openFlows = sample.active
+        if (sample.active.any { io.github.zapretkvn.android.engines.failover.TalkFlows.goesOn(it) }) controller.settingRestart.onTalk(android.os.SystemClock.elapsedRealtime())
         if (io.github.zapretkvn.clientreports.ReportChecks.zeroDownLive) runCatching { observeZeroDown(sample) }
         if (io.github.zapretkvn.clientreports.ReportChecks.videoNodesLive) runCatching { observeVideoNodes(sample) }
         if (io.github.zapretkvn.clientreports.ReportChecks.udpHourLive) runCatching { observePackets(sample) }

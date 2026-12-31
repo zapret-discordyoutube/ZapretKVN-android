@@ -1,0 +1,70 @@
+diff --git a/protocol/xraycore/config.go b/protocol/xraycore/config.go
+index 38c2d94..cef59ce 100644
+--- a/protocol/xraycore/config.go
++++ b/protocol/xraycore/config.go
+@@ -16,6 +16,12 @@ import (
+ 
+ type object = map[string]any
+ 
++// patienceSeconds: how long a connection may be silent before Xray closes it. Without a policy the limit is 300 s, and a
++// program that says a word to its server once in ten minutes (the push channel of the system, a messenger, a remote
++// console) lost a connection both sides still wanted. A dead side is found by TCP itself and by the owner of the
++// connection, so a day is only a last broom.
++const patienceSeconds = 86400
++
+ func buildConfig(options option.VLESSOutboundOptions, dialerID string) ([]byte, error) {
+ 	return buildOutboundConfig(options.URI, options.XrayMasking, dialerID, func() (object, error) { return legacyOutbound(options) })
+ }
+@@ -46,7 +52,10 @@ func buildOutboundConfig(uri string, masking map[string]any, dialerID string, le
+ 		return nil, err
+ 	}
+ 	protectStream(stream, dialerID)
+-	return json.Marshal(object{"outbounds": []any{outbound}})
++	return json.Marshal(object{
++		"outbounds": []any{outbound},
++		"policy":    object{"levels": object{"0": object{"connIdle": patienceSeconds}}},
++	})
+ }
+ 
+ // applyMasking merges the app's masking block into the generated outbound, by
+diff --git a/protocol/xraycore/patience_test.go b/protocol/xraycore/patience_test.go
+new file mode 100644
+index 0000000..6a07037
+--- /dev/null
++++ b/protocol/xraycore/patience_test.go
+@@ -0,0 +1,35 @@
++package xraycore
++
++import (
++	"testing"
++	"time"
++
++	"github.com/sagernet/sing-box/option"
++	"github.com/xtls/xray-core/core"
++)
++
++func TestASilentConnectionIsNotClosedByXray(t *testing.T) {
++	// the shape of a real line, the address and the key changed
++	uri := "vless://11111111-2222-4333-8444-555555555555@example.com:443?type=tcp&security=tls&sni=example.com&flow=xtls-rprx-vision#line"
++	data, err := buildConfig(option.VLESSOutboundOptions{URI: uri}, "test-dialer")
++	if err != nil {
++		t.Fatal(err)
++	}
++	config, err := decodeConfig(data)
++	if err != nil {
++		t.Fatal(err)
++	}
++	instance, err := core.New(config)
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer instance.Close()
++	limits := instance.Policy.ForLevel(0)
++	if limits.Timeouts.ConnectionIdle != patienceSeconds*time.Second {
++		t.Fatalf("a silent connection lives %v", limits.Timeouts.ConnectionIdle)
++	}
++	// the other limits stay the ones of Xray
++	if limits.Timeouts.Handshake != 4*time.Second && limits.Timeouts.Handshake != 60*time.Second {
++		t.Fatalf("handshake limit %v", limits.Timeouts.Handshake)
++	}
++}

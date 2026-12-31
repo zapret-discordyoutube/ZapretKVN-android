@@ -75,6 +75,7 @@ import io.github.zapretkvn.android.ui.settings.SettingsPageRoute
 import io.github.zapretkvn.android.ui.settings.SettingsRoute
 import io.github.zapretkvn.android.ui.update.HomeWithUpdateBanner
 import io.github.zapretkvn.android.updates.UpdateController
+import io.github.zapretkvn.android.vpn.SettingRestart
 import io.github.zapretkvn.android.vpn.VpnController
 import io.github.zapretkvn.core.designsystem.Motion
 import io.github.zapretkvn.core.designsystem.ZapretTopBar
@@ -132,6 +133,8 @@ class AppDependencies(
     val serviceLines: io.github.zapretkvn.android.clientreports.ServiceLines,
     /** «Устройства»: the paired PC of the home network. */
     val deviceLink: io.github.zapretkvn.android.link.DeviceLinkController,
+    /** The hint about a line that loses connections: shown once for every time the service says it. */
+    internal val dropsHint: io.github.zapretkvn.android.engines.failover.DropsHint,
     /** A quick link asked to disconnect: the question is on the screen. */
     val disconnectAsked: kotlinx.coroutines.flow.MutableStateFlow<Boolean> = kotlinx.coroutines.flow.MutableStateFlow(false),
 )
@@ -228,6 +231,7 @@ fun ZapretRoot(deps: AppDependencies) {
 
     MessagesHost(deps, snackbarHostState)
     DisconnectQuestion(deps)
+    SettingQuestion(deps)
 
     Box(Modifier.fillMaxSize()) {
         if (editorOpen) {
@@ -385,6 +389,20 @@ private fun DisconnectQuestion(deps: AppDependencies) {
             ) { Text("Отключить") }
         },
         dismissButton = { TextButton(onClick = { deps.disconnectAsked.value = false }) { Text("Оставить") } },
+    )
+}
+
+/** A changed setting would cut the call or the download that goes on: the person chooses ([SettingRestart]). Closed without an answer = later, nothing is cut. */
+@Composable
+private fun SettingQuestion(deps: AppDependencies) {
+    val restart = deps.vpn.settingRestart
+    val asked = restart.question.collectAsStateWithLifecycle().value ?: return
+    AlertDialog(
+        onDismissRequest = restart::applyLater,
+        title = { Text(SettingRestart.TITLE) },
+        text = { Text(SettingRestart.text(asked)) },
+        confirmButton = { Button(onClick = restart::applyLater) { Text(SettingRestart.LATER) } },
+        dismissButton = { TextButton(onClick = restart::applyNow) { Text(SettingRestart.NOW) } },
     )
 }
 

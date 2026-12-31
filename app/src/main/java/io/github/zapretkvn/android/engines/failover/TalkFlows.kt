@@ -12,6 +12,11 @@ internal object TalkFlows {
 
     fun isTalk(flow: FlowSnap): Boolean = flow.network == "udp" && flow.destination.substringAfterLast(':') !in NOT_A_TALK
 
+    /** A socket that only asked something (a time server, a probe) is no talk that a restart would cut. */
+    fun goesOn(flow: FlowSnap): Boolean = isTalk(flow) && flow.closedAtEpochMillis == 0L && flow.uplink >= TALK_BYTES && flow.downlink >= TALK_BYTES
+
+    private const val TALK_BYTES = 10_000L
+
     /** The flows of the server that is left which are closed. */
     fun toClose(flows: List<FlowSnap>, leftServer: String): List<String> = flows.filter { it.outbound == leftServer && it.closedAtEpochMillis == 0L && !isTalk(it) }.map { it.id }
 }

@@ -143,6 +143,7 @@ class MainActivity : ComponentActivity() {
             resolveSupportUrl = { withContext(Dispatchers.IO) { SupportLinks.resolve() } },
             directServices = container.directServiceChecker.state,
             checkServicesDirect = container.directServiceChecker::check,
+            dropsHint = container.dropsHint,
             masking = container.maskingActions,
             maskingTuner = container.maskingTuner,
             failureReport = container.clientReporter.failureReport,

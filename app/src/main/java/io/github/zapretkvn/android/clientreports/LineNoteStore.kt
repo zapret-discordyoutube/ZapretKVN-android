@@ -11,6 +11,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 
 /** What the service says about where its lines lead ([ServerIdHeader.notes]) by server tag, kept like [LineWeightStore]: a new reply replaces its set. */
@@ -23,7 +24,7 @@ internal class LineNoteStore(private val file: File) {
         val key = urlHash(url)
         val notes = LinkedHashMap<String, LineNote>()
         // Two names with one tag: the careful one, a line that is only for the person's hand must not become an ordinary one.
-        if (serviceReply) ServerIdHeader.notes(headerValue).forEach { (name, note) -> notes.merge(ManagedProfileFactory.serverTag(name), note) { a, b -> (if (a.byHand) a else b).copy(packets = a.packets && b.packets) } }
+        if (serviceReply) ServerIdHeader.notes(headerValue).forEach { (name, note) -> notes.merge(ManagedProfileFactory.serverTag(name), note) { a, b -> (if (a.byHand) a else b).copy(packets = a.packets && b.packets, restartAt = maxOf(a.restartAt, b.restartAt), drops = a.drops && b.drops) } }
         val current = load()
         val next = if (notes.isEmpty()) current - key else current + (key to notes)
         if (next != current) save(next)
@@ -45,7 +46,7 @@ internal class LineNoteStore(private val file: File) {
                 (tags as JsonObject).mapValues { (_, value) ->
                     val note = value as JsonObject
                     fun text(name: String) = (note[name] as? JsonPrimitive)?.contentOrNull.orEmpty()
-                    LineNote((note["by_hand"] as? JsonPrimitive)?.booleanOrNull == true, text("short"), text("full"), (note["udp"] as? JsonPrimitive)?.booleanOrNull == true)
+                    LineNote((note["by_hand"] as? JsonPrimitive)?.booleanOrNull == true, text("short"), text("full"), (note["udp"] as? JsonPrimitive)?.booleanOrNull == true, (note["restart_at"] as? JsonPrimitive)?.longOrNull ?: 0, (note["drops"] as? JsonPrimitive)?.booleanOrNull == true)
                 }
             }
         }.getOrDefault(emptyMap())
@@ -58,7 +59,7 @@ internal class LineNoteStore(private val file: File) {
         val json = buildJsonObject {
             value.forEach { (url, tags) ->
                 put(url, buildJsonObject {
-                    tags.forEach { (tag, note) -> put(tag, buildJsonObject { put("by_hand", note.byHand); put("short", note.short); put("full", note.full); if (note.packets) put("udp", true) }) }
+                    tags.forEach { (tag, note) -> put(tag, buildJsonObject { put("by_hand", note.byHand); put("short", note.short); put("full", note.full); if (note.packets) put("udp", true); if (note.restartAt > 0) put("restart_at", note.restartAt); if (note.drops) put("drops", true) }) }
                 })
             }
         }
