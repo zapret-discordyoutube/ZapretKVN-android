@@ -1081,7 +1081,13 @@ internal class ServerSwitchCoordinator(
         }
         if (operationActive() || supervisor.busy) return   // another switch runs: the next sampling step looks again
         val fromId = currentPlan(session)?.currentId.orEmpty()
-        timeline("Свой ${server(pick)} снова отвечает: возвращаюсь на него.")
+        // Only new connections move: a call or a download on the replacement lives on there. Until 0.7.51 the way back cut them all
+        // about three minutes after the failure (91 returns of one day, 66 of 1163 installs: «3 мин. работает, потом отвал»).
+        if (!session.keepOpenConnections(groupTag, KEEP_OPEN_MILLIS)) {
+            failback.postpone(now + RETURN_RETRY_MILLIS)
+            return
+        }
+        timeline("Свой ${server(pick)} снова отвечает: новые соединения пойдут через него, открытые не обрываются.")
         setPathStatus(session, PathStatus.Switching, "возврат на свой сервер")
         runOperation(Operation.Failover) { previous ->
             previous?.cancelAndJoin()
@@ -1091,6 +1097,7 @@ internal class ServerSwitchCoordinator(
                 pick,
                 SwitchVerifier { candidateSession, json -> verifyCandidate(candidateSession, json) },
             )
+            session.keepOpenConnections(groupTag, 0)   // over with the move: a server that fails is left with everything closed
             postToActor { onReturnDone(session, fromId, pick, outcome) }
         }
     }
@@ -1420,6 +1427,9 @@ internal class ServerSwitchCoordinator(
 
         /** Longer than the check of the new server after the switch, so that the way back does not cut the open connections either. */
         const val KEEP_OPEN_MILLIS = 60_000L
+
+        /** The core did not promise to keep the open connections: the way back waits this long. */
+        const val RETURN_RETRY_MILLIS = 60_000L
 
         /** A failed line's subscription is fetched again at most this often per profile (the same 10 minutes as Windows). */
         const val REFRESH_ON_FAILURE_MILLIS = 10L * 60 * 1000

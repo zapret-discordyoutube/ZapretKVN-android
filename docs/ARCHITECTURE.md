@@ -1128,6 +1128,15 @@ entry» and «it reached it and vanished» looked the same. The field `entry_ans
   runtime log. Measured with a real VLESS line: the entry after 890 ms and the site after 1461 ms, the next request 203 and 212 ms.
 - It does not say whether the SYN or the answer was lost.
 
+## The way back to the person's own server cuts nothing (0.7.52)
+
+Until 0.7.51 the return after a failure (`FailbackPlan`: 3 min ±25 %, then 5, 10, …) switched the selector and with it closed every open connection. In
+the reports of 2026-12-30/31 the stay on the replacement had a sharp peak at 150-240 s (91 returns, 66 of 1163 installs) and a second one at 300 s, the
+5-minute back-off after a second failure; people wrote «3 мин. работает, потом отвал на 5-15 секунд». Now the app asks the core for
+`keepConnections` first (core patch 0054): new connections go to the pick, a call or a download lives on where it began. A core that does not promise
+it is asked again in a minute, nothing is cut. The promise ends with the move: a server that fails right after it is left with everything closed.
+Proof: `FailbackInstrumentedTest`, a download of 24 MB over the replacement through the whole return. The Windows twin: `ReturnToPickAsync`.
+
 ## Lines only the person may choose
 
 The line «🇷🇺 Сайты РФ · <вход>» (owner 2026-12-27) has a Russian exit without any bypass: banks and state sites open there, YouTube and ChatGPT do not. For a person in Russia it is the fastest one by the ping, so the app never takes it by itself.

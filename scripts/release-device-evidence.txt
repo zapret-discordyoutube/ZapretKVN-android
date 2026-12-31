@@ -1,5 +1,5 @@
 # ADB/device checks actually run for one release (create-release-bundle.sh).
 # The first non-comment line must be "tag: vMAJOR.MINOR.PATCH"; for any other tag the default attestation is used.
-tag: v0.7.51
-Release attestation: host-verified; phone emulator (API 36, x86_64) ADB-verified on a debug build of the same sources with real lines of AmneziaWG, Hysteria 2, NaiveProxy and VLESS (gRPC, WebSocket): 12 of 12 starts ended on a working line, two of them began with a server that never answers; packets received by an idle VPN in 8 minutes: Hysteria 2 32 instead of 48, VLESS gRPC 1 instead of 14; a physical device not tested for this tag.
-Эмулятор телефона с Android 16 (31.12.2026), настоящие линии AmneziaWG, Hysteria 2, NaiveProxy и VLESS: 12 запусков из 12 закончились на рабочем сервере, в двух из них первый сервер молчал. За 8 минут без программ в туннеле Hysteria 2 получила 32 пакета вместо 48, VLESS gRPC 1 вместо 14. На настоящем телефоне эта версия до выпуска не проверялась.
+tag: v0.7.52
+Release attestation: host-verified; phone emulator (API 36, x86_64) ADB-verified on a debug build of the same sources with two real VLESS lines: the app left the chosen line after 7 s and went back to it after 213 s, a download of 24 MB that ran over the replacement the whole time ended complete, no core restart; a physical device not tested for this tag.
+Эмулятор телефона с Android 16 (31.12.2026), две настоящие линии VLESS: приложение ушло с выбранного сервера через 7 секунд и вернулось на него через 213, а загрузка 24 МБ, начатая на запасном, дошла до конца без обрыва. На настоящем телефоне эта версия до выпуска не проверялась.

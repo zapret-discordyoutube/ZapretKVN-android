@@ -115,17 +115,24 @@ class FailbackInstrumentedTest {
         assertEquals(describe(), pickTag, kept?.pickId)
         assertNotNull("the wait is kept on disk: ${describe()}", kept?.since)
 
+        // Something long goes on through the other line, as a call does: it must live through the way back (until 0.7.51 it was cut).
+        val open = InstrumentationRegistry.getInstrumentation().uiAutomation
+            .executeShellCommand("/data/local/tmp/kvnget -rate 60000 -bytes 24000000 https://dl.google.com/go/go1.22.0.linux-amd64.tar.gz")
+
         // The way back: real checks of the real pick on the screen-on sampling step.
         val back = withTimeoutOrNull(12 * 60_000L) {
             while (runtimeSelected() != pickTag) delay(1_000)
             System.currentTimeMillis() - clock
         }
         assertNotNull("the app did not return to the pick: ${describe()}", back)
-        awaitLog("снова отвечает: возвращаюсь", 10_000)
+        awaitLog("снова отвечает: новые соединения пойдут через него", 10_000)
         withTimeout(10_000) { while (savedSelected(profile.id) != pickTag) delay(100) }
         assertNull("the wait is over on disk: ${describe()}", container.failbackStore.get(profile.id)?.since)
         assertTrue(container.vpnController.state.value is VpnConnectionState.Connected)
         assertEquals("no core restart for the return", created, VpnRuntimeMetrics.libboxCreationCount())
+        val end = FileInputStream(open.fileDescriptor).bufferedReader().readText()
+        assertTrue("the way back cut an open connection: $end", end.startsWith("end:206:24000000"))
+        assertEquals("a new connection goes through the pick", "204", shell("/data/local/tmp/kvnget https://www.gstatic.com/generate_204"))
 
         val row = JSONObject().put("left_ms", left).put("back_ms", back)
             .put("checks", logs().count { "пока не отвечает" in it })
