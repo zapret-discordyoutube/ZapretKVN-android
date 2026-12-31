@@ -4,11 +4,11 @@
 Run it on the machine of the emulator (10.0.2.2 of the guest is its loopback): scripts/silent-server-relay.py
 Port 28443 carries connections to the target. Port 28444 takes one command a connection:
   target HOST:PORT | open | cut (accepted connections stay without a byte) | count (connections accepted so far)
-  freeze | thaw (nothing passes for a while and then goes on, no connection is lost) | hush | speak (new connections get no byte, the old ones go on; and back)
+  freeze | thaw (nothing passes for a while and then goes on, no connection is lost) | slow BYTES (every connection carries so many a second, 0 = no limit) | hush | speak (new connections get no byte, the old ones go on; and back)
 """
 import asyncio
 
-state = {"target": None, "open": True, "count": 0}
+state = {"target": None, "open": True, "count": 0, "rate": 0}
 held = set()
 flows = asyncio.Event()
 
@@ -21,10 +21,12 @@ def drop():
 
 async def pipe(reader, writer):
     try:
-        while data := await reader.read(65536):
+        while data := await reader.read(8192 if state["rate"] else 65536):
             await flows.wait()
             writer.write(data)
             await writer.drain()
+            if state["rate"]:
+                await asyncio.sleep(len(data) / state["rate"])
     except OSError:
         pass
     finally:
@@ -55,12 +57,15 @@ async def control(reader, writer):
         state["target"] = (host, int(port))
     elif command in ("open", "cut"):
         state["open"] = command == "open"
+        state["rate"] = 0
         flows.set()
         drop()
     elif command == "freeze":
         flows.clear()
     elif command == "thaw":
         flows.set()
+    elif command == "slow":
+        state["rate"] = int(rest)
     elif command in ("hush", "speak"):
         state["open"] = command == "speak"
     elif command == "count":

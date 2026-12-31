@@ -110,8 +110,7 @@ class VpnLivenessProbe(
             connection.instanceFollowRedirects = false
             connection.useCaches = false
             connection.setRequestProperty("Connection", "close")
-            val code = connection.responseCode
-            if (code in 200..399) null else "http$code"
+            LivenessAnswer.reason(connection.responseCode)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: IOException) {

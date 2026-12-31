@@ -1137,6 +1137,13 @@ the reports of 2026-12-30/31 the stay on the replacement had a sharp peak at 150
 it is asked again in a minute, nothing is cut. The promise ends with the move: a server that fails right after it is left with everything closed.
 Proof: `FailbackInstrumentedTest`, a download of 24 MB over the replacement through the whole return. The Windows twin: `ReturnToPickAsync`.
 
+## What the app's own moves leave open (0.7.53)
+
+- The speed check (`SlowServerSwitch`) and slow YouTube try another server for some seconds. The open connections live on through the trial and the way
+  back; after a move the downloads of the slow server are closed and asked again, a UDP talk that is no QUIC and no DNS stays (`TalkFlows`).
+- A check site that refuses is an answer (`LivenessAnswer`): 9 of our 19 exits get 403 «Just a moment…» from cp.cloudflare.com (2026-12-31). Counted as
+  silence it was one of the three sites of the sick-exit check for ever, and one slow answer more took a working server out for an hour.
+
 ## Short breaks of a line (`line_pauses`, core patch 0081)
 
 Owner 2026-12-31: «системы должны даже короткие обрывы находить»; until then a silence was seen from 23 s on. The core counts them in the byte counters

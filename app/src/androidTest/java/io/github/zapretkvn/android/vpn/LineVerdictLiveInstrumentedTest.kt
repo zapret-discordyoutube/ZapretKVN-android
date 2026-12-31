@@ -150,6 +150,31 @@ class LineVerdictLiveInstrumentedTest {
         assertTrue("$said, $lines", sum("2–5 с") in 1..2)   // the real network of the connect may add one of its own (2.0 s, 2026-12-31)
     }
 
+    /**
+     * The speed check finds a line slow and moves to a faster one: the download is cut and asked again there, a talk goes on where it began. Until 0.7.52 the
+     * trial itself cut everything, and a candidate that was not faster cut it twice.
+     */
+    @Test
+    fun aSlowServerIsLeftAndTheTalkGoesOn() = runBlocking<Unit> {
+        assumeTrue("no talk program on the device", shell("ls /data/local/tmp/kvntalk") == "/data/local/tmp/kvntalk")
+        val server = connect(single = true, apps = setOf("com.android.shell"))
+        assertEquals("ok", relay("slow 60000"))
+        val talk = InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand("/data/local/tmp/kvntalk 170")
+        programs += thread { while (!stop.get()) { downloads.incrementAndGet(); runCatching { program(ControlTrafficProvider.METHOD_DOWNLOAD, "$FILE 5000000") } } }
+        val began = System.currentTimeMillis()
+        while (selected() == server && System.currentTimeMillis() - began < 150_000) delay(250)
+        val moved = System.currentTimeMillis() - began
+        val movedTo = selected()
+        val before = downloadedNow()
+        val said = FileInputStream(talk.fileDescriptor).bufferedReader().readText().trim()
+        log("slow: moved after $moved ms, downloads ${downloads.get()}, ${(downloadedNow() - before) / 1_024} KB after the move, talk $said, now on ${selected()}")
+        io.github.zapretkvn.android.diagnostics.RuntimeLog.tailLines(200_000).filter { "скорост" in it }.takeLast(6).forEach { log("slow: " + it.replace(HIDE, "<x>").takeLast(200)) }
+        assertTrue("the slow server was not left", movedTo != server && selected() == movedTo)
+        val (sent, answered) = Regex("sent (\\d+) answered (\\d+)").find(said)!!.destructured
+        assertTrue("the talk was cut: $said", answered.toInt() >= sent.toInt() * 9 / 10)
+        assertTrue("the download stayed on the slow server", downloads.get() > 1)
+    }
+
     /** Nothing new is answered any more, though the old download goes on: the pages need another server, the download ends where it began. */
     @Test
     fun aServerThatAnswersNothingNewIsLeftAndTheDownloadGoesOn() = runBlocking<Unit> {
