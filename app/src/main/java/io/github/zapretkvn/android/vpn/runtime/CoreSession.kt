@@ -576,8 +576,12 @@ internal class CoreSession(
         said.values.filter { it.count > 0 }.forEach { p ->
             RuntimeLog.app(4, "паузы линии: 2–5 с ${p.steps[0]}, 5–10 с ${p.steps[1]}, 10–23 с ${p.steps[2]}, дольше ${p.steps[3]}, самая длинная ${p.longestMillis / 1000} с, мимо VPN тоже молчало ${p.besideDead}, не ожило ${p.broken}")
         }
+        said.forEach { (line, pauses) -> runCatching { breaksSink?.invoke(line, pauses) } }
         linePauses.observe(said, now).forEach(::tellPauses)
     }
+
+    /** Where the breaks of a line go for the person's own history; null = nowhere. */
+    var breaksSink: ((line: String, pauses: io.github.zapretkvn.clientreports.LinePauses) -> Unit)? = null
 
     private fun tellPauses(window: io.github.zapretkvn.clientreports.LinePausesWindow) {
         if (!io.github.zapretkvn.clientreports.ReportChecks.linePausesLive) return

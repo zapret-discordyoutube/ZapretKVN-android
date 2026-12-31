@@ -14,6 +14,7 @@ enum class SettingsPage(val id: String, val title: String) {
     Hiding("hiding", "Скрытие VPN"),
     Masking("masking", "Маскировка"),
     Diagnostics("diagnostics", "Диагностика"),
+    Breaks("breaks", "Обрывы связи"),
     Updates("updates", "Обновления"),
     About("about", "О приложении"),
     Advanced("advanced", "Дополнительно"),

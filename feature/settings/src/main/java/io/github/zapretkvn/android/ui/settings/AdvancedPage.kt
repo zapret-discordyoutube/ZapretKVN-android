@@ -75,6 +75,13 @@ fun AdvancedScreen(
                     icon = ZapretIcons.Bug,
                     onClick = { onOpenPage(SettingsPage.Diagnostics) },
                 )
+                RowDivider()
+                SettingsRow(
+                    title = SettingsPage.Breaks.title,
+                    subtitle = "Когда и на сколько пропадала связь за 30 дней",
+                    icon = ZapretIcons.Hourglass,
+                    onClick = { onOpenPage(SettingsPage.Breaks) },
+                )
             }
         }
         item(key = "server-ipv6", contentType = "rows") {

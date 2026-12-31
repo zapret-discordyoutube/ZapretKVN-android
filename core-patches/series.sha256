@@ -81,3 +81,5 @@ c089f71caef0467169d9ae424ad763ab19c3109cbc3f9f292fb776d299774e7a  core-patches/0
 4564984f19b7141bb655e3cbf751fa2ab32d159104a5feb8d26833cb9b3d656a  core-patches/0081-short-breaks-of-a-line-are-counted.patch
 82892e5a44d66e92d0541cb243f2b54c846e8ac044989612358b87da5be0293d  core-patches/0082-a-program-that-is-gone-is-no-error.patch
 9311f34936c6dbb8ed6f3b4d41924f0b525fd28c7416a94056762777e4caf5d2  core-patches/0083-a-silent-connection-lives-a-day.patch
+aa6fe81429539bb8efc5a6319e13bf8a3870617b971c66d391e23b452dfbb5a3  core-patches/0084-each-long-break-of-a-line-is-told.patch
+87cca3a43de0abb10f804af8a19bfb9acae786db88b5677a66021ea2f6f5a267  core-patches/0085-a-break-is-counted-at-any-moment.patch

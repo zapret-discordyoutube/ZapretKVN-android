@@ -643,6 +643,12 @@ internal class ServerSwitchCoordinator(
                 currentPlan(session)?.groupTag?.let { session.keepOpenConnections(it, 0) }
                 session.leaveDeadServer(fromId)
                 noteLeftFailed(session, fromId, toId)
+                // From the alarm on; what the core saw of the silence before it is joined to the same break ([BreakHistory.add]).
+                (clock() - startedAt).let { lasted ->
+                    container.breakHistory.add(
+                        io.github.zapretkvn.clientreports.LineBreak(epochClock() - lasted, lasted / 1000.0, fromId, io.github.zapretkvn.clientreports.BreakEnd.OtherServer, io.github.zapretkvn.core.uimodel.ServerName.parse(toId).title),
+                    )
+                }
                 session.recordUnreachable(fromId, epochClock())
                 session.recordWorked(toId)
                 unansweredPick = null

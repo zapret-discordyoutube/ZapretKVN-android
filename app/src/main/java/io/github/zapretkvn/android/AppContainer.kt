@@ -375,6 +375,7 @@ class AppContainer(
             io.github.zapretkvn.android.engines.failover.PlannedRestart.source = { tag -> store.of(serverIdStore.tagNow(tag))?.restartAt?.takeIf { it > 0 }?.times(1000) }
             io.github.zapretkvn.android.engines.failover.LineScopes.words = { tag -> store.of(serverIdStore.tagNow(tag))?.takeIf { it.short.isNotEmpty() || it.full.isNotEmpty() }?.let { it.short to it.full.ifEmpty { it.short } } }
         }
+    internal val breakHistory by lazy { io.github.zapretkvn.clientreports.BreakHistory(File(appContext.noBackupFilesDir, "breaks.json")) }
     internal val dropsHint = io.github.zapretkvn.android.engines.failover.DropsHint(
         File(appContext.noBackupFilesDir, "subscriptions/drops-told.txt"),
         io.github.zapretkvn.android.engines.failover.LineScopes::dropsConnections,

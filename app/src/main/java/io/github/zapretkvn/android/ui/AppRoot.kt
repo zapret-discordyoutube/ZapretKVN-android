@@ -133,6 +133,8 @@ class AppDependencies(
     val serviceLines: io.github.zapretkvn.android.clientreports.ServiceLines,
     /** «Устройства»: the paired PC of the home network. */
     val deviceLink: io.github.zapretkvn.android.link.DeviceLinkController,
+    /** The person's own history of breaks, thirty days, on this phone only. */
+    val breaks: io.github.zapretkvn.clientreports.BreakHistory,
     /** The hint about a line that loses connections: shown once for every time the service says it. */
     internal val dropsHint: io.github.zapretkvn.android.engines.failover.DropsHint,
     /** A quick link asked to disconnect: the question is on the screen. */

@@ -52,7 +52,7 @@ data class LineLeaving(val word: String, val untilMillis: Long?) {
  * What is said about one line; no [marks] is «Хорошо», but only while [known]: a line that is only on its way out has no state at all.
  * [checkedAtMillis]: when the service last confirmed it.
  */
-data class LineState(val marks: List<LineMark>, val checkedAtMillis: Long, val leaving: LineLeaving? = null, val known: Boolean = true) {
+data class LineState(val marks: List<LineMark>, val checkedAtMillis: Long, val leaving: LineLeaving? = null, val known: Boolean = true, val quality: LineQuality? = null) {
     /** The service was not reached for a while: the screen says from when the marks are («данные от 18:40»). */
     fun old(nowMillis: Long): Boolean = nowMillis - checkedAtMillis > LineMarksBook.FRESH_MILLIS
 }
@@ -66,6 +66,7 @@ data class LineState(val marks: List<LineMark>, val checkedAtMillis: Long, val l
 class LineMarksBook(private val file: File? = null) {
     private var lines: Map<ServerRef, List<LineMark>> = emptyMap()
     private var leaving: Map<ServerRef, LineLeaving> = emptyMap()
+    private var quality: Map<ServerRef, LineQuality> = emptyMap()
     private var checkedAt = 0L
 
     /** For `If-None-Match`; null = ask for the whole answer. */
@@ -98,6 +99,7 @@ class LineMarksBook(private val file: File? = null) {
                 val had = lines.isNotEmpty() || leaving.isNotEmpty()
                 lines = emptyMap()
                 leaving = emptyMap()
+                quality = emptyMap()
                 checkedAt = 0L
                 etag = null
                 runCatching { file?.delete() }
@@ -128,13 +130,14 @@ class LineMarksBook(private val file: File? = null) {
         if (checkedAt == 0L || nowMillis - checkedAt > STALE_MILLIS) return null
         val marks = lines[line]
         val leaves = leaving[line]
-        return if (marks == null && leaves == null) null else LineState(marks.orEmpty(), checkedAt, leaves, known = marks != null)
+        return if (marks == null && leaves == null) null else LineState(marks.orEmpty(), checkedAt, leaves, known = marks != null, quality = quality[line])
     }
 
     /** False when it is not this contract: what we have stays. */
     private fun read(body: String?): Boolean {
         lines = parse(body) ?: return false
         leaving = parseLeaving(body)
+        quality = parseQuality(body)
         return true
     }
 
@@ -219,6 +222,15 @@ class LineMarksBook(private val file: File? = null) {
                 val line = lineOf(fields) ?: return@mapNotNull null
                 val until = (fields["leaves_at"] as? JsonPrimitive)?.longOrNull?.takeIf { it in 1..MAX_SECONDS }
                 line to LineLeaving(word, until?.times(1000))
+            }.toMap()
+        }
+
+        fun parseQuality(body: String?): Map<ServerRef, LineQuality> {
+            val root = runCatching { Json.parseToJsonElement(body.orEmpty()) as? JsonObject }.getOrNull() ?: return emptyMap()
+            return (root["lines"] as? JsonArray).orEmpty().mapNotNull { entry ->
+                val fields = entry as? JsonObject ?: return@mapNotNull null
+                val said = LineQuality.of(fields["quality"]) ?: return@mapNotNull null
+                lineOf(fields)?.let { it to said }
             }.toMap()
         }
 

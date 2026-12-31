@@ -21,12 +21,14 @@ data class LinePauses(
     val besideUnknown: Int = 0,
     val broken: Int = 0,
     val longestMillis: Long = 0,
+    /** The breaks of five seconds and more one by one (core patch 0084); empty with a core that tells only sums. */
+    val each: List<SeenBreak> = emptyList(),
 ) {
     val count: Int get() = steps.sum()
 
     operator fun plus(o: LinePauses) = LinePauses(
         watchedSeconds + o.watchedSeconds, steps.zip(o.steps) { a, b -> a + b }, udpOnly + o.udpOnly, tcpOnly + o.tcpOnly,
-        besideDead + o.besideDead, besideUnknown + o.besideUnknown, broken + o.broken, maxOf(longestMillis, o.longestMillis),
+        besideDead + o.besideDead, besideUnknown + o.besideUnknown, broken + o.broken, maxOf(longestMillis, o.longestMillis), each + o.each,
     )
 
     companion object {
@@ -38,9 +40,23 @@ data class LinePauses(
                 LinePauses(
                     long("watched").toInt(), (o["steps"] as JsonArray).map { (it as JsonPrimitive).content.toInt() }.also { require(it.size == 4) },
                     long("udp_only").toInt(), long("tcp_only").toInt(), long("beside_dead").toInt(), long("beside_unknown").toInt(), long("broken").toInt(), long("longest"),
+                    (o["each"] as? JsonArray).orEmpty().mapNotNull { one -> (one as? JsonObject)?.let(SeenBreak::of) },
                 )
             }
         }.getOrDefault(emptyMap())
+    }
+}
+
+/** One silence of a line as the core saw it. [beside]: what connections past the VPN said meanwhile, 1 answered, -1 silent too, 0 there were none. */
+data class SeenBreak(val fromMillis: Long, val longMillis: Long, val broken: Boolean, val beside: Int) {
+    /** The network of the person is named only with a proof: the programs past the VPN asked and got nothing either. */
+    val end: BreakEnd get() = if (beside < 0) BreakEnd.OwnNetwork else if (broken) BreakEnd.Unknown else BreakEnd.CameBack
+
+    companion object {
+        fun of(o: JsonObject): SeenBreak {
+            fun long(key: String) = (o[key] as? JsonPrimitive)?.longOrNull ?: 0
+            return SeenBreak(long("from"), long("long"), (o["broken"] as? JsonPrimitive)?.content == "true", long("beside").toInt())
+        }
     }
 }
 

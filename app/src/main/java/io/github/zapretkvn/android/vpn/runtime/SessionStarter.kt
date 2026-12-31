@@ -806,6 +806,10 @@ internal class SessionStarter(
         session.zeroDownSink = container.clientReporter::onZeroDown   // destination networks the line cannot reach (zero_down, owner 2026-12-17)
         session.serverCarriesSink = container.clientReporter::onServerCarries   // a server of the person's own that works, no address and no name (owner 2026-12-26)
         session.udpHourSink = container.clientReporter::onUdpHour   // the numbers of UDP over NaiveProxy (owner 2026-12-29)
+        session.breaksSink = { line, pauses ->
+            container.breakHistory.addDay(System.currentTimeMillis(), pauses.steps[0], pauses.watchedSeconds.toDouble())
+            pauses.each.forEach { container.breakHistory.add(io.github.zapretkvn.clientreports.LineBreak(it.fromMillis, it.longMillis / 1000.0, line, it.end)) }
+        }
         session.linePausesSink = container.clientReporter::onLinePauses   // the short breaks of a line (owner 2026-12-31)
         session.videoNodesSink = container.clientReporter::onVideoNodes   // speed and answers of the YouTube cache nodes (owner 2026-12-25)
         if (!sessions.registerPending(session, token)) {

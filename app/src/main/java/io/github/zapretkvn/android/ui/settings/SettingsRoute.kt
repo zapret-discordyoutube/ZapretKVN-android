@@ -72,6 +72,7 @@ fun SettingsPageRoute(deps: AppDependencies, nav: AppNavigation, page: String) {
             SettingsPage.Hiding -> HidingRoute(deps, padding)
             SettingsPage.Masking -> MaskingRoute(deps, padding)
             SettingsPage.Diagnostics -> DiagnosticsRoute(deps, nav, padding)
+            SettingsPage.Breaks -> BreaksRoute(deps, padding)
             SettingsPage.Updates -> UpdatesRoute(deps, padding)
             SettingsPage.About -> AboutScreen(padding, CurrentAppInfo)
             SettingsPage.Advanced -> AdvancedRoute(deps, nav, padding)

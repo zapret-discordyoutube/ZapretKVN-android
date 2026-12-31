@@ -1169,6 +1169,13 @@ Owner 2026-12-31: «Связь рвать ни в коем случае нель
   socket of the new core, and every TCP connection was refused until the next restart. Proof: `LineVerdictLiveInstrumentedTest#aRestartForASettingLeavesAWorkingConnection`.
 - A line that loses connections (`state` {"word":"drops"}): one hint on the main page for every time the word appears (`DropsHint`). The app counts nothing itself.
 
+## The person's own history of breaks and the quality of a line (0.8.1)
+
+Owner 2026-12-31: «чтобы и запрет квн … всё это хранило и показывало у себя». `BreakHistory` keeps thirty days on the phone: breaks of 5 s and more one by one, those of 2 to 5 s
+as a number of the day. The core tells each long break with its moment (core patch 0084, `each` in the report of `linepause`, taken once a minute as before); a server the app
+left is joined to the same break. «Пропал ваш интернет» only with a proof (nothing past the VPN answered either), otherwise «Причина неизвестна». Quality is the service's word
+alone (`quality` in GET /v1/lines, `LineQuality`): people with a break of 100, never breaks an hour; older than an hour = «нет свежих данных». Nothing of the history is sent.
+
 ## Short breaks of a line (`line_pauses`, core patch 0081)
 
 Owner 2026-12-31: «системы должны даже короткие обрывы находить»; until then a silence was seen from 23 s on. The core counts them in the byte counters

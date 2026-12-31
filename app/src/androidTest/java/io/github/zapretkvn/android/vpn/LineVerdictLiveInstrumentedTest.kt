@@ -130,7 +130,7 @@ class LineVerdictLiveInstrumentedTest {
     @Test
     fun shortBreaksAreCountedOneOfEachStep() = runBlocking<Unit> {
         assumeTrue("no talk program on the device", shell("ls /data/local/tmp/kvntalk") == "/data/local/tmp/kvntalk")
-        val server = connect(apps = setOf("com.android.shell"))
+        val server = connect(single = InstrumentationRegistry.getArguments().getString("kvnSingle") == "1", apps = setOf("com.android.shell"))
         val talk = InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand("/data/local/tmp/kvntalk 100")
         delay(10_000)
         for (seconds in listOf(3L, 7L, 15L)) {
@@ -143,6 +143,7 @@ class LineVerdictLiveInstrumentedTest {
         delay(70_000)   // the sums are read once a minute
         val lines = io.github.zapretkvn.android.diagnostics.RuntimeLog.tailLines(400_000).filter { "паузы линии" in it }
         log("talk $said")
+        container.breakHistory.since(System.currentTimeMillis() - 600_000).forEach { log("history: ${io.github.zapretkvn.clientreports.BreakWords.moment(it.atMillis)} ${it.seconds} s ${it.end}") }
         lines.forEach { log("pauses: " + it.takeLast(200)) }
         fun sum(name: String) = lines.sumOf { Regex("$name (\\d+)").find(it)?.groupValues?.get(1)?.toInt() ?: 0 }
         assertEquals("the line was left", server, selected())
@@ -262,6 +263,38 @@ class LineVerdictLiveInstrumentedTest {
             io.github.zapretkvn.android.engines.failover.LineScopes.drops = source
             activity.close()
         }
+    }
+
+    /**
+     * s5x6 2026-12-31: since 0.7.39 the first start fails twice as often (15 % → 27 % on the same 384 devices), and the only change of that version is the TUN held through a restart.
+     * The same line is restarted again and again, with the hold and without it by turns; every start says how long it took and how it ended.
+     */
+    @Test
+    fun startsWithAndWithoutTheHeldTun() = runBlocking<Unit> {
+        connect(single = InstrumentationRegistry.getArguments().getString("kvnSingle") == "1")
+        val ends = linkedMapOf(true to mutableListOf<Pair<Boolean, Long>>(), false to mutableListOf())
+        try {
+            repeat(24) { n ->
+                val hold = n % 2 == 0
+                container.uiSettingsStore.setHoldTraffic(hold)
+                delay(1_500)
+                val before = container.vpnController.currentGeneration()
+                val began = System.currentTimeMillis()
+                profileId?.let { container.vpnController.restart(it, "Перезапуск пользователем") }
+                val state = withTimeout(120_000) {
+                    while (container.vpnController.currentGeneration() == before) delay(50)
+                    container.vpnController.state.first { it is VpnConnectionState.Connected || it is VpnConnectionState.Error || it is VpnConnectionState.Reconnecting }
+                }
+                val took = System.currentTimeMillis() - began
+                val good = state is VpnConnectionState.Connected
+                ends.getValue(hold) += good to took
+                log("starts: $n hold=$hold ${state::class.simpleName} $took ms, page ${page(PAGES[1])}")
+                if (!good) withTimeout(120_000) { container.vpnController.state.first { it is VpnConnectionState.Connected } }
+            }
+        } finally {
+            container.uiSettingsStore.setHoldTraffic(true)
+        }
+        ends.forEach { (hold, list) -> log("starts: hold=$hold failed ${list.count { !it.first }} of ${list.size}, median ${list.map { it.second }.sorted()[list.size / 2]} ms, longest ${list.maxOf { it.second }} ms") }
     }
 
     /** A start the app makes for a setting leaves a connection that works, however long nothing went before it. Every phase says what the pages answered. */

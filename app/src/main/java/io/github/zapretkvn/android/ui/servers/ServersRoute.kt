@@ -42,6 +42,7 @@ import io.github.zapretkvn.core.uimodel.formatAge
 import io.github.zapretkvn.core.uimodel.formatMoment
 import kotlinx.coroutines.launch
 import io.github.zapretkvn.android.engines.failover.LineScopes
+import io.github.zapretkvn.clientreports.BreakWords
 import io.github.zapretkvn.android.ui.AppDependencies
 import io.github.zapretkvn.android.ui.AppNavigation
 import io.github.zapretkvn.android.ui.FavoriteServers
@@ -250,7 +251,10 @@ fun ServersRoute(deps: AppDependencies, nav: AppNavigation, padding: PaddingValu
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         ) {
             val saved = activeId?.let(savedLatency::get)?.get(line.tag)
-            LineSheet(deps, line, types[line.tag], connected = live && line.selected, saved = saved)
+            LineSheet(deps, line, types[line.tag], connected = live && line.selected, saved = saved, onAllBreaks = {
+                openedLine = null
+                nav.openSettingsPage(io.github.zapretkvn.android.ui.settings.SettingsPage.Breaks.id)
+            })
         }
     }
     if (addSheetOpen) {
@@ -299,6 +303,7 @@ private fun LineSheet(
     type: String?,
     connected: Boolean,
     saved: io.github.zapretkvn.android.network.probes.PersistedServerLatency?,
+    onAllBreaks: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     val uriHandler = LocalUriHandler.current
@@ -328,6 +333,31 @@ private fun LineSheet(
             )
         },
         onSupport = { scope.launch { runCatching { uriHandler.openUri(deps.resolveSupportUrl()) } } },
+        quality = remember(row.tag, type) { lineQualityUi(deps.serviceLines.lineState(row.tag, type)?.quality, System.currentTimeMillis()) },
+        own = remember(row.tag) { ownBreaksUi(deps.breaks, row.tag, System.currentTimeMillis()) },
+        onAllBreaks = onAllBreaks,
+    )
+}
+
+internal fun lineQualityUi(quality: io.github.zapretkvn.clientreports.LineQuality?, now: Long): LineQualityUi {
+    val fresh = quality?.takeIf { it.fresh(now) } ?: return LineQualityUi("нет свежих данных", Tone.Neutral, emptyList(), null)
+    val tone = when (fresh.level) {
+        "good" -> Tone.Good
+        "fair" -> Tone.Warning
+        else -> Tone.Bad
+    }
+    return LineQualityUi(BreakWords.level(fresh), tone, BreakWords.rows(fresh), "По данным сервиса, ${formatAge(now - fresh.atMillis)}")
+}
+
+internal fun ownBreaksUi(history: io.github.zapretkvn.clientreports.BreakHistory, tag: String, now: Long): OwnBreaksUi {
+    val week = history.since(now - 7L * 24 * 60 * 60_000, tag)
+    val longest = week.maxByOrNull { it.seconds } ?: return OwnBreaksUi("За 7 дней обрывов не было.", emptyList())
+    return OwnBreaksUi(
+        "${BreakWords.times(week.size)} за 7 дней",
+        listOf(
+            "Самый долгий" to "${BreakWords.length(longest.seconds)}, ${BreakWords.moment(longest.atMillis)}",
+            "Из-за вашего интернета" to "${week.count { it.end == io.github.zapretkvn.clientreports.BreakEnd.OwnNetwork }} из ${week.size}",
+        ),
     )
 }
 

@@ -69,6 +69,10 @@ fun ServerLineSheet(
     progress: ComplaintProgressUi?,
     onComplain: (problem: String, resource: String?, words: String) -> Unit,
     onSupport: () -> Unit,
+    /** How the server does with everybody and what the person had on it; null = nothing to show. */
+    quality: LineQualityUi? = null,
+    own: OwnBreaksUi? = null,
+    onAllBreaks: () -> Unit = {},
 ) {
     // The code of the reason whose [ComplaintChoiceUi.choices] are open, then the one that asks for words.
     var opened by rememberSaveable { mutableStateOf<String?>(null) }
@@ -97,7 +101,26 @@ fun ServerLineSheet(
                 modifier = Modifier.testTag("server-line-udp"),
             )
         }
-        row.service?.let { ServiceState(it) }
+        // «Хорошо» only says that there is no mark: beside the word of the quality it would argue with it.
+        row.service?.takeIf { quality == null || it.marks.isNotEmpty() || it.leaving != null }?.let { ServiceState(it) }
+        quality?.let { q ->
+            Column(modifier = Modifier.testTag("line-quality")) {
+                Row(horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+                    Text("Качество сервера:", style = MaterialTheme.typography.titleMedium)
+                    Text(q.word, style = MaterialTheme.typography.titleMedium, color = if (q.tone == Tone.Neutral) MaterialTheme.colorScheme.onSurfaceVariant else toneColor(q.tone))
+                }
+                q.rows.forEach { (name, value) -> FactLine(name, value) }
+                q.from?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            }
+        }
+        own?.let { mine ->
+            Column(modifier = Modifier.testTag("line-own-breaks")) {
+                Text("У вас на этом сервере", style = MaterialTheme.typography.titleMedium)
+                Text(mine.title, style = MaterialTheme.typography.bodyMedium)
+                mine.rows.forEach { (name, value) -> FactLine(name, value) }
+                TextButton(onClick = onAllBreaks, contentPadding = FLAT) { Text("Все обрывы") }
+            }
+        }
         if (progress != null) {
             val answer = complaintAnswer(progress, row.service)
             Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs), modifier = Modifier.testTag("complaint-answer")) {
@@ -139,6 +162,21 @@ fun ServerLineSheet(
             if (parent != null) TextButton(onClick = { opened = null; typing = null }, contentPadding = FLAT) { Text("Назад") }
         }
         TextButton(onClick = onSupport, contentPadding = FLAT, modifier = Modifier.testTag("complaint-support")) { Text("Написать в поддержку") }
+    }
+}
+
+/** [word]: «среднее», «нет свежих данных»; [from]: «По данным сервиса, 3 мин назад». */
+@androidx.compose.runtime.Immutable
+data class LineQualityUi(val word: String, val tone: Tone, val rows: List<Pair<String, String>>, val from: String?)
+
+@androidx.compose.runtime.Immutable
+data class OwnBreaksUi(val title: String, val rows: List<Pair<String, String>>)
+
+@Composable
+private fun FactLine(name: String, value: String) {
+    Row(modifier = Modifier.fillMaxWidth().heightIn(min = 32.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.m)) {
+        Text(name, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+        Text(value, style = MaterialTheme.typography.bodyMedium)
     }
 }
 
