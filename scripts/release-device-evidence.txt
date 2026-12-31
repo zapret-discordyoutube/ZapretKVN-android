@@ -1,5 +1,5 @@
 # ADB/device checks actually run for one release (create-release-bundle.sh).
 # The first non-comment line must be "tag: vMAJOR.MINOR.PATCH"; for any other tag the default attestation is used.
-tag: v0.7.48
-Release attestation: host-verified; phone emulators (API 26, 36 and 37, x86_64) ADB-verified on a debug build of the same sources with a real line: failures of background threads and of the window (a tap, the drawing, a coroutine, the return and the creation of a window, a window that fails every time) left the same process and the same tunnel; a physical device not tested for this tag.
-Эмуляторы телефона с Android 8.0, 16 и 17 (31.12.2026), настоящая линия: после ошибок в фоне и в окне приложение продолжает работать, окно открывается заново, туннель VPN остаётся тем же. На настоящем телефоне эта версия до выпуска не проверялась.
+tag: v0.7.49
+Release attestation: host-verified; phone emulator (API 36, x86_64) ADB-verified on a debug build of the same sources with a real line, a real Tailscale control server (Headscale) and a second node: after 30 and 200 s without a network, four networks of two seconds, a change to mobile data and back, a silent way for 40 and 200 s, another server, restarts, a VPN that was off and forced doze the VPN and the node came back by themselves; a physical device not tested for this tag.
+Эмулятор телефона с Android 16 (31.12.2026), настоящая линия и настоящий сервер управления Tailscale: после потери сети на 30 и 200 секунд, четырёх коротких появлений сети, смены Wi-Fi и мобильной сети, молчащей сети, смены сервера, перезапусков и сна VPN и узел Tailscale возвращались сами. На настоящем телефоне эта версия до выпуска не проверялась.

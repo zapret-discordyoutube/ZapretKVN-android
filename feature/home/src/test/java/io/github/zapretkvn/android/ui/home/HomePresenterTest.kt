@@ -74,6 +74,11 @@ class HomePresenterTest {
             homeHeadline(HomeStage.Reconnecting, input(state = reconnecting)).hint,
         )
         assertEquals(
+            "a VPN that has worked is brought back without a limit",
+            "Сеть пропала · попытка 7",
+            homeHeadline(HomeStage.Reconnecting, input(state = reconnecting.copy(attempt = 7, maxAttempts = 0))).hint,
+        )
+        assertEquals(
             "Выберите хотя бы одно приложение для VPN.",
             homeHeadline(HomeStage.NeedsApps, input(selected = 0)).hint,
         )

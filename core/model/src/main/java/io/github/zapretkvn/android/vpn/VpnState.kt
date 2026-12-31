@@ -22,7 +22,7 @@ sealed interface VpnConnectionState {
     /**
      * Попытка провалилась транзиентно, сервис жив и восстанавливается сам.
      * [code] — код провалившейся попытки, [attempt] и [maxAttempts] показывают
-     * пользователю, что ожидание конечно.
+     * пользователю, что ожидание конечно; [maxAttempts] = 0: VPN уже работал и восстанавливается без ограничения.
      */
     data class Reconnecting(
         val profileId: String,

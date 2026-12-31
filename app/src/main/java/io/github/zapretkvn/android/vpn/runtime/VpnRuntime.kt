@@ -19,6 +19,7 @@ import io.github.zapretkvn.android.network.NetworkAutomationDecision
 import io.github.zapretkvn.android.network.NetworkAutomationSettings
 import io.github.zapretkvn.android.network.NetworkPauseReason
 import io.github.zapretkvn.android.network.UnderlyingNetworkState
+import io.github.zapretkvn.android.network.whileThereIsANetwork
 import io.github.zapretkvn.android.platform.VpnSystemPolicy
 import io.github.zapretkvn.android.vpn.VpnConnectionState
 import io.github.zapretkvn.android.vpn.VpnRecoveryDecision
@@ -487,7 +488,7 @@ internal class VpnRuntime(
         stopInProgress = false
         val token = controller.nextGeneration()
         recovery.cancel()
-        recovery.resetCounters()
+        recovery.forgetSession()
         forgetAutomaticReplacement()
         supervisor.reset()
         terminalError = false
@@ -588,7 +589,7 @@ internal class VpnRuntime(
                     post(Message.PauseAtStart(token, profileId, updaterRouting, decision.reason))
                     return@launch
                 }
-                starter.startWithDeadline(StartRequest(token, profileId, noCacheLookup, updaterRouting, replacement))
+                monitor().whileThereIsANetwork { starter.startWithDeadline(StartRequest(token, profileId, noCacheLookup, updaterRouting, replacement)) }
                 post(Message.StartFinished(token, profileId, updaterRouting, startId, null))
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -608,7 +609,7 @@ internal class VpnRuntime(
         val token = controller.nextGeneration()
         automation.cancelDebounce()
         recovery.cancel()
-        recovery.resetCounters()
+        recovery.forgetSession()
         forgetAutomaticReplacement()
         automation.clearOverride()
         controller.cancelCurrentConnectionDiagnostic(
@@ -701,7 +702,7 @@ internal class VpnRuntime(
         val error = message.error
         if (error == null) {
             phase = RuntimePhase.Running
-            recovery.resetCounters()
+            recovery.onSessionUp()
             automation.resetChangeWindow()
             homeLan.onConnected(message.profileId)
             hold.end()   // the TUN of the new session has taken its place
@@ -762,7 +763,7 @@ internal class VpnRuntime(
         val reported = stored?.let { profile ->
             runCatching { FailoverPlanner.reportedServer(ParsedConfig.parse(profile.json), emptyMap(), primaryGroupTag = null) }.getOrNull()
         }
-        val networkLost = baseFailure.code.startsWith("NET-") ||
+        val networkLost = baseFailure.code.startsWith("NET-") || recovery.networkWithoutInternet() ||
             generateSequence(error) { it.cause }.take(8).any { it is VpnNetworkLostException }
         // The app's own code (VPN-/DNS-/CFG-…) says nothing about the server: an app error start:<code>, no server report.
         val appFailure = io.github.zapretkvn.android.clientreports.AppErrorFacts.startIsAppFailure(baseFailure.code, networkLost)
@@ -807,8 +808,7 @@ internal class VpnRuntime(
                 val code = HysteriaFailureClassifier.classify(baseFailure.message)
                     ?: evidence?.let { HysteriaFailureClassifier.classify(it.message) }
                     ?: HysteriaFailureCode.CORE_UNCLASSIFIED
-                publishTerminalFailure(token, baseFailure.copy(code = code.name))
-                stopService(startId)
+                recoverOrEnd(token, profileId, updaterRouting, baseFailure.copy(code = code.name), startId)
                 return
             }
             // Другие протоколы после неудачной замены идут обычным путём повторов.
@@ -828,24 +828,33 @@ internal class VpnRuntime(
                 return
             }
             if (currentIsHysteria && startupReplacementUsed) {
-                publishTerminalFailure(
+                recoverOrEnd(
                     token,
+                    profileId,
+                    updaterRouting,
                     failure.copy(
                         message = "Hysteria2: единственный replacement target не готов.",
                         code = HysteriaFailureCode.NO_COMPATIBLE_FALLBACK.name,
                         technicalDetail = "hysteria_failure=${HysteriaFailureCode.NO_COMPATIBLE_FALLBACK.name}",
                     ),
+                    startId,
                 )
-                stopService(startId)
                 return
             }
         }
+        recoverOrEnd(token, profileId, updaterRouting, failure, startId)
+    }
+
+    /** The one place where a failure becomes final; a VPN that has worked is brought back instead ([VpnRecoveryPolicy]). */
+    private fun recoverOrEnd(token: Long, profileId: String, updaterRouting: Boolean, failure: VpnConnectionState.Error, startId: Int) {
         val decision = recovery.decide(profileId, failure)
         if (decision == VpnRecoveryDecision.Terminal) {
             publishTerminalFailure(token, failure)
             stopService(startId)
             return
         }
+        timeline("VPN остаётся включённым после отказа [${failure.code}]: " + if (decision is VpnRecoveryDecision.RetryAfter) "повтор через ${decision.delayMillis / 1_000} с или при смене сети" else "ждём сеть")
+        if (recovery.workedBefore) forgetAutomaticReplacement()   // the next try may replace a silent server again
         recovery.schedule(token, profileId, updaterRouting, failure, decision)
     }
 
@@ -912,7 +921,7 @@ internal class VpnRuntime(
     /** Терминальное состояние публикуется только после освобождения ресурсов. */
     private fun publishTerminalFailure(token: Long, failure: VpnConnectionState.Error) {
         phase = RuntimePhase.Idle
-        recovery.resetCounters()
+        recovery.forgetSession()
         terminalError = true
         closeNetworkMonitor()
         host.finishForeground()
@@ -940,15 +949,17 @@ internal class VpnRuntime(
         val detached = sessions.detachAll()
         detached.forEach(CoreSession::closeTun)
         closeThen(detached, token) {
-            publishTerminalFailure(
+            recoverOrEnd(
                 token,
+                session.profileId,
+                session.updaterRouting,
                 VpnConnectionState.Error(
                     message = message,
                     code = code.name,
                     technicalDetail = "runtime_failure=${code.name}",
                 ),
+                startId = 0,
             )
-            host.stopSelf()
         }
     }
 

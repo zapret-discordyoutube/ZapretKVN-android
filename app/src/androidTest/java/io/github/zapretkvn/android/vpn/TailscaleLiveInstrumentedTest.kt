@@ -289,6 +289,76 @@ class TailscaleLiveInstrumentedTest {
         container.appSelectionStore.setHome(setOf("com.android.shell"), on = false)
     }
 
+    /**
+     * The owner's phone lost the home for half an hour on 2026-12-29 and nothing brought it back. Whatever happens to the way, the node must come back by
+     * itself. The host cuts the way for some seconds without a word to the system (`HOST silence`), as a mobile network does; every place is tried, the
+     * ones that did not come back are named at the end.
+     */
+    @Test
+    fun theNodeComesBackByItself() = runBlocking {
+        val body = shell("cat $BODY")
+        val text = if ("://" in body) body else String(android.util.Base64.decode(body, android.util.Base64.DEFAULT))
+        container.appSelectionStore.replaceAllowlist(setOf("com.android.shell"))
+        container.profileStore.initialize()
+        val servers = (ImportParser.parse(text, ProfileSource.Subscription) as ImportCandidate.Managed).servers
+        val profile = container.profileStore.create("Tailscale comes back", ManagedProfileFactory.subscription(servers), ProfileSource.RawJson)
+        profileId = profile.id
+        container.uiSettingsStore.setActiveProfile(profile.id)
+        container.uiSettingsStore.setDnsMode(DnsMode.Automatic)
+        container.uiSettingsStore.setTailscale(true)
+        connect(profile.id)
+        host("login ${phase(TailnetPhase.NeedsLogin) { it.loginUrl != null }.loginUrl}")
+        val home = phase(TailnetPhase.Running) { it.devices.any { d -> d.online } }.devices.first()
+        val page = "http://${home.address}:$PORT/"
+        assertNotNull("not opened at the start", opened(page))
+        val lost = mutableListOf<String>()
+        suspend fun back(place: String) {
+            val from = SystemClock.elapsedRealtime()
+            var came = false
+            while (!came && SystemClock.elapsedRealtime() - from < 300_000) {
+                came = opened(page) != null
+                if (!came) Log.i(TAG, "$place: not yet after ${(SystemClock.elapsedRealtime() - from) / 1000} s, vpn ${vpn.state.value.javaClass.simpleName}, node ${vpn.tailnet.value.phase}, site ${ordinary()}")
+            }
+            Log.i(TAG, "BACK $place: $came in ${(SystemClock.elapsedRealtime() - from) / 1000.0} s, node ${vpn.tailnet.value.phase}")
+            if (!came) lost += place
+        }
+        for (seconds in listOf(30, 200)) {
+            shell("svc wifi disable"); shell("svc data disable")
+            delay(seconds * 1000L)
+            shell("svc data enable"); shell("svc wifi enable")
+            back("no network for $seconds s")
+        }
+        repeat(4) { // a lift: the network comes for two seconds and is gone for more than the check of the servers takes
+            shell("svc wifi disable"); shell("svc data disable"); delay(70_000); shell("svc data enable"); delay(2_000)
+        }
+        shell("svc wifi enable")
+        back("four short networks")
+        shell("svc wifi disable"); delay(20_000); back("mobile data")
+        shell("svc wifi enable"); delay(20_000); back("Wi-Fi again")
+        for (seconds in listOf(40, 200)) {
+            host("silence $seconds")
+            delay(seconds * 1000L + 3_000)
+            back("a silent way for $seconds s")
+        }
+        val group = io.github.zapretkvn.android.config.ConfigAnalyzer.selectorGroups(io.github.zapretkvn.android.config.ParsedConfig.parse(container.profileStore.read(profile.id).json)).first()
+        for (other in group.outbounds.filter { it != group.default }.take(3)) {
+            vpn.selectOutbound(profile.id, group.tag, other)
+            delay(5_000)
+            back("another server")
+        }
+        repeat(3) { vpn.restartIfConnected("test"); delay(4_000); back("a restart of the VPN") }
+        stop()
+        delay(150_000)
+        connect(profile.id)
+        back("the VPN was off")
+        shell("dumpsys battery unplug"); shell("input keyevent KEYCODE_SLEEP"); shell("dumpsys deviceidle force-idle deep")
+        delay(400_000)
+        back("the phone sleeps")
+        shell("dumpsys deviceidle unforce"); shell("dumpsys battery reset"); shell("input keyevent KEYCODE_WAKEUP")
+        back("the phone woke up")
+        assertTrue("did not come back: $lost", lost.isEmpty())
+    }
+
     private fun installed(name: String) = runCatching { context.packageManager.getApplicationInfo(name, 0) }.isSuccess
 
     /** Country and address of the exit to the internet of the shell user; the address is only compared, never written down. */

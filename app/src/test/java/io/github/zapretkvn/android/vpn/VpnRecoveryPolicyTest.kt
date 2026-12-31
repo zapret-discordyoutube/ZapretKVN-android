@@ -21,12 +21,12 @@ class VpnRecoveryPolicyTest {
     fun `a failure on a network without internet waits for Android to confirm the network instead of failing`() {
         // owner 2026-12-19: the connect failed because the network had no internet (a timeout, not NET-101): the app connects by itself once the network works
         assertEquals(
-            VpnRecoveryDecision.AwaitNetwork,
+            VpnRecoveryDecision.RetryAfter(4_000L),   // or at once when Android confirms the network
             VpnRecoveryPolicy.decide(failureCode = "VPN-120", attempt = 0, networkWithoutInternet = true),
         )
         assertEquals(VpnRecoveryDecision.Terminal, VpnRecoveryPolicy.decide(failureCode = "VPN-120", attempt = 0))   // with internet it is the server's failure
-        assertEquals(   // bounded like every other wait
-            VpnRecoveryDecision.Terminal,
+        assertEquals(   // some networks are never confirmed: the pause grows, the VPN does not give up
+            VpnRecoveryDecision.RetryAfter(32_000L),
             VpnRecoveryPolicy.decide(failureCode = "VPN-120", attempt = VpnRecoveryPolicy.MAX_ATTEMPTS, networkWithoutInternet = true),
         )
         assertEquals(   // the portal needs the person
@@ -138,7 +138,7 @@ class VpnRecoveryPolicyTest {
         assertEquals(
             VpnRecoveryDecision.Terminal,
             VpnRecoveryPolicy.decide(
-                failureCode = "NET-101",
+                failureCode = "DNS-101",
                 attempt = VpnRecoveryPolicy.MAX_ATTEMPTS,
             ),
         )
@@ -151,10 +151,30 @@ class VpnRecoveryPolicyTest {
         assertEquals(
             VpnRecoveryDecision.Terminal,
             VpnRecoveryPolicy.decide(
-                failureCode = "NET-101",
+                failureCode = "NET-102",
                 attempt = 0,
                 totalAttempts = VpnRecoveryPolicy.MAX_TOTAL_ATTEMPTS,
             ),
         )
+    }
+
+    /** The emulator on 2026-12-31: the network came back for two seconds, the start found no server without a network, and VPN-200 ended the VPN for good. */
+    @Test
+    fun `without a network every failure waits for one, however often it happened`() {
+        listOf("VPN-200", "VPN-120", "DNS-200", "NET-101", "", "SRV-100").forEach { code ->
+            assertEquals(code, VpnRecoveryDecision.AwaitNetwork, VpnRecoveryPolicy.decide(failureCode = code, attempt = 3, totalAttempts = 40, noNetwork = true))
+        }
+        assertEquals(VpnRecoveryDecision.Terminal, VpnRecoveryPolicy.decide(failureCode = "CFG-120", attempt = 0, noNetwork = true))
+    }
+
+    @Test
+    fun `a VPN that has worked is tried again after a growing pause and never given up`() {
+        val pauses = (0..9).map { VpnRecoveryPolicy.decide(failureCode = "VPN-200", attempt = it, workedBefore = true) as VpnRecoveryDecision.RetryAfter }
+        assertEquals(listOf(4L, 8, 16, 32, 64, 128, 256, 300, 300, 300), pauses.map { it.delayMillis / 1_000 })
+        assertEquals("a slow DNS is asked again soon", VpnRecoveryDecision.RetryAfter(1_000L), VpnRecoveryPolicy.decide(failureCode = "DNS-200", attempt = 0, workedBefore = true))
+        listOf("CFG-101", "CFG-121", "VPN-101").forEach { code ->
+            assertEquals(code, VpnRecoveryDecision.Terminal, VpnRecoveryPolicy.decide(failureCode = code, attempt = 0, workedBefore = true))
+        }
+        assertEquals("the portal is over once the person has signed in", VpnRecoveryDecision.RetryAfter(4_000L), VpnRecoveryPolicy.decide(failureCode = "NET-110", attempt = 0, workedBefore = true))
     }
 }

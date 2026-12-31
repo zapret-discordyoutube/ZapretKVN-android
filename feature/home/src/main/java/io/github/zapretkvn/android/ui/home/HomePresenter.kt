@@ -199,7 +199,7 @@ fun homeHeadline(stage: HomeStage, input: HomeInput): HomeHeadline {
             val state = input.vpnState as VpnConnectionState.Reconnecting
             HomeHeadline(
                 "Восстанавливаем связь",
-                "${state.message} · попытка ${state.attempt} из ${state.maxAttempts}",
+                "${state.message} · попытка ${state.attempt}" + if (state.maxAttempts > 0) " из ${state.maxAttempts}" else "",
             )
         }
         HomeStage.Stopping -> HomeHeadline("Отключаемся…", "Закрываем соединение.")

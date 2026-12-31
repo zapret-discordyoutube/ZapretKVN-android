@@ -12,6 +12,7 @@ import io.github.zapretkvn.networkbootstrap.BootstrapFailureException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -36,6 +37,10 @@ internal class RecoveryCoordinator(
     private var attemptNetworkIdentity: String? = null
     private var job: Job? = null
 
+    /** The VPN of this service worked and the person has not switched it off: it is brought back until it works again. */
+    var workedBefore = false
+        private set
+
     val active: Boolean get() = job?.isActive == true
 
     /** Сеть, на которой началась текущая попытка подключения. */
@@ -48,16 +53,27 @@ internal class RecoveryCoordinator(
         totalAttempts = 0
     }
 
+    fun onSessionUp() {
+        workedBefore = true
+        resetCounters()
+    }
+
+    /** A new start of the person, a stop, a final error. */
+    fun forgetSession() {
+        workedBefore = false
+        resetCounters()
+    }
+
     fun cancel() {
         job?.cancel()
         job = null
     }
 
     /**
-     * Сеть есть, но Android не подтвердил в ней интернет: отказ в ней — не вина сервера,
+     * Сети нет вовсе или Android не подтвердил в ней интернет: отказ — не вина сервера,
      * поэтому ни замена сервера, ни финальная ошибка (решение владельца 2026-12-19).
      */
-    fun networkWithoutInternet(): Boolean = monitor().current.let { it.network != null && !it.validated && !it.captivePortal }
+    fun networkWithoutInternet(): Boolean = monitor().current.let { it.network == null || !it.validated && !it.captivePortal }
 
     fun decide(profileId: String, failure: VpnConnectionState.Error): VpnRecoveryDecision {
         if (ops.stopInProgress || profileId.isBlank()) return VpnRecoveryDecision.Terminal
@@ -68,7 +84,9 @@ internal class RecoveryCoordinator(
             attempt = attempt,
             totalAttempts = totalAttempts,
             networkChangedDuringAttempt = startedOn != null && startedOn != now.identity,
-            networkWithoutInternet = now.network != null && !now.validated && !now.captivePortal,   // = networkWithoutInternet(), read once with the identity
+            networkWithoutInternet = now.network != null && !now.validated && !now.captivePortal,
+            noNetwork = now.network == null,
+            workedBefore = workedBefore,
         )
     }
 
@@ -85,8 +103,9 @@ internal class RecoveryCoordinator(
     ) {
         attempt += 1
         totalAttempts += 1
-        val attemptNumber = attempt
+        val attemptNumber = if (workedBefore) totalAttempts else attempt
         val failedOn = attemptNetworkIdentity
+        val failedIn = monitor().current
         ops.phase = RuntimePhase.Recovering
         controller.publishRecoverableFailure(token, failure)
         cancel()
@@ -95,7 +114,7 @@ internal class RecoveryCoordinator(
                 publishRecovering(token, profileId, updaterRouting, failure,
                     "Повтор подключения через ${decision.delayMillis / 1_000} с", attemptNumber)
                 host.showForeground(ForegroundState.Retrying)
-                delay(decision.delayMillis)
+                pauseUntilTheNetworkChanges(decision.delayMillis, failedIn)
             }
             if (!monitor().current.isSettledForConnect()) {
                 publishRecovering(token, profileId, updaterRouting, failure, "Ожидание сети Android", attemptNumber)
@@ -104,6 +123,17 @@ internal class RecoveryCoordinator(
             val ready = awaitRecoveryNetwork()
             postToActor { onDue(token, profileId, updaterRouting, failedOn, ready.identity) }
         }
+    }
+
+    /** The pause between two tries; another network, or the internet confirmed in this one, ends it at once. */
+    private suspend fun pauseUntilTheNetworkChanges(millis: Long, failedIn: UnderlyingNetworkState) = coroutineScope {
+        val pause = launch { delay(millis) }
+        val watch = monitor().observe { now ->
+            val better = now.network != null &&
+                (now.identity != failedIn.identity || now.validated && !failedIn.validated || failedIn.captivePortal && !now.captivePortal)
+            if (better) pause.cancel()
+        }
+        try { pause.join() } finally { watch.close() }
     }
 
     private fun onDue(
@@ -166,7 +196,7 @@ internal class RecoveryCoordinator(
                 message = message,
                 code = failure.code,
                 attempt = attempt,
-                maxAttempts = VpnRecoveryPolicy.MAX_ATTEMPTS,
+                maxAttempts = if (workedBefore) 0 else VpnRecoveryPolicy.MAX_ATTEMPTS,
                 updaterRouting = updaterRouting,
             ),
         )
