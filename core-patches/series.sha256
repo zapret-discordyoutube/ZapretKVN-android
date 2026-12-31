@@ -74,3 +74,4 @@ efa206f731d1f9fa0cf53c0a4d4e54d57e63063161d8f4bd970dedaf2a7b90f1  core-patches/0
 e55659b48e5e347ddd2739aa80ea1858542ff0d6046acb884ac208fb6ff06861  core-patches/0074-packets-to-a-silent-address-are-refused.patch
 8829dad87e74b43b6b53e099d0b69b5df49cb75b16337c0ed084bbc694ba9ed7  core-patches/0075-dial-race-goes-on-for-longer.patch
 aa2ba14ec8cdb833ef90e01e1fcd4ca95dc5695f78ebe3e9b9c94ba483e92f05  core-patches/0076-the-name-of-an-address-outlives-a-stale-answer.patch
+f4191d26343ba43b0d33b9686201377f10aa803950ba52fdb85df87a45504e77  core-patches/0077-the-first-word-of-an-entry.patch

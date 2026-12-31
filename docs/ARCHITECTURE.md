@@ -1108,6 +1108,20 @@ has its own gate (0042, 0046).
   the server vanished while the program waited for an answer, Xray closes them after 5 to 10 minutes (seen between 540 and 590 s: its idle timer looks once in 300 s), and the gate closes the longest quiet one earlier when all places are taken.
   A shorter idle limit is refused on purpose: push channels stay quiet for minutes, closing them would make more connections, not fewer.
 
+## The first word of an entry (core patch 0077, since 0.7.50)
+
+The server side, 2026-12-31: of 4751 clean starts in three days no report said when the entry had first answered, so «the attempt never reached the
+entry» and «it reached it and vanished» looked the same. The field `entry_answer_ms` was in the contract (schema 7) and nobody filled it.
+
+- What it is: the first byte (a packet for UDP) from the server of the line, counted from the beginning of the check of this attempt, on any
+  connection, one kept from before included. Written for a failure too. **Absent = nothing came.** Before 0.7.50 an absent field meant nothing.
+- Where it is taken: `common/entryanswer` in the core, called by the reads of the native cores: Xray (VLESS, VMess, Trojan, UDP transports too),
+  the forwarder of Naive, the packet socket of Hysteria and of WireGuard/AmneziaWG; for the protocols of sing-box itself by the server gate, at the
+  address. After the first byte it costs one load per read; nothing runs by itself.
+- The app: `CoreSession.watchEntry` at the beginning of `SessionHealthVerifier.verify`, `entryAnswerMillis` when the attempt ends; one line in the
+  runtime log. Measured with a real VLESS line: the entry after 890 ms and the site after 1461 ms, the next request 203 and 212 ms.
+- It does not say whether the SYN or the answer was lost.
+
 ## Lines only the person may choose
 
 The line «🇷🇺 Сайты РФ · <вход>» (owner 2026-12-27) has a Russian exit without any bypass: banks and state sites open there, YouTube and ChatGPT do not. For a person in Russia it is the fastest one by the ping, so the app never takes it by itself.

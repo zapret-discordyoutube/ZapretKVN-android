@@ -401,6 +401,18 @@ internal class CoreSession(
      */
     fun naiveServerAnswered(tag: String): Boolean = runCatching { server?.naiveServerAnsweredBy(tag) }.getOrNull() == true
 
+    /**
+     * Begins to wait for the first byte from the server of the line [tag] (core patch 0077); [address] is its `host:port`, needed for the
+     * protocols of sing-box itself.
+     */
+    fun watchEntry(tag: String, address: String) {
+        runCatching { server?.watchEntry(tag, address) }
+    }
+
+    /** How long after [watchEntry] that byte came; null: nothing came. */
+    fun entryAnswerMillis(tag: String, address: String): Long? =
+        runCatching { server?.entryAnswer(tag, address) }.getOrNull()?.takeIf { it >= 0 }
+
     /** Who uses the VPN through one inbound of the home share: the core's JSON (core patch 0047), "" when it cannot say. */
     fun inboundDevices(inbound: String): String =
         if (closing.get()) "" else runCatching { server?.inboundDevices(inbound) }.getOrNull().orEmpty()

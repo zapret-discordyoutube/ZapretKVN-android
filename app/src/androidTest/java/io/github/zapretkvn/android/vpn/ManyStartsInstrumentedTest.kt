@@ -27,7 +27,8 @@ import org.junit.runner.RunWith
 /**
  * Many starts in a row on real lines (field, a week to 2026-12-29: 29 % of the failed Android starts ended at 4.8-7 s, the app's own limit). The files
  * /data/local/tmp/kvn-reach-*, one subscription body each, name the lines; kvn-starts says how many starts of each file. A file whose name ends in
- * «dead» begins with a line that never answers: the start has to go on to the next one. No name of a server is printed.
+ * «dead» begins with a line that never answers: the start has to go on to the next one. A file may also be an AmneziaWG config. No name of a server is
+ * printed. The runtime log of the run says when the entry of each line sent its first byte (docs/ARCHITECTURE.md, «The first word of an entry»).
  */
 @RunWith(AndroidJUnit4::class)
 class ManyStartsInstrumentedTest {
@@ -68,11 +69,15 @@ class ManyStartsInstrumentedTest {
         val wrong = mutableListOf<String>()
         for (file in files) {
             val body = shell("cat /data/local/tmp/$file")
-            val text = if ("://" in body) body else String(android.util.Base64.decode(body, android.util.Base64.DEFAULT))
-            val servers = (ImportParser.parse(text, ProfileSource.Subscription) as ImportCandidate.Managed).servers
+            val text = if ("://" in body || "[Interface]" in body) body else String(android.util.Base64.decode(body, android.util.Base64.DEFAULT))
+            val json = when (val lines = ImportParser.parse(text, ProfileSource.Subscription)) {
+                is ImportCandidate.Managed -> ManagedProfileFactory.subscription(lines.servers)
+                is ImportCandidate.WireGuard -> lines.json
+                is ImportCandidate.RawJson -> lines.json
+            }
             val dead = file.endsWith("dead")
             repeat(count) { number ->
-                val profile = container.profileStore.create("starts $file $number", ManagedProfileFactory.subscription(servers), ProfileSource.RawJson)
+                val profile = container.profileStore.create("starts $file $number", json, ProfileSource.RawJson)
                 container.uiSettingsStore.setActiveProfile(profile.id)
                 val chosen = selected(profile.id)
                 val from = SystemClock.elapsedRealtime()

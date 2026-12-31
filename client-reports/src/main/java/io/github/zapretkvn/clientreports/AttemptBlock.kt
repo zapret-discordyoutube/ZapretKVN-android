@@ -16,7 +16,7 @@ data class AttemptBlock(
     /** `user`: the button; `switch`: a server chosen in a running connection; `restart`: the app began again; `fallback`: a spare line of a start; `failover`: a change by the app; `session`: no attempt, a line died. */
     val trigger: String = "",
     val limitMs: Long? = null,
-    /** The first byte from the entry, from the beginning of the check. */
+    /** The first byte (or packet) from the entry, from the beginning of the check; since 0.7.50, for every protocol. Absent: nothing came. */
     val entryAnswerMs: Long? = null,
     /** The first byte through the exit. */
     val firstDataMs: Long? = null,
