@@ -21,7 +21,9 @@ import kotlinx.serialization.json.put
  * How a break of the line ended, as the person reads it. [OwnNetwork] only with a proof: the system said there is no network, or nothing past the VPN
  * answered either (owner's rule: nobody is blamed without one).
  */
-enum class BreakEnd { Unknown, CameBack, OtherServer, OwnNetwork, Reconnected, SwitchedOff }
+enum class BreakEnd(/** The word of the contract `complaint` schema 2. */ val code: String) {
+    Unknown("unknown"), CameBack("back"), OtherServer("other_server"), OwnNetwork("own_network"), Reconnected("reconnected"), SwitchedOff("off"),
+}
 
 /** One break: when it began, how long it was, on which server, how it ended and where the app went. */
 data class LineBreak(val atMillis: Long, val seconds: Double, val server: String, val end: BreakEnd, val to: String = "") {
@@ -34,7 +36,8 @@ data class LineBreak(val atMillis: Long, val seconds: Double, val server: String
  * is put in by the app, and the two are one when they overlap. The same rules as Windows `BreakHistory`.
  */
 class BreakHistory(private val file: File, private val zone: () -> ZoneId = ZoneId::systemDefault) {
-    data class Day(val short: Int, val watchedSeconds: Double)
+    /** [byLine]: whose the short pauses were; the days before 0.8.3 do not say it. */
+    data class Day(val short: Int, val watchedSeconds: Double, val byLine: Map<String, Int> = emptyMap())
 
     private val breaks = ArrayList<LineBreak>()
     private val days = LinkedHashMap<String, Day>()
@@ -50,7 +53,7 @@ class BreakHistory(private val file: File, private val zone: () -> ZoneId = Zone
             }
             (root["days"] as JsonObject).forEach { (day, value) ->
                 val o = value as JsonObject
-                days[day] = Day((o["short"] as? JsonPrimitive)?.intOrNull ?: 0, (o["watched"] as? JsonPrimitive)?.doubleOrNull ?: 0.0)
+                days[day] = Day((o["short"] as? JsonPrimitive)?.intOrNull ?: 0, (o["watched"] as? JsonPrimitive)?.doubleOrNull ?: 0.0, (o["by"] as? JsonObject)?.mapValues { (it.value as? JsonPrimitive)?.intOrNull ?: 0 }.orEmpty())
             }
         }
     }
@@ -74,11 +77,12 @@ class BreakHistory(private val file: File, private val zone: () -> ZoneId = Zone
 
     /** The short pauses and the seconds something was sent in, by the day of the person. */
     @Synchronized
-    fun addDay(nowMillis: Long, shortPauses: Int, watchedSeconds: Double) {
+    fun addDay(nowMillis: Long, shortPauses: Int, watchedSeconds: Double, server: String) {
         if (shortPauses <= 0 && watchedSeconds <= 0) return
         val day = day(nowMillis).toString()
         val was = days[day] ?: Day(0, 0.0)
-        days[day] = Day(was.short + shortPauses, was.watchedSeconds + watchedSeconds)
+        val byLine = if (shortPauses > 0) was.byLine + (server to (was.byLine[server] ?: 0) + shortPauses) else was.byLine
+        days[day] = Day(was.short + shortPauses, was.watchedSeconds + watchedSeconds, byLine)
         trim(nowMillis)
         save()
     }
@@ -89,6 +93,14 @@ class BreakHistory(private val file: File, private val zone: () -> ZoneId = Zone
 
     @Synchronized
     fun shortSince(fromMillis: Long): Int = day(fromMillis).toString().let { from -> days.filterKeys { it >= from }.values.sumOf(Day::short) }
+
+    /** The short pauses of one line; null = some day does not say whose they were. */
+    @Synchronized
+    fun shortOf(fromMillis: Long, server: String): Int? {
+        val from = day(fromMillis).toString()
+        val told = days.filterKeys { it >= from }.values
+        return if (told.any { it.short != it.byLine.values.sum() }) null else told.sumOf { it.byLine[server] ?: 0 }
+    }
 
     private fun day(millis: Long): LocalDate = Instant.ofEpochMilli(millis).atZone(zone()).toLocalDate()
 
@@ -104,7 +116,7 @@ class BreakHistory(private val file: File, private val zone: () -> ZoneId = Zone
         val json = buildJsonObject {
             put("v", 1)
             put("breaks", buildJsonArray { breaks.forEach { b -> add(buildJsonObject { put("at", b.atMillis); put("s", b.seconds); put("server", b.server); put("end", b.end.name); if (b.to.isNotEmpty()) put("to", b.to) }) } })
-            put("days", buildJsonObject { days.forEach { (day, d) -> put(day, buildJsonObject { put("short", d.short); put("watched", d.watchedSeconds) }) } })
+            put("days", buildJsonObject { days.forEach { (day, d) -> put(day, buildJsonObject { put("short", d.short); put("watched", d.watchedSeconds); if (d.byLine.isNotEmpty()) put("by", buildJsonObject { d.byLine.forEach { (line, n) -> put(line, n) } }) }) } })
         }
         try {
             file.parentFile?.mkdirs()

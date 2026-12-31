@@ -1,9 +1,11 @@
 package io.github.zapretkvn.clientreports
 
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.longOrNull
@@ -27,8 +29,14 @@ enum class ComplaintResource(val code: String, val word: String) {
     Other("other", "Другое"),
 }
 
+/** One break of the person's own history as it goes with a complaint: no name of a server, a site or a program. */
+data class ComplaintBreak(val atMillis: Long, val seconds: Int, val end: BreakEnd) {
+    val valid: Boolean get() = atMillis > 0 && seconds in 5..86_400
+}
+
 /**
- * The person's own complaint about one of our lines. Contract `complaint` schema 1 (c_xfrbtpryge, 2026-12-25). [words] is only
+ * The person's own complaint about one of our lines. Contract `complaint` schema 1 (c_xfrbtpryge, 2026-12-25); with [breaks] it is
+ * schema 2 (c_m0ioo1n8ee, live since 2027-01-01 00:08 MSK): the history the person sent by «Отправить в поддержку». [words] is only
  * what the person typed for «Другое», cleaned by [cleanWords]: a control or an invisible character makes the intake refuse the
  * whole batch. Kept on disk until it is sent. Same rules as Windows `Complaint.cs`.
  */
@@ -49,17 +57,22 @@ data class ComplaintRecord(
     val appVersion: String,
     /** The network of the minute of the complaint ([NetworkToken]); "" = not known. */
     val networkToken: String = "",
+    /** The breaks of this line, newest first; null = not sent. */
+    val breaks: List<ComplaintBreak>? = null,
+    /** The pauses of 2 to 5 seconds of this line in 30 days; null = not known. */
+    val shortPauses: Int? = null,
 ) : LineFactRecord {
     override val kind: String get() = KIND
 
     val valid: Boolean
         get() = ClientReportContract.isReportId(reportId) && (problem == ComplaintProblem.Resource) == (resource != null) &&
             (words.isEmpty() || resource == ComplaintResource.Other && words == cleanWords(words)) &&
-            (pingMillis ?: 1) > 0 && (speedKbit ?: 1) > 0 && (networkType.isEmpty() || networkType in ClientReportContract.NETWORK_TYPES)
+            (pingMillis ?: 1) > 0 && (speedKbit ?: 1) > 0 && (networkType.isEmpty() || networkType in ClientReportContract.NETWORK_TYPES) &&
+            (breaks == null || breaks.size <= MAX_BREAKS && breaks.all { it.valid }) && (shortPauses == null || breaks != null && shortPauses in 0..100_000)
 
     override fun json(installId: String, appName: String, platform: String, sentVia: String, clockOffsetMillis: Long): JsonObject = buildJsonObject {
         put("kind", KIND)
-        put("schema", SCHEMA)
+        put("schema", if (breaks == null) SCHEMA else SCHEMA_WITH_BREAKS)
         put("install_id", installId)
         put("report_id", reportId)
         put("app", buildJsonObject { put("name", appName); put("version", appVersion); put("platform", platform) })
@@ -77,6 +90,10 @@ data class ComplaintRecord(
         speedKbit?.let { put("speed_kbit", it) }
         if (keyFp.isNotEmpty()) put("key_fp", keyFp)
         if (networkType.isNotEmpty()) put("network_type", networkType)
+        breaks?.let { all ->
+            put("breaks", buildJsonArray { all.forEach { b -> add(buildJsonObject { put("at", ClientReportJson.isoUtc(b.atMillis + clockOffsetMillis)); put("s", b.seconds); put("end", b.end.code) }) } })
+        }
+        shortPauses?.let { put("short_30d", it) }
     }
 
     /** One row of the queue file. */
@@ -96,11 +113,15 @@ data class ComplaintRecord(
         put("net", networkType)
         put("version", appVersion)
         put("token", networkToken)
+        breaks?.let { all -> put("breaks", buildJsonArray { all.forEach { b -> add(buildJsonObject { put("at", b.atMillis); put("s", b.seconds); put("end", b.end.code) }) } }) }
+        shortPauses?.let { put("short", it) }
     }.toString()
 
     companion object {
         const val KIND = "complaint"
         const val SCHEMA = 1
+        const val SCHEMA_WITH_BREAKS = 2
+        const val MAX_BREAKS = 50
         const val MAX_WORDS = 100
 
         /** One line of at most [MAX_WORDS] characters without control and invisible ones (the joiner of composed emoji too); "" = nothing was typed. */
@@ -140,6 +161,11 @@ data class ComplaintRecord(
                 networkType = text("net"),
                 appVersion = text("version"),
                 networkToken = text("token").takeIf(ClientReportContract::isNetworkToken).orEmpty(),
+                breaks = (o["breaks"] as? JsonArray)?.map { item ->
+                    val b = item as JsonObject
+                    ComplaintBreak((b["at"] as JsonPrimitive).longOrNull!!, (b["s"] as JsonPrimitive).intOrNull!!, BreakEnd.entries.first { it.code == (b["end"] as JsonPrimitive).content })
+                },
+                shortPauses = (o["short"] as? JsonPrimitive)?.intOrNull,
             )
         }.getOrNull()?.takeIf { it.valid }
     }

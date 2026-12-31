@@ -1,5 +1,7 @@
 package io.github.zapretkvn.android.clientreports
 
+import io.github.zapretkvn.clientreports.BreakEnd
+import io.github.zapretkvn.clientreports.ComplaintBreak
 import io.github.zapretkvn.clientreports.ComplaintProblem
 import io.github.zapretkvn.clientreports.ComplaintResource
 import io.github.zapretkvn.clientreports.ComplaintState
@@ -119,6 +121,26 @@ class ComplaintSendTest {
         val refused = reporter.say(ComplaintProblem.Slow)
         assertEquals(ComplaintState.Refused, reporter.complaintState.value[refused])
         assertFalse(File(folder.root, "complaints.jsonl").exists())
+    }
+
+    /** The breaks of the hour probe of 2026-12-31; contract `complaint` schema 2 (c_m0ioo1n8ee). */
+    @Test
+    fun `the history of breaks goes with one complaint for a line of ours and survives a restart`() {
+        online = false
+        val eve = 1_798_733_733_000L
+        val breaks = listOf(ComplaintBreak(eve, 80, BreakEnd.OtherServer), ComplaintBreak(eve - 4_380_000, 7, BreakEnd.CameBack))
+        val first = reporter()
+        val ids = first.sendBreaks(listOf(BreaksOfLine(TAG, "vless", breaks, 11, connected = true), BreaksOfLine("чужой", "vless", breaks, 1, connected = false)))
+        assertEquals(ComplaintState.Waiting, first.complaintState.value[ids.single()])
+        online = true
+        reporter().flush()
+        val record = sent.single()
+        assertEquals("2", record.getValue("schema").jsonPrimitive.content)
+        assertEquals("losing", record.getValue("problem").jsonPrimitive.content)
+        assertEquals("11", record.getValue("short_30d").jsonPrimitive.content)
+        assertEquals("""[{"at":"2026-12-31T16:15:33Z","s":80,"end":"other_server"},{"at":"2026-12-31T15:02:33Z","s":7,"end":"back"}]""", record.getValue("breaks").toString())
+        assertEquals("a complaint without the history keeps its form", "1", reporter().let { it.say(ComplaintProblem.Slow); sent.last().getValue("schema").jsonPrimitive.content })
+        assertFalse("breaks" in sent.last())
     }
 
     @Test

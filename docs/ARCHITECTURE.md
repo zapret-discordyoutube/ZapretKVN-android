@@ -1174,7 +1174,21 @@ Owner 2026-12-31: «Связь рвать ни в коем случае нель
 Owner 2026-12-31: «чтобы и запрет квн … всё это хранило и показывало у себя». `BreakHistory` keeps thirty days on the phone: breaks of 5 s and more one by one, those of 2 to 5 s
 as a number of the day. The core tells each long break with its moment (core patch 0084, `each` in the report of `linepause`, taken once a minute as before); a server the app
 left is joined to the same break. «Пропал ваш интернет» only with a proof (nothing past the VPN answered either), otherwise «Причина неизвестна». Quality is the service's word
-alone (`quality` in GET /v1/lines, `LineQuality`): people with a break of 100, never breaks an hour; older than an hour = «нет свежих данных». Nothing of the history is sent.
+alone (`quality` in GET /v1/lines, `LineQuality`): people with a break of 100, never breaks an hour; older than an hour = «нет свежих данных».
+
+The history leaves the phone only by the button «Отправить в поддержку» under the list (0.8.3): `breaksToSend` makes one complaint «Теряет соединение» for each line of ours, ten at
+most, without a line where only the network of the person was missing; the form is in `docs/CLIENT_REPORTS.md`. The short pauses are kept by line since 0.8.3; a day of an older version
+does not say whose they were, then `short_30d` is absent («not known»).
+
+## IPv4 only for apps without a restart (`AppsIpv4Mode`, 0.8.3)
+
+Owner 2026-12-31: a live connection is never cut by us. A session that began on a server with IPv6 and moved to one without it (by hand, by a planned move away from a server that restarts,
+by the wish of the service, by a dead line) was started again right after the move, because its DNS went on giving IPv6 addresses. Now both forms stand in the runtime config from the
+beginning: «no AAAA» as the first DNS rule and the refusal of public IPv6, both with `clash_mode: kvn-ipv4`. `ensureIpv4Policy` gives the core one command (`setClashMode`), which closes no
+connection and clears the DNS cache; on the way back the mode is `Rule` again. A profile with a DNS of its own («From JSON») keeps it
+word for word and gets only the route half, exactly what the restart changed there. The core keeps its mode on the disk, so every session says its mode once at the start. Not prepared, so the
+move stays a restart: a profile with `clash_mode` rules or a `default_mode` of its own, our DNS with rules that hold the core's old mode (`DnsRuleStrategy.newMode`). Proof on real servers:
+`aMoveToAServerWithoutIpv6RestartsNothing`. Windows: `Ipv6Refusal.Prepare`, `ConnectionService.TellFamilyAsync`.
 
 ## Short breaks of a line (`line_pauses`, core patch 0081)
 

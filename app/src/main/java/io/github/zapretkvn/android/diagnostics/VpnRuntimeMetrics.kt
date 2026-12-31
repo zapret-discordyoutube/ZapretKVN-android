@@ -129,6 +129,16 @@ internal object VpnTestHooks {
     private val nextLivenessAlive = AtomicReference<Boolean?>(null)
     private val nextSwitchVerificationSuccess = AtomicBoolean(false)
 
+    private val familyOf = AtomicReference<((String) -> Boolean)?>(null)
+
+    /** Which servers carry IPv6, by tag, and a network that has it: an emulator has none. null = the real rows again. */
+    fun rowsWithIpv6(rows: ((tag: String) -> Boolean)?) {
+        check(BuildConfig.DEBUG)
+        familyOf.set(rows)
+    }
+
+    fun rowIpv6(): ((String) -> Boolean)? = if (BuildConfig.DEBUG) familyOf.get() else null
+
     /** Следующая проверка кандидата после переключения селектора считается успешной. */
     fun succeedNextSwitchVerification() {
         check(BuildConfig.DEBUG)

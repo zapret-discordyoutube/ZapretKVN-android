@@ -105,6 +105,8 @@ internal class CoreSession(
     val appsFamily: String = "auto",
     /** Whether the DNS of this session already hands apps IPv4 answers only (the switch, or a naive line, see NaiveIpv4Policy). */
     val dnsIpv4Applied: Boolean = false,
+    /** The running core can be told «IPv4 only for apps» without a restart ([io.github.zapretkvn.android.config.AppsIpv4Mode]). */
+    val ipv4ModeReady: Boolean = false,
     /** The Tailscale node runs inside this core. */
     val tailnetOn: Boolean = false,
 ) : AutoCloseable {
@@ -860,6 +862,39 @@ internal class CoreSession(
      * не нужен.
      */
     fun groupClient(): CommandClient? = groupClient
+
+    @Volatile private var ipv4Wanted = false
+    /** null = the core may still be in the mode of the last session. */
+    private var ipv4Told: Boolean? = null
+    private val ipv4Lock = kotlinx.coroutines.sync.Mutex()
+
+    /** The active server has no IPv6 ([ipv4Only]) or has it again: one command to the core, no connection is touched. True = something changes. */
+    fun tellAppsFamily(ipv4Only: Boolean): Boolean {
+        if (!ipv4ModeReady || ipv4Wanted == ipv4Only) return false
+        ipv4Wanted = ipv4Only
+        sayAppsFamily()
+        return true
+    }
+
+    /** After the group client is connected, and at every change. */
+    fun sayAppsFamily() {
+        if (!ipv4ModeReady) return
+        scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            ipv4Lock.lock()
+            try {
+                val wanted = ipv4Wanted
+                if (wanted == ipv4Told) return@launch
+                val client = groupClient ?: return@launch
+                client.setClashMode(if (wanted) io.github.zapretkvn.android.config.AppsIpv4Mode.IPV4 else io.github.zapretkvn.android.config.AppsIpv4Mode.PLAIN)
+                ipv4Told = wanted
+            } catch (error: Exception) {
+                if (error is kotlinx.coroutines.CancellationException) throw error
+                RuntimeLog.app(5, "адреса для приложений: ядро не сменило режим (${error.javaClass.simpleName})")
+            } finally {
+                ipv4Lock.unlock()
+            }
+        }
+    }
 
     fun attachNetworkObserver(candidate: AutoCloseable) {
         val accepted = synchronized(resourceLock) {

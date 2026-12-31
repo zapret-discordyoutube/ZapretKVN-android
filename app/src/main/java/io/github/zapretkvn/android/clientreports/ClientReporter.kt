@@ -963,14 +963,35 @@ internal class ClientReporter(
             words = if (resource == ComplaintResource.Other) ComplaintRecord.cleanWords(words) else "",
             connected = connected, pingMillis = pingMillis?.takeIf { it > 0 }, speedKbit = speedKbit?.takeIf { it > 0 }, appVersion = app.version,
         )
-        if (!record.valid) return null
-        setComplaint(record.reportId, ComplaintState.Sending)
+        return keepComplaints(listOf(tag to record), "жалоба на сервер записана: ${problem.code}${resource?.let { "/" + it.code }.orEmpty()}").singleOrNull()
+    }
+
+    override fun sendBreaks(lines: List<BreaksOfLine>): List<String> {
+        if (!enabled || !ReportChecks.lineMarksLive) return emptyList()
+        val at = now()
+        val records = lines.mapNotNull { line ->
+            val ref = serverIds.lookup(line.tag, line.outboundType) ?: return@mapNotNull null
+            line.tag to ComplaintRecord(
+                reportId = ClientReportContract.newReportId(), line = ref, observedAtMillis = at, problem = ComplaintProblem.Losing, connected = line.connected,
+                appVersion = app.version, breaks = line.breaks.take(ComplaintRecord.MAX_BREAKS), shortPauses = line.shortPauses,
+            )
+        }
+        return keepComplaints(records, "история обрывов записана для отправки, серверов: ${records.size}")
+    }
+
+    /** On disk first, then sent. The ids of those that fit the contract. */
+    private fun keepComplaints(asked: List<Pair<String, ComplaintRecord>>, told: String): List<String> {
+        val records = asked.filter { it.second.valid }
+        if (records.isEmpty()) return emptyList()
+        records.forEach { setComplaint(it.second.reportId, ComplaintState.Sending) }
         scope.launch {
             runCatching {
                 val network = runCatching { context().cleaned().networkType }.getOrNull().orEmpty()
-                val key = runCatching { keyOf(tag) }.getOrDefault("")
-                complaints.add(record.copy(keyFp = key, networkType = network, networkToken = tokens.current(networkKey(), at)))
-                log("client-report: жалоба на сервер записана: ${problem.code}${resource?.let { "/" + it.code }.orEmpty()}")
+                records.forEach { (tag, record) ->
+                    val key = runCatching { keyOf(tag) }.getOrDefault("")
+                    complaints.add(record.copy(keyFp = key, networkType = network, networkToken = tokens.current(networkKey(), record.observedAtMillis)))
+                }
+                log("client-report: $told")
                 flushing.lock()
                 try {
                     flushComplaints()
@@ -979,9 +1000,9 @@ internal class ClientReporter(
                 }
             }.onFailure { log("client-report: жалоба не отправлена: ${it.javaClass.simpleName}") }
             // Still waiting: it is on disk and goes with the next connection.
-            if (complaintStates.value[record.reportId] == ComplaintState.Sending) setComplaint(record.reportId, ComplaintState.Waiting)
+            records.forEach { (_, record) -> if (complaintStates.value[record.reportId] == ComplaintState.Sending) setComplaint(record.reportId, ComplaintState.Waiting) }
         }
-        return record.reportId
+        return records.map { it.second.reportId }
     }
 
     private fun setComplaint(id: String, state: ComplaintState) = complaintStates.update { all -> (all + (id to state)).entries.toList().takeLast(32).associate { it.toPair() } }

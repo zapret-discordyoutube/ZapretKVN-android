@@ -48,6 +48,12 @@ internal object DnsRuleStrategy {
         return JsonObject(root + ("dns" to JsonObject(dns + ("rules" to JsonArray(next)))))
     }
 
+    /** No rule holds the DNS of [root] in the core's old mode: a condition on the query may be added. */
+    fun newMode(root: JsonObject): Boolean {
+        val rules = ((root["dns"] as? JsonObject)?.get("rules") as? JsonArray).orEmpty()
+        return rules.none { it is JsonObject && "strategy" in it || needsOldMode(it) } && domainSetsOnly(root, rules)
+    }
+
     /** True when [element] is the AAAA twin this pass put in front of [rule] (a runtime copy fed back in must not keep it). */
     fun isTwinOf(element: JsonElement, rule: JsonElement?): Boolean {
         val source = rule as? JsonObject ?: return false

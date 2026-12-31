@@ -693,13 +693,20 @@ internal class ServerSwitchCoordinator(
     /**
      * A naive line became the active server while this session's DNS still hands apps IPv6 answers: the naive entries refuse
      * IPv6 destinations and an app does not fall back (field log 2026-11-29). The DNS rules are fixed when the core starts,
-     * so the policy of [NaiveIpv4Policy] needs one restart; the other way round nothing is restarted (IPv4-only is harmless).
+     * but both forms stand in it and the mode of the core chooses ([io.github.zapretkvn.android.config.AppsIpv4Mode], 0.8.3): nothing is restarted and no
+     * connection is cut (owner 2026-12-31). A profile that uses the modes for its own ends still needs one restart; the other way round nothing is
+     * restarted (IPv4-only is harmless).
      */
     private fun ensureIpv4Policy(session: CoreSession, toTag: String) {
         val rowHasIpv6 = AppsFamilyPolicy.rowHasIpv6(session.profileConfig.root, toTag, container.clientReporter.serverIds::lookupRunning, container.rowCaps::hasIpv6)
         // A start on a network without IPv6 already applied IPv4 only (dnsIpv4Applied, returned below), so only the row decides here.
         val needed = AppsFamilyPolicy.ipv4For(session.appsFamily, rowHasIpv6, uplinkIpv6 = true)
-        if (!needed || session.dnsIpv4Applied) return
+        if (session.dnsIpv4Applied) return
+        if (session.ipv4ModeReady) {
+            if (session.tellAppsFamily(needed)) timeline(if (needed) "Сервер ${server(toTag)} без IPv6: приложениям отдаются только адреса IPv4, соединения не прерваны." else "У сервера ${server(toTag)} есть IPv6: приложениям снова отдаются оба вида адресов.")
+            return
+        }
+        if (!needed) return
         timeline("Сервер ${server(toTag)} без IPv6: приложениям отдаются только адреса IPv4, перезапуск VPN.")
         ops.restart(
             profileId = session.profileId,

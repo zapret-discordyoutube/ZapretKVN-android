@@ -151,7 +151,9 @@ tap). The record is `complaint` schema 1 (`Complaint.kt`): the line, the reason,
 its key (`key_fp`, the value of the reports), our last ping and speed if they are younger than an hour, and for «Другое» one typed line cleaned to 100 characters (a control or an invisible
 character would make the intake refuse the batch). It is written to `client-reports/complaints.jsonl` first and leaves the file only when
 the intake took or refused it; made without a network it goes as soon as a network or the VPN comes up (`onNetwork`), not with the next start. It never shares a batch with another
-kind. `ReportChecks.lineMarksLive` turns both on (intake live 2026-12-25 14:48, `/v1/lines` 14:54 MSK).
+kind. With the person's own history of breaks (the button on «Обрывы связи», 0.8.3 / Windows 1.1.2) it is schema 2 (c_m0ioo1n8ee, live 2027-01-01 00:08 MSK): the same record and
+`breaks` (at most 50, newest first: `at` ISO UTC, `s` 5 to 86400, `end` back, other_server, own_network, reconnected, off, unknown; another word refuses the record) and `short_30d`
+(pauses of 2 to 5 s; absent = not known). An ordinary complaint stays schema 1 and carries no history. `ReportChecks.lineMarksLive` turns both on (intake live 2026-12-25 14:48, `/v1/lines` 14:54 MSK).
 By hand against the live service: `KVN_LIVE_LINES=1` / `KVN_LIVE_COMPLAINT=<install id>` with `ServiceLinesLiveTest`. Windows: `Reports/LineMarks.cs`,
 `Reports/Complaint.cs`, `app/core/ComplaintVM.cs`.
 

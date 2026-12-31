@@ -680,6 +680,7 @@ internal class SessionStarter(
                     dnsMode = dnsMode,
                     proxyIpv4Only = dnsIpv4Only,
                     ipv6Reject = dnsIpv4Only,
+                    ipv4ModeReady = !dnsIpv4Only && uiSettings.appsFamily == "auto",
                     // subscriptions load through the VPN first: this app's requests to their hosts are pinned to it (owner 2026-12-03)
                     ownFetchHosts = runCatching {
                         container.subscriptionSourceStore.ids().mapNotNull { id ->
@@ -803,6 +804,7 @@ internal class SessionStarter(
             userIpv4Only = uiSettings.appsFamily == "v4",
             appsFamily = uiSettings.appsFamily,
             dnsIpv4Applied = dnsIpv4Only,
+            ipv4ModeReady = io.github.zapretkvn.android.config.AppsIpv4Mode.ready(runtimeConfig.root),
             tailnetOn = tailnet != null,
         )
         session.startedOverOpenTun = request.overOpenTun
@@ -810,7 +812,7 @@ internal class SessionStarter(
         session.serverCarriesSink = container.clientReporter::onServerCarries   // a server of the person's own that works, no address and no name (owner 2026-12-26)
         session.udpHourSink = container.clientReporter::onUdpHour   // the numbers of UDP over NaiveProxy (owner 2026-12-29)
         session.breaksSink = { line, pauses ->
-            container.breakHistory.addDay(System.currentTimeMillis(), pauses.steps[0], pauses.watchedSeconds.toDouble())
+            container.breakHistory.addDay(System.currentTimeMillis(), pauses.steps[0], pauses.watchedSeconds.toDouble(), line)
             pauses.each.forEach { container.breakHistory.add(io.github.zapretkvn.clientreports.LineBreak(it.fromMillis, it.longMillis / 1000.0, line, it.end)) }
         }
         session.linePausesSink = container.clientReporter::onLinePauses   // the short breaks of a line (owner 2026-12-31)
@@ -893,6 +895,7 @@ internal class SessionStarter(
             )
             session.attachGroupClient(groupClient)
             groupClient.connect()
+            session.sayAppsFamily()
             checkCurrent(token)
             reconcileSelectorSelection(session, groupClient, runtimeConfig)
             checkCurrent(token)
@@ -1288,6 +1291,7 @@ internal class SessionStarter(
     /** Собственный глобальный IPv6 у основной сети (LinkProperties, без зондов); любая ошибка — «нет». */
     private fun uplinkHasIpv6(network: android.net.Network?): Boolean {
         network ?: return false
+        if (VpnTestHooks.rowIpv6() != null) return true
         return runCatching {
             val properties = service.getSystemService(android.net.ConnectivityManager::class.java)
                 ?.getLinkProperties(network) ?: return@runCatching false

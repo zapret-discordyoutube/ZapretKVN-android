@@ -68,6 +68,8 @@ data class RuntimeConfigOptions(
      * The refusal makes it fall back to IPv4 immediately. Private and link-local IPv6 stay allowed.
      */
     val ipv6Reject: Boolean = false,
+    /** Both families now, IPv4 only later without a restart, when the session moves to a server without IPv6 ([AppsIpv4Mode]). */
+    val ipv4ModeReady: Boolean = false,
     /**
      * Hosts of the app's subscriptions (owner 2026-12-03: subscriptions load THROUGH THE VPN first, «it's better this way, safer»).
      * This app's own requests to them are pinned to the VPN before the «Russia directly» rules ([ownFetchRule]); other apps and the
@@ -502,6 +504,7 @@ object RuntimeConfigBuilder {
             privateDnsRoute = options.privateDnsRoute,
             blockQuic = options.blockQuic,
             ipv6Reject = options.ipv6Reject,
+            ipv4ModeReady = options.ipv4ModeReady && !options.ipv6Reject && !options.proxyIpv4Only,
             ownFetchHosts = options.ownFetchHosts,
             slotRoutes = slotRoutes,
             appRoutes = options.appRoutes,
@@ -592,6 +595,7 @@ object RuntimeConfigBuilder {
         privateDnsRoute: PrivateDnsRoute?,
         blockQuic: Boolean,
         ipv6Reject: Boolean = false,
+        ipv4ModeReady: Boolean = false,
         ownFetchHosts: List<String> = emptyList(),
         slotRoutes: List<SlotRouteSpec> = emptyList(),
         appRoutes: List<AppRouteSpec> = emptyList(),
@@ -768,7 +772,8 @@ object RuntimeConfigBuilder {
             blockedPackages.isNotEmpty() ||
             privateDnsRoute != null ||
             blockQuic ||
-            ipv6Reject
+            ipv6Reject ||
+            ipv4ModeReady
         ) {
             val route = (root["route"] as? JsonObject)?.toMutableMap()
                 ?: return invalid("В конфигурации отсутствует route.")
@@ -800,6 +805,7 @@ object RuntimeConfigBuilder {
                 // увело бы UDP 443 к YouTube в туннель (поле 0.5.46: UDP-потоки к googlevideo жили 30-45 с, плеер ждал).
                 if (blockQuic) add(quicRejectRule())
                 if (ipv6Reject) add(ipv6RejectRule())
+                if (ipv4ModeReady) add(AppsIpv4Mode.rejectRule(ipv6RejectRule()))
                 // Слоты (приложения, затем имена, затем адреса) стоят выше общего правила имён и выше пользовательских:
                 // выбранное приложение уходит на сервер своего слота. Само общее правило остаётся запасным.
                 // Services on the main server or past the tunnel (the «Сервисы» tab): after the slots, before the forced names.
@@ -843,7 +849,8 @@ object RuntimeConfigBuilder {
         val nextObject = JsonObject(next).let {
             // «From JSON» keeps the DNS of a profile that has one word for word.
             val ours = mode in MANAGED_DNS_MODES || fromJsonNeedsAndroidFallback
-            if (ours) DnsRuleStrategy.apply(DnsRuleStrategy.keepServerFamilies(it)) else it
+            val ruled = if (ours) DnsRuleStrategy.apply(DnsRuleStrategy.keepServerFamilies(it)) else it
+            if (ipv4ModeReady) AppsIpv4Mode.prepare(ruled, ours) else ruled
         }
         val json = JsonConfig.format(nextObject)
         return RuntimeConfigResult.Ready(json).withConfig(ParsedConfig.of(nextObject, json))
@@ -1358,12 +1365,13 @@ object RuntimeConfigBuilder {
 
     private fun isGeneratedDnsRule(element: JsonElement): Boolean {
         val rule = element as? JsonObject ?: return false
-        return rule.string("server")?.startsWith("zapret-") == true
+        return rule.string("server")?.startsWith("zapret-") == true || AppsIpv4Mode.isOwnRule(rule)
     }
 
     private fun isGeneratedRouteRule(element: JsonElement): Boolean {
         val rule = element as? JsonObject ?: return false
         if (isPrivateDnsRouteRule(rule)) return true
+        if (AppsIpv4Mode.isOwnRule(rule)) return true
         if (ForcedProxyDomains.isForcedRule(rule)) return true
         if (RegionLockedDomains.isOwnRule(rule)) return true
         // Slot rules (docs/SERVICE_SLOTS.md) go to a `zapret-slot-<id>` selector; a rebuild replaces them.

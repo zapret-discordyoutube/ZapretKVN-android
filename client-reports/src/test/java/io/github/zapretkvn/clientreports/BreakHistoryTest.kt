@@ -44,12 +44,17 @@ class BreakHistoryTest {
         val file = File(temp.root, "breaks.json")
         val h = BreakHistory(file) { zone }
         h.add(LineBreak(eve - 30 * day, 9.0, "Playge", BreakEnd.CameBack))
-        h.addDay(eve - 30 * day, 5, 100.0)
+        h.addDay(eve - 30 * day, 5, 100.0, "Playge")
         h.add(LineBreak(eve - 29 * day, 9.0, "Playge", BreakEnd.CameBack))
-        h.addDay(eve, 2, 60.0)
-        h.addDay(eve, 1, 60.0)
+        h.addDay(eve, 2, 60.0, "Playge")
+        h.addDay(eve, 1, 60.0, "Hipolyak")
         assertEquals(1, h.since(0).size)
         assertEquals(3, h.shortSince(eve - 29 * day))
+        assertEquals(listOf(2, 1, 0), listOf("Playge", "Hipolyak", "Playfindep").map { BreakHistory(file) { zone }.shortOf(eve - 29 * day, it) })
+        // the form of 0.8.0 to 0.8.2: nobody knows whose the pauses were
+        file.writeText("""{"v":1,"breaks":[],"days":{"2026-12-31":{"short":11,"watched":9000.0}}}""")
+        assertEquals(11, BreakHistory(file) { zone }.shortSince(eve - 29 * day))
+        assertNull(BreakHistory(file) { zone }.shortOf(eve - 29 * day, "Playge"))
         file.writeText("{spoilt")
         assertTrue(BreakHistory(file) { zone }.since(0).isEmpty())
     }

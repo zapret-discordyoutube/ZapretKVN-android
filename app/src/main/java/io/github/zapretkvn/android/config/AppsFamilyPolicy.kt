@@ -32,6 +32,7 @@ internal object AppsFamilyPolicy {
     ): Boolean {
         val outbound = NaiveIpv4Policy.concrete(root, selectorTag) ?: return false
         val tag = outbound.string("tag") ?: return false
+        io.github.zapretkvn.android.diagnostics.VpnTestHooks.rowIpv6()?.let { return it(tag) }
         val ref = serverIdOf(tag, outbound.string("type")) ?: return false
         return rowHasIpv6(ref.serverId)
     }

@@ -15,7 +15,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
 import io.github.zapretkvn.android.ui.servers.ComplaintChoiceUi
@@ -26,6 +28,7 @@ import io.github.zapretkvn.android.ui.servers.serverRowUi
 import io.github.zapretkvn.android.ui.servers.lineQualityUi
 import io.github.zapretkvn.android.ui.servers.ownBreaksUi
 import io.github.zapretkvn.android.ui.settings.BreaksScreen
+import io.github.zapretkvn.android.ui.settings.breaksAnswer
 import io.github.zapretkvn.android.ui.settings.breaksUi
 import io.github.zapretkvn.clientreports.BreakEnd
 import io.github.zapretkvn.clientreports.BreakHistory
@@ -59,15 +62,18 @@ class BreaksShotsInstrumentedTest {
             LineBreak(now - 25 * hour, 41.0, tag, BreakEnd.OwnNetwork), LineBreak(now - 24 * hour, 12.0, tag, BreakEnd.CameBack), LineBreak(now - 4 * hour, 7.0, tag, BreakEnd.CameBack),
             LineBreak(now - 3 * hour, 80.0, tag, BreakEnd.OtherServer, "Playfindep"),
         ).forEach(history::add)
-        history.addDay(now, 11, 9_000.0)
+        history.addDay(now, 11, 9_000.0, tag)
         val quality = LineQuality("fair", now - 180_000, 7, 24, 48, 0.2, 310, "good")
         var dark by mutableStateOf(false)
         var page by mutableStateOf(0)
         rule.setContent {
             ZapretTheme(darkTheme = dark) {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-                    if (page == 0) {
-                        BreaksScreen(breaksUi(history, LocalDate.now(), ZoneId.systemDefault()), PaddingValues(vertical = 40.dp))
+                    if (page == 0 || page >= 3) {
+                        BreaksScreen(
+                            breaksUi(history, LocalDate.now(), ZoneId.systemDefault()), PaddingValues(vertical = 40.dp),
+                            answer = if (page >= 3) breaksAnswer(listOf(SENT[page - 3])) else null, onSend = {},
+                        )
                     } else {
                         Box(Modifier.padding(top = 48.dp)) {
                             ServerLineSheet(
@@ -79,11 +85,17 @@ class BreaksShotsInstrumentedTest {
                 }
             }
         }
-        for (night in listOf(false, true)) for (n in 0..2) {
+        for (night in listOf(false, true)) for (n in 0..4) {
             dark = night
             page = n
             rule.waitForIdle()
-            File(dir, "${if (night) "dark" else "light"}-${listOf("breaks", "line-quality", "line-quality-none")[n]}.png").outputStream().use { rule.onRoot().captureToImage().asAndroidBitmap().compress(Bitmap.CompressFormat.PNG, 100, it) }
+            if (n == 0 || n >= 3) rule.onNodeWithTag("breaks-screen").performScrollToIndex(10)
+            rule.waitForIdle()
+            File(dir, "${if (night) "dark" else "light"}-${listOf("breaks", "line-quality", "line-quality-none", "breaks-sent", "breaks-waiting")[n]}.png").outputStream().use { rule.onRoot().captureToImage().asAndroidBitmap().compress(Bitmap.CompressFormat.PNG, 100, it) }
         }
+    }
+
+    private companion object {
+        val SENT = listOf(io.github.zapretkvn.clientreports.ComplaintState.Accepted, io.github.zapretkvn.clientreports.ComplaintState.Waiting)
     }
 }

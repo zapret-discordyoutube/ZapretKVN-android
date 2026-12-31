@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -28,6 +29,8 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import io.github.zapretkvn.core.designsystem.Spacing
+import io.github.zapretkvn.core.designsystem.Tone
+import io.github.zapretkvn.core.designsystem.toneColor
 
 @Immutable
 data class BreakLineUi(val moment: String, val length: String, val server: String, val end: String)
@@ -36,9 +39,20 @@ data class BreakLineUi(val moment: String, val length: String, val server: Strin
 @Immutable
 data class BreaksUi(val total: Int, val days: List<Int>, val firstDay: String, val lastDay: String, val facts: List<String>, val lines: List<BreakLineUi>, val note: String)
 
-/** The person's own history of breaks (owner 2026-12-31, the pictures approved): thirty days, on this phone only. */
+/** What became of the history the person sent. */
+@Immutable
+data class BreaksAnswerUi(val title: String, val text: String?, val tone: Tone)
+
+/** The person's own history of breaks (owner 2026-12-31, the pictures approved): thirty days, on this phone until the person sends it. */
 @Composable
-fun BreaksScreen(ui: BreaksUi, contentPadding: PaddingValues) {
+fun BreaksScreen(
+    ui: BreaksUi,
+    contentPadding: PaddingValues,
+    /** null = nothing was sent from this page yet. */
+    answer: BreaksAnswerUi? = null,
+    /** null = no break on a line of our service: there is nobody to send it to. */
+    onSend: (() -> Unit)? = null,
+) {
     LazyColumn(
         modifier = Modifier.testTag("breaks-screen"),
         contentPadding = PaddingValues(start = Spacing.screen, end = Spacing.screen, top = contentPadding.calculateTopPadding() + Spacing.s, bottom = contentPadding.calculateBottomPadding() + Spacing.l),
@@ -74,6 +88,24 @@ fun BreaksScreen(ui: BreaksUi, contentPadding: PaddingValues) {
             }
         }
         item { Text(ui.note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = Spacing.s, vertical = Spacing.m)) }
+        if (answer != null) {
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs), modifier = Modifier.padding(horizontal = Spacing.s).testTag("breaks-answer")) {
+                    Text(answer.title, style = MaterialTheme.typography.titleMedium, color = if (answer.tone == Tone.Neutral) MaterialTheme.colorScheme.onSurface else toneColor(answer.tone))
+                    answer.text?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+                }
+            }
+        } else if (onSend != null) {
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(Spacing.s)) {
+                    Button(onClick = onSend, modifier = Modifier.fillMaxWidth().testTag("breaks-send")) { Text("Отправить в поддержку") }
+                    Text(
+                        "Уйдут время, длительность, сервер и чем кончилось. Сайты и приложения не отправляются.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = Spacing.s),
+                    )
+                }
+            }
+        }
     }
 }
 

@@ -1,6 +1,8 @@
 package io.github.zapretkvn.android.clientreports
 
 import io.github.zapretkvn.android.config.RealSubscription
+import io.github.zapretkvn.clientreports.BreakEnd
+import io.github.zapretkvn.clientreports.ComplaintBreak
 import io.github.zapretkvn.clientreports.ComplaintProblem
 import io.github.zapretkvn.clientreports.ComplaintResource
 import io.github.zapretkvn.clientreports.ComplaintState
@@ -23,6 +25,7 @@ import org.junit.rules.TemporaryFolder
 /**
  * By hand against the live service: the real header of the test person's subscription and the real `/v1/lines` through the app's own code.
  * `KVN_LIVE_LINES=1` only reads; `KVN_LIVE_COMPLAINT=<install id>` also sends ONE complaint: warn the owner of the intake first.
+ * `KVN_LIVE_BREAKS=1` with it: the complaint carries a history of breaks (schema 2).
  */
 class ServiceLinesLiveTest {
     @get:Rule
@@ -55,6 +58,14 @@ class ServiceLinesLiveTest {
         assertTrue("the service speaks about these servers", states.isNotEmpty())
         if (installId.isEmpty()) return
         val tag = tags.first { reporter.lineState(it, "vless") != null }
+        if (System.getenv("KVN_LIVE_BREAKS") == "1") {
+            val now = System.currentTimeMillis()
+            val breaks = listOf(ComplaintBreak(now - 3_600_000, 80, BreakEnd.OtherServer), ComplaintBreak(now - 7_200_000, 7, BreakEnd.CameBack), ComplaintBreak(now - 86_400_000, 41, BreakEnd.OwnNetwork))
+            val sent = reporter.sendBreaks(listOf(BreaksOfLine(tag, "vless", breaks, 11, connected = false))).single()
+            println("LIVE ${said.takeLast(2)} history $sent server ${ids.lookup(tag, "vless")}")
+            assertEquals(ComplaintState.Accepted, reporter.complaintState.value[sent])
+            return
+        }
         val id = reporter.complain(tag, "vless", ComplaintProblem.Resource, ComplaintResource.Other, "проверка сборки KVN", connected = false, pingMillis = null, speedKbit = null)
         println("LIVE ${said.takeLast(2)} report $id server ${ids.lookup(tag, "vless")}")
         assertEquals(ComplaintState.Accepted, reporter.complaintState.value[id])

@@ -114,4 +114,35 @@ class NaiveIpv4PolicyTest {
         userRules.firstOrNull()?.let { first -> assertTrue("it stands above the profile's own rules", at < on.indexOf(first)) }
         assertFalse("off: no refusal", rule in routeRules(false))
     }
+
+    /** Owner 2026-12-31: a move to a server without IPv6 is no reason for a restart. */
+    @Test
+    fun `both forms stand in a session with both families and a rebuild of the runtime config keeps one of each`() {
+        fun built(raw: String, ready: Boolean, mode: DnsMode = DnsMode.Secure) = ((RuntimeConfigBuilder.build(
+            ParsedConfig.parse(raw),
+            options = RuntimeConfigOptions(naiveExecutablePath = "/data/app/lib/arm64/libnaive.so", dnsMode = mode, proxyIpv4Only = false, ipv4ModeReady = ready),
+        ) as RuntimeConfigResult.Ready).json)
+        fun rules(json: String, part: String) = ((ParsedConfig.parse(json).root!![part] as? JsonObject)?.get("rules") as? JsonArray).orEmpty().toList()
+        fun own(json: String) = listOf("dns", "route").map { part -> rules(json, part).count(AppsIpv4Mode::isOwnRule) }
+        val json = built(stored, true)
+        assertEquals(listOf(1, 1), own(json))
+        assertTrue(AppsIpv4Mode.ready(ParsedConfig.parse(json).root))
+        assertTrue("the question for AAAA is judged before any other rule", AppsIpv4Mode.isOwnRule(rules(json, "dns").first()))
+        assertEquals("the same place as the refusal of a session without IPv6", listOf(1, 1), own(built(json, true)))
+        assertEquals(listOf(0, 0), own(built(stored, false)))
+        // the usual mode of people: a subscription brings no DNS and gets ours, with both halves; a DNS of the profile stays word for word, the route has its half
+        assertEquals(listOf(1, 1), own(built(stored, true, DnsMode.FromJson)))
+        val withDns = JsonObject(ParsedConfig.parse(stored).root!! + ("dns" to ParsedConfig.parse("""{"servers":[{"type":"local","tag":"mine"}],"rules":[{"domain_suffix":["lan"],"server":"mine"}]}""").root!!)).toString()
+        val fromJson = built(withDns, true, DnsMode.FromJson)
+        assertEquals(1, rules(fromJson, "dns").size)
+        assertEquals(1, rules(fromJson, "route").count(AppsIpv4Mode::isOwnRule))
+        assertTrue(AppsIpv4Mode.ready(ParsedConfig.parse(fromJson).root))
+        // a profile with modes of its own keeps them for itself
+        val theirs = ParsedConfig.parse(stored).root!!.let { root ->
+            val route = root["route"] as JsonObject
+            JsonObject(root + ("route" to JsonObject(route + ("rules" to JsonArray((route["rules"] as? JsonArray).orEmpty() + ParsedConfig.parse("""{"clash_mode":"Direct","action":"route","outbound":"direct"}""").root!!)))))
+        }.toString()
+        assertEquals(listOf(0, 0), own(built(theirs, true)))
+        assertFalse(AppsIpv4Mode.ready(ParsedConfig.parse(built(theirs, true)).root))
+    }
 }

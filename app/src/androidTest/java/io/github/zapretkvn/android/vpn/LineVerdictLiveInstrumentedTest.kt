@@ -67,8 +67,14 @@ class LineVerdictLiveInstrumentedTest {
     private fun program(method: String, arg: String) =
         context.contentResolver.call(Uri.parse("content://" + ControlTrafficProvider.AUTHORITY), method, arg, null)
 
-    private fun page(url: String, seconds: Int = 8): Boolean =
-        program(ControlTrafficProvider.METHOD_HTTPS, "$url ${seconds * 1_000}")?.getBoolean(ControlTrafficProvider.RESULT_SUCCESS) == true
+    private fun page(url: String, seconds: Int = 8): Boolean = why(url, seconds) == null
+
+    /** null = the page came; otherwise the reason, without addresses. */
+    private fun why(url: String, seconds: Int = 8): String? {
+        val said = program(ControlTrafficProvider.METHOD_HTTPS, "$url ${seconds * 1_000}")
+        return if (said?.getBoolean(ControlTrafficProvider.RESULT_SUCCESS) == true) null else said?.getString(ControlTrafficProvider.RESULT_ERROR).orEmpty().replace(HIDE, "<x>").take(140).ifEmpty { "no answer" }
+            .takeUnless { "HTTPS status" in it }   // an answer is an answer: Cloudflare gives some of our exits a 403 (2027-01-01)
+    }
 
     @Before
     fun allowVpn() {
@@ -467,6 +473,86 @@ class LineVerdictLiveInstrumentedTest {
         log("dead: the page came ${System.currentTimeMillis() - began} ms after the silence began")
     }
 
+    /** Is it the IPv6 of the test that breaks pages? The same line, with the word «this server has IPv6» and without it by turns; the reason of every failure. */
+    @Test
+    fun pagesOnALineWithAndWithoutTheWordOfIpv6() = runBlocking<Unit> {
+        val hooks = io.github.zapretkvn.android.diagnostics.VpnTestHooks
+        connect()
+        try {
+            for (six in listOf(false, true, false, true)) {
+                hooks.rowsWithIpv6(if (six) ({ true }) else null)
+                val before = container.vpnController.currentGeneration()
+                container.vpnController.restartIfConnected("Перезапуск пользователем")
+                withTimeout(60_000) { while (container.vpnController.currentGeneration() == before || container.vpnController.state.value !is VpnConnectionState.Connected) delay(200) }
+                delay(1_500)
+                val failed = (0 until 12).mapNotNull { why(PAGES[it % PAGES.size]) }
+                log("word: six=$six failed ${failed.size} of 12 ${failed.groupingBy { it }.eachCount()}")
+            }
+        } finally {
+            hooks.rowsWithIpv6(null)
+        }
+    }
+
+    /**
+     * Owner 2026-12-31: a live connection is never cut by us. The session began on a server with IPv6, the person takes one without it: until 0.8.3 the core was
+     * started again right after the move. Now the download goes on, public IPv6 is refused at once (with our own DNS programs get no such address at all),
+     * and after the way back it is open again. The usual «From JSON» DNS: `-e kvnDns FromJson`, ours: `-e kvnDns Automatic`.
+     */
+    @Test
+    fun aMoveToAServerWithoutIpv6RestartsNothing() = runBlocking<Unit> {
+        val dns = io.github.zapretkvn.android.config.DnsMode.valueOf(InstrumentationRegistry.getArguments().getString("kvnDns") ?: "FromJson")
+        val ours = dns != io.github.zapretkvn.android.config.DnsMode.FromJson
+        container.uiSettingsStore.setDnsMode(dns)
+        val hooks = io.github.zapretkvn.android.diagnostics.VpnTestHooks
+        // Another name each time: the phone itself remembers an answer.
+        fun six(name: String): Boolean = shell("sh /data/local/tmp/kvn-six.sh $name").let { said ->
+            log("six: ping says ${said.take(120).replace('\n', ' ')}")
+            Regex("PING [^(]*\\([0-9a-f]*:").containsMatchIn(said)
+        }
+        hooks.rowsWithIpv6 { "first" in it }
+        try {
+            val server = connect(apps = setOf("com.android.shell"))
+            browse(download = true)
+            delay(6_000)
+            io.github.zapretkvn.android.diagnostics.RuntimeLog.tailLines(400_000).filter { "настройки сессии" in it }.takeLast(2).forEach { log("six: ${it.takeLast(330)}") }
+            val session = container.vpnController.currentGeneration()
+            val group = container.vpnController.selectorGroups.value.let { groups -> groups.firstOrNull { it.primary } ?: groups.first() }
+            val other = group.items.map { it.tag }.first { "second" in it }
+            // the whole way of a program: with our DNS by a name, and always straight to an address
+            fun dial(): Boolean = shell("sh /data/local/tmp/kvn-dial.sh").let { said -> log("six: dial says ${said.take(160).replace('\n', ' ')}"); "refused" !in said }
+            if (ours) log("six: a name before the move: ${six("www.cloudflare.com")}")   // the DNS of some of our servers gives no IPv6 address itself
+            assertTrue("a session with both families refuses IPv6", dial())
+            val before = downloadedNow()
+            for ((to, name, expected) in listOf(Triple(other, "www.google.com", false), Triple(server, "www.wikipedia.org", true))) {
+                container.vpnController.leaveFullServer(to)   // a move that promises to keep what is open; a pick by hand closes it (asked the owner 2027-01-01)
+                withTimeout(60_000) { while (selected() != to) delay(100) }
+                delay(2_500)
+                val given = dial()
+                if (ours && !expected) assertFalse("a name still has an IPv6 address on $to", six(name))
+                log("six: on $to public IPv6 is open: $given, the same session ${container.vpnController.currentGeneration() == session}, download ${(downloadedNow() - before) / 1_024} KB, begun ${downloads.get()}")
+                assertEquals("public IPv6 on $to", expected, given)
+                assertEquals("the core was started again", session, container.vpnController.currentGeneration())
+                assertTrue("no page", (1..4).any { page(PAGES[1]) })
+            }
+            repeat(8) { delay(3_000); log("six: after the way back ${(downloadedNow() - before) / 1_024} KB, begun ${downloads.get()}") }
+            assertTrue("the download was cut", downloadedNow() > before && downloads.get() == 1)
+            // the core keeps its mode on the disk: the next session, with both families again, must not begin in it
+            container.vpnController.selectOutbound(profileId!!, group.tag, other)
+            withTimeout(60_000) { while (selected() != other) delay(100) }
+            delay(2_500)
+            assertFalse("not refused before the restart", dial())
+            hooks.rowsWithIpv6 { true }
+            container.vpnController.restartIfConnected("Перезапуск пользователем")
+            withTimeout(60_000) { while (container.vpnController.currentGeneration() == session || container.vpnController.state.value !is VpnConnectionState.Connected) delay(200) }
+            delay(3_000)
+            assertTrue("the mode of the last session came back", dial())
+            log("six: DNS $dns, the whole way is good")
+        } finally {
+            hooks.rowsWithIpv6(null)
+            container.uiSettingsStore.setDnsMode(io.github.zapretkvn.android.config.DnsMode.FromJson)
+        }
+    }
+
     /** What happened meanwhile, every 5 s: bytes through the proxy, connections to the relay, the state of the path. */
     private suspend fun watch(millis: Long, name: String) {
         val until = System.currentTimeMillis() + millis
@@ -498,7 +584,7 @@ class LineVerdictLiveInstrumentedTest {
 
     /** Two or three programs: a slow download and pages of several sites, asked again and again. */
     private fun browse(download: Boolean) {
-        if (download) programs += thread { while (!stop.get()) { downloads.incrementAndGet(); runCatching { program(ControlTrafficProvider.METHOD_DOWNLOAD, "$FILE 150000") } } }
+        if (download) programs += thread { while (!stop.get()) { downloads.incrementAndGet(); val ended = runCatching { program(ControlTrafficProvider.METHOD_DOWNLOAD, "$FILE 150000")?.getString(ControlTrafficProvider.RESULT_ERROR) }; log("download ended: ${ended.getOrNull().orEmpty().replace(HIDE, "<x>").take(200)} ${ended.exceptionOrNull()?.javaClass?.simpleName.orEmpty()}") } }
         repeat(6) { index -> programs += thread { while (!stop.get()) { asked.incrementAndGet(); if (runCatching { page(PAGES[index % PAGES.size], 15) }.getOrDefault(false)) pages.incrementAndGet(); Thread.sleep(700) } } }
     }
 
