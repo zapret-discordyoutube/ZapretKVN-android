@@ -1206,3 +1206,16 @@ The short words stand grey under the name, the full ones on the page of the line
 - Удержание заканчивают: готовая сессия, отказ запуска без немедленной новой попытки, остановка, пауза автоматики, `destroy()`. Своего срока у него нет: запуск ограничен собственным бюджетом, а без сети уходить некуда. Android убирает TUN вместе с процессом.
 - НЕ закрыто: первый запуск, ожидание между попытками восстановления (VPN выключен, экран это показывает).
 - Настройка «Не пускать трафик мимо VPN при перезапуске», включена по умолчанию (`hold_traffic` в диагностике).
+
+### A gap of the network, a flood of packets, a server without room (0.8.2, 2026-12-31)
+
+- Hysteria 2 waits 120 s for a silent server instead of 30 (core patch 0086): a gap of 40 s (a lift) ended every open connection. QUIC takes the smaller number of the two sides, so a server that says 30 keeps its 30. A server that
+  started again with the same reset key says so at the first packet; a changed network renews the connection as before. Measured on the official client and server 2.14.1.
+- A UDP flow that the server ends at once began again with the next packet, and a program that sends fifty packets a second opened fifty connections a second (core patch 0087: `common/flowpause`; `protocol/xraycore/packets.go` ends a flow together with its link, Xray itself is not changed). After
+  two such ends in a row the packets are dropped for 1, 2, then 4 s between two tries; an answer clears it. A flow nobody has answered is kept for 30 s, not five minutes.
+  Test: a real VLESS and a real Shadowsocks server that refuse UDP, 350 packets in 7 s, four to seven connections instead of 350.
+- Whose trouble a break was: programs outside the VPN never reach the core, so on Android it could not tell a dead line from a dead network. `PhoneTraffic` takes the counters of the network card less those of this app beside the sample
+  that is taken anyway (Android 12 and newer): others got 4 KB = the line was at fault; they asked for 1 KB and not a byte came to the phone = the network was. In between nothing is said. No request, no timer, no name of a program.
+- `attempt.tun_open` (schema 8): the TUN of the session before was open when the attempt began. It tells a restart from a start out of nothing, whoever asked for it.
+- «Сервер сейчас переполнен…» (`FullHint`): the service says that a server has no room and names up to three that have (`state` = {"word":"full","at","to"}). Only about a server the person chose; the named ones are asked one after another
+  and the first that answers is offered. Once for a case and once a day at most, counted from the moment it is shown. Nothing moves before «Перейти»; then the open connections live on where they began.

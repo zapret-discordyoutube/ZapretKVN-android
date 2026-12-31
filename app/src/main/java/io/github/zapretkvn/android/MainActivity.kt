@@ -145,6 +145,7 @@ class MainActivity : ComponentActivity() {
             checkServicesDirect = container.directServiceChecker::check,
             breaks = container.breakHistory,
             dropsHint = container.dropsHint,
+            fullHint = container.fullHint,
             masking = container.maskingActions,
             maskingTuner = container.maskingTuner,
             failureReport = container.clientReporter.failureReport,

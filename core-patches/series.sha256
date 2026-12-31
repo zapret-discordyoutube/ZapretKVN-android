@@ -83,3 +83,5 @@ c089f71caef0467169d9ae424ad763ab19c3109cbc3f9f292fb776d299774e7a  core-patches/0
 9311f34936c6dbb8ed6f3b4d41924f0b525fd28c7416a94056762777e4caf5d2  core-patches/0083-a-silent-connection-lives-a-day.patch
 aa6fe81429539bb8efc5a6319e13bf8a3870617b971c66d391e23b452dfbb5a3  core-patches/0084-each-long-break-of-a-line-is-told.patch
 87cca3a43de0abb10f804af8a19bfb9acae786db88b5677a66021ea2f6f5a267  core-patches/0085-a-break-is-counted-at-any-moment.patch
+b548f92c64ebbb9e19060fb8e25e1727db983be8235acc1b830e98b3a77e55f3  core-patches/0086-hysteria-waits-two-minutes-for-a-silent-server.patch
+4d7194fb851d5a0274bb6e7b84c9557700e349a0ecb215afd8d793c27dd72979  core-patches/0087-a-udp-flow-nobody-takes-opens-seldom.patch

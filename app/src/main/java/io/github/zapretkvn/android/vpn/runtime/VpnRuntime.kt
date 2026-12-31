@@ -563,7 +563,8 @@ internal class VpnRuntime(
         previous?.cancel(CancellationException("VPN lifecycle заменён."))
         val leaving = sessions.detachAll()
         // A session with an open TUN is replaced: its TUN stays and its programs wait until the next session takes it, see [RestartHold].
-        if (holdTraffic && leaving.any(CoreSession::tunOpen)) hold.begin()
+        val overOpenTun = leaving.any(CoreSession::tunOpen)
+        if (holdTraffic && overOpenTun) hold.begin()
         val closing = closeSessions(leaving)
         val overrideIdentity = automation.overrideIdentity
         val settingsSnapshot = automation.settings
@@ -589,7 +590,7 @@ internal class VpnRuntime(
                     post(Message.PauseAtStart(token, profileId, updaterRouting, decision.reason))
                     return@launch
                 }
-                monitor().whileThereIsANetwork { starter.startWithDeadline(StartRequest(token, profileId, noCacheLookup, updaterRouting, replacement)) }
+                monitor().whileThereIsANetwork { starter.startWithDeadline(StartRequest(token, profileId, noCacheLookup, updaterRouting, replacement, overOpenTun)) }
                 post(Message.StartFinished(token, profileId, updaterRouting, startId, null))
             } catch (cancelled: CancellationException) {
                 throw cancelled

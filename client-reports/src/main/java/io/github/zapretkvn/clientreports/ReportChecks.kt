@@ -96,6 +96,10 @@ object ReportChecks {
     /** Client-reports schema 7: the object `attempt` ([AttemptBlock]), live at the intake since 2026-12-30 01:19 MSK. Same flag as Windows `AttemptLive`. */
     @Volatile
     var attemptLive = false
+
+    /** `attempt.tun_open` ([AttemptBlock.tunOpen], asked of the intake 2026-12-31). Off until it says that it takes it: one unknown key refuses the whole batch. */
+    @Volatile
+    var tunOpenLive = false
     const val TUNNEL_C = "tunnel_c"
     const val TUNNEL_DNS = "tunnel_dns"
     /** `core_err`: the agreed closed set; vpnbot refuses any other value. */

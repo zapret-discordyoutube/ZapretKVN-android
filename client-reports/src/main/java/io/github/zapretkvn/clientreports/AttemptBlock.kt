@@ -2,6 +2,7 @@ package io.github.zapretkvn.clientreports
 
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.longOrNull
@@ -24,12 +25,14 @@ data class AttemptBlock(
     val screenOn: Boolean? = null,
     /** Whether the `tunnel_*` probes went through the line the report is about. */
     val tunnelLine: String = "",
+    /** The TUN of a session before was open when the attempt began: the VPN was working and starts again, whoever asked for it ([ReportChecks.tunOpenLive]). */
+    val tunOpen: Boolean? = null,
 ) {
     val isEmpty: Boolean get() = this == EMPTY
 
     val isValid: Boolean
         get() = (trigger.isEmpty() || trigger in TRIGGERS) && listOf(limitMs, entryAnswerMs, firstDataMs).all { it == null || it in 0..ClientReportContract.MAX_ELAPSED_MS } &&
-            (networkAgeMs == null || networkAgeMs in 0..MAX_NETWORK_AGE_MS) && (tunnelLine.isEmpty() || tunnelLine in TUNNEL_LINES)
+            (networkAgeMs == null || networkAgeMs in 0..MAX_NETWORK_AGE_MS) && (tunnelLine.isEmpty() || tunnelLine in TUNNEL_LINES) && (tunOpen == null || ReportChecks.tunOpenLive)
 
     fun json(): JsonObject = buildJsonObject {
         if (trigger.isNotEmpty()) put("trigger", trigger)
@@ -39,6 +42,7 @@ data class AttemptBlock(
         networkAgeMs?.let { put("network_age_ms", it) }
         screenOn?.let { put("screen", if (it) "on" else "off") }
         if (tunnelLine.isNotEmpty()) put("tunnel_line", tunnelLine)
+        tunOpen?.let { put("tun_open", it) }
     }
 
     companion object {
@@ -60,6 +64,7 @@ data class AttemptBlock(
             return AttemptBlock(
                 word("trigger"), number("limit_ms"), number("entry_answer_ms"), number("first_data_ms"), number("network_age_ms"),
                 when (word("screen")) { "on" -> true; "off" -> false; else -> null }, word("tunnel_line"),
+                if (ReportChecks.tunOpenLive) (json?.get("tun_open") as? JsonPrimitive)?.booleanOrNull else null,
             )
         }
     }

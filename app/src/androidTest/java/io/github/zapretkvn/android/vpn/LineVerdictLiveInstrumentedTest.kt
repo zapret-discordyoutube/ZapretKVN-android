@@ -23,6 +23,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
@@ -266,6 +267,50 @@ class LineVerdictLiveInstrumentedTest {
     }
 
     /**
+     * Owner 2026-12-31 23:51, «Да, один раз»: the service says that the server the person chose has no room and names one that has. The hint stands on the main screen with
+     * its name after it has answered, «Перейти» leads the new connections there, a talk goes on, and the same case is never told again.
+     */
+    @Test
+    fun aServerWithoutRoomIsLeftByTheHint() = runBlocking<Unit> {
+        assumeTrue("no talk program on the device", shell("ls /data/local/tmp/kvntalk") == "/data/local/tmp/kvntalk")
+        val scopes = io.github.zapretkvn.android.engines.failover.LineScopes
+        val hint = container.fullHint
+        java.io.File(context.noBackupFilesDir, "subscriptions/full-told.txt").delete()
+        val server = connect(single = true, apps = setOf("com.android.shell"))
+        val talk = InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand("/data/local/tmp/kvntalk 100")
+        val dir = java.io.File(context.getExternalFilesDir(null), "shots").apply { mkdirs() }
+        val (full, line) = scopes.full to scopes.line
+        val activity = androidx.test.core.app.ActivityScenario.launch(io.github.zapretkvn.android.MainActivity::class.java)
+        try {
+            val began = System.currentTimeMillis()
+            scopes.line = { tag -> (if (tag == server) "crowded" else "roomy") to "" }
+            scopes.full = { tag -> if (tag == server) io.github.zapretkvn.android.engines.failover.FullLine(1_798_750_000, listOf("nobody", "roomy")) else null }
+            withTimeout(60_000) { while (hint.offer.value == null) delay(200) }
+            log("full: offered after ${System.currentTimeMillis() - began} ms, still on the server ${selected() == server}")
+            assertEquals("the app moved by itself", server, selected())
+            for (theme in listOf(io.github.zapretkvn.android.ui.ThemeMode.Light, io.github.zapretkvn.android.ui.ThemeMode.Dark)) {
+                container.uiSettingsStore.setThemeMode(theme)
+                android.os.SystemClock.sleep(1_500)
+                InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()?.let { picture -> java.io.File(dir, "${theme.name.lowercase()}-server-full.png").outputStream().use { picture.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) } }
+            }
+            val to = hint.offer.value!!.to
+            hint.answered()
+            container.vpnController.leaveFullServer(to)
+            withTimeout(60_000) { while (selected() != to) delay(250) }
+            assertTrue("no page through the other server", (1..5).any { page(PAGES[0]) })
+            assertFalse("the same case is told again", hint.mayAsk(server, 1_798_750_000, System.currentTimeMillis() + 48 * 3_600_000L))
+            val said = FileInputStream(talk.fileDescriptor).bufferedReader().readText().trim()
+            log("full: talk $said, on the offered one ${selected() == to}")
+            val (sent, answered) = Regex("sent (\\d+) answered (\\d+)").find(said)!!.destructured
+            assertTrue("the talk was cut: $said", answered.toInt() >= sent.toInt() * 9 / 10)
+        } finally {
+            scopes.full = full
+            scopes.line = line
+            activity.close()
+        }
+    }
+
+    /**
      * s5x6 2026-12-31: since 0.7.39 the first start fails twice as often (15 % → 27 % on the same 384 devices), and the only change of that version is the TUN held through a restart.
      * The same line is restarted again and again, with the hold and without it by turns; every start says how long it took and how it ended.
      */
@@ -295,6 +340,44 @@ class LineVerdictLiveInstrumentedTest {
             container.uiSettingsStore.setHoldTraffic(true)
         }
         ends.forEach { (hold, list) -> log("starts: hold=$hold failed ${list.count { !it.first }} of ${list.size}, median ${list.map { it.second }.sorted()[list.size / 2]} ms, longest ${list.maxOf { it.second }} ms") }
+    }
+
+    /**
+     * s5x6 2026-12-31: since 0.7.39 one start in four fails instead of one in seven, WebSocket most of all, and the entry gets no byte. The TUN held through a restart keeps the
+     * requests of every program: how many connections reach the server in the first seconds of a restart, with the hold and without it by turns, while sixty programs ask on?
+     */
+    @Test
+    fun theFirstSecondsOfARestart() = runBlocking<Unit> {
+        connect(single = InstrumentationRegistry.getArguments().getString("kvnSingle") == "1", apps = setOf("com.android.shell"))
+        // a file on the device: executeShellCommand knows no quotes and no pipes, a command line of its own sent nothing (2026-12-31)
+        assumeTrue("no asking program on the device", shell("ls /data/local/tmp/kvnask.sh") == "/data/local/tmp/kvnask.sh")
+        val asking = InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand("sh /data/local/tmp/kvnask.sh 240")
+        val quiet = relay("count")!!.toInt()
+        delay(8_000)
+        log("burst: the programs opened ${relay("count")!!.toInt() - quiet} connections in 8 s")
+        try {
+            repeat(12) { n ->
+                val hold = n % 2 == 0
+                container.uiSettingsStore.setHoldTraffic(hold)
+                delay(6_000)
+                val before = container.vpnController.currentGeneration()
+                val counts = mutableListOf<Pair<Long, Int>>()
+                val began = System.currentTimeMillis()
+                profileId?.let { container.vpnController.restart(it, "Перезапуск пользователем") }
+                var up = 0L
+                while (System.currentTimeMillis() - began < 40_000 && (up == 0L || System.currentTimeMillis() - began < up + 4_000)) {
+                    counts += System.currentTimeMillis() - began to (relay("count")?.toIntOrNull() ?: -1)
+                    if (up == 0L && container.vpnController.currentGeneration() != before && container.vpnController.state.value is VpnConnectionState.Connected) up = System.currentTimeMillis() - began
+                    delay(60)
+                }
+                val base = counts.first().second
+                val most = counts.indices.maxOf { i -> counts.drop(i).takeWhile { it.first - counts[i].first <= 1_000 }.last().second - counts[i].second }
+                log("burst: $n hold=$hold connected after $up ms, connections ${counts.last().second - base}, at most $most in a second, first at ${counts.firstOrNull { it.second > base }?.first} ms")
+            }
+        } finally {
+            asking.close()
+            container.uiSettingsStore.setHoldTraffic(true)
+        }
     }
 
     /** A start the app makes for a setting leaves a connection that works, however long nothing went before it. Every phase says what the pages answered. */

@@ -109,6 +109,15 @@ class LineFactsTest {
         for (bad in listOf(AttemptBlock("later"), AttemptBlock(limitMs = 600_001), AttemptBlock(networkAgeMs = 86_400_001), AttemptBlock(tunnelLine = "mine"))) {
             assertFalse(bad.toString(), ClientReportContract.isValid(record.copy(line = record.line.copy(attempt = bad))))
         }
+        val over = record.copy(line = record.line.copy(attempt = around.copy(tunOpen = true)))
+        assertFalse("not before the intake takes it", ClientReportContract.isValid(over))
+        ReportChecks.tunOpenLive = true
+        assertTrue(ClientReportContract.isValid(over))
+        assertEquals("true", over.line.attempt.json()["tun_open"].toString())
+        assertEquals(8 to 7, over.schema to record.schema)
+        assertEquals(true, ClientReportJson.parseQueueLine(ClientReportJson.queueLine(over))!!.line.attempt.tunOpen)
+        ReportChecks.tunOpenLive = false
+        assertEquals(null, ClientReportJson.parseQueueLine(ClientReportJson.queueLine(over))!!.line.attempt.tunOpen)
         ReportChecks.attemptLive = false
         assertEquals(LineFacts("2b490e866ec4", "v4", phase = LineFacts.START), ClientReportJson.parseQueueLine(ClientReportJson.queueLine(record))!!.line)
     }

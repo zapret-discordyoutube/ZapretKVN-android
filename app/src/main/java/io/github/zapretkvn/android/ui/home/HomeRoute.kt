@@ -12,6 +12,7 @@ import io.github.zapretkvn.android.clientreports.FailureReport
 import io.github.zapretkvn.android.clientreports.SendStatus
 import io.github.zapretkvn.android.config.Ipv6OfferPolicy
 import io.github.zapretkvn.android.engines.failover.DropsHint
+import io.github.zapretkvn.android.engines.failover.FullHint
 import io.github.zapretkvn.android.network.probes.services.ServiceCatalog
 import io.github.zapretkvn.android.ui.AppDependencies
 import io.github.zapretkvn.android.ui.AppNavigation
@@ -93,9 +94,12 @@ fun HomeRoute(deps: AppDependencies, nav: AppNavigation, padding: PaddingValues)
     val answers by deps.dropsHint.answers.collectAsStateWithLifecycle()
     val currentTag = CurrentServerLabel.currentTag(selectorGroups).takeIf { vpnState is VpnConnectionState.Connected }
     val dropping = remember(currentTag, answers, state.profiles) { currentTag?.takeIf(deps.dropsHint::shows) }
+    val fullOffer by deps.fullHint.offer.collectAsStateWithLifecycle()
+    val roomier = fullOffer?.takeIf { it.line == currentTag }
     val hint = when {
         settingWaits -> HomeHintUi(SettingRestart.WAITING, SettingRestart.NOW)
         dropping != null -> HomeHintUi(DropsHint.text(server?.title ?: dropping), DropsHint.LEAVE, DropsHint.STAY)
+        roomier != null -> io.github.zapretkvn.core.uimodel.ServerName.parse(roomier.to).let { HomeHintUi(FullHint.text(it.title, it.countryName), DropsHint.LEAVE, DropsHint.STAY) }
         else -> null
     }
     val ui = HomeUi(
@@ -180,9 +184,12 @@ fun HomeRoute(deps: AppDependencies, nav: AppNavigation, padding: PaddingValues)
                 } else if (dropping != null) {
                     deps.dropsHint.answered(dropping)
                     deps.vpn.leaveDroppingLine()
+                } else if (roomier != null) {
+                    deps.fullHint.answered()
+                    deps.vpn.leaveFullServer(roomier.to)
                 }
             },
-            onHintOther = { dropping?.let(deps.dropsHint::answered) },
+            onHintOther = { if (dropping != null) deps.dropsHint.answered(dropping) else deps.fullHint.answered() },
             onEnableIpv6First = { deps.profiles.settings.setServerIpv6First(true) },
             onOpenWarpSetting = {
                 WarpOfferSpotlight.request()

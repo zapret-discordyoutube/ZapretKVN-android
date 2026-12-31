@@ -137,6 +137,7 @@ class AppDependencies(
     val breaks: io.github.zapretkvn.clientreports.BreakHistory,
     /** The hint about a line that loses connections: shown once for every time the service says it. */
     internal val dropsHint: io.github.zapretkvn.android.engines.failover.DropsHint,
+    internal val fullHint: io.github.zapretkvn.android.engines.failover.FullHint,
     /** A quick link asked to disconnect: the question is on the screen. */
     val disconnectAsked: kotlinx.coroutines.flow.MutableStateFlow<Boolean> = kotlinx.coroutines.flow.MutableStateFlow(false),
 )

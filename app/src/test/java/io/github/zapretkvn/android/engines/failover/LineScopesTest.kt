@@ -72,6 +72,20 @@ class LineScopesTest {
         assertEquals(LineNote(false, "", "", packets = true), store.of("🇫🇮 Vdyirus"))
     }
 
+    /** «full» of 2026-12-31: since when, and up to three server ids with room; without them the word says nothing. */
+    @Test
+    fun `a server without room names the servers that have some`() {
+        fun one(state: String) = header("""{"line":{"server_id":"b","product":"vless","state":$state}}""")
+        val file = File(temp.root, "notes.json")
+        LineNoteStore(file).update("https://x.example/a", true, one("""{"word":"full","at":1798750000,"to":["tuzip","bifag","tuzip","sokid","fourth"]}"""))
+        val note = LineNoteStore(file).of("line")!!
+        assertEquals(1798750000L to listOf("tuzip", "bifag", "sokid"), note.fullAt to note.fullTo)
+        assertEquals(0L to false, note.restartAt to note.drops)
+        for (spoilt in listOf("""{"word":"full","at":1798750000}""", """{"word":"full","at":1798750000,"to":[]}""", """{"word":"full","at":1798750000,"to":[7,null]}""", """{"word":"full","to":["tuzip"]}""", """{"word":"full","at":"now","to":["tuzip"]}""")) {
+            assertEquals(spoilt, emptyMap<String, LineNote>(), ServerIdHeader.notes(one(spoilt)))
+        }
+    }
+
     /** The words of 2026-12-31 about the state of a line; every other word and every spoilt moment says nothing. */
     @Test
     fun `the state of a line is read and kept and an unknown word says nothing`() {

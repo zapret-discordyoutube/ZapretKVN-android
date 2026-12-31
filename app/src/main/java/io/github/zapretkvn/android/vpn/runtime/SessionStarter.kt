@@ -106,6 +106,8 @@ internal data class StartRequest(
     val noCacheLookup: Boolean,
     val updaterRouting: Boolean,
     val replacement: PendingReplacement?,
+    /** The TUN of the session before is open: the VPN was working. */
+    val overOpenTun: Boolean = false,
 )
 
 /** Колбэки работающей сессии. Все потокобезопасны: вызываются из потоков libbox и Android. */
@@ -803,6 +805,7 @@ internal class SessionStarter(
             dnsIpv4Applied = dnsIpv4Only,
             tailnetOn = tailnet != null,
         )
+        session.startedOverOpenTun = request.overOpenTun
         session.zeroDownSink = container.clientReporter::onZeroDown   // destination networks the line cannot reach (zero_down, owner 2026-12-17)
         session.serverCarriesSink = container.clientReporter::onServerCarries   // a server of the person's own that works, no address and no name (owner 2026-12-26)
         session.udpHourSink = container.clientReporter::onUdpHour   // the numbers of UDP over NaiveProxy (owner 2026-12-29)

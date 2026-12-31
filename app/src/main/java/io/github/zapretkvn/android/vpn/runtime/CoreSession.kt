@@ -1,5 +1,6 @@
 package io.github.zapretkvn.android.vpn.runtime
 
+import io.github.zapretkvn.clientreports.judgedBy
 import io.github.zapretkvn.android.BuildConfig
 import io.github.zapretkvn.android.config.DnsMode
 import io.github.zapretkvn.android.config.OutboundDescription
@@ -573,11 +574,25 @@ internal class CoreSession(
         val now = System.currentTimeMillis()
         pausesReadAt = now
         val said = io.github.zapretkvn.clientreports.LinePauses.parse(runCatching { server?.linePauses(newNetwork) }.getOrNull())
+            .mapValues { (_, pauses) -> pauses.judgedBy(phoneTraffic::during) }
         said.values.filter { it.count > 0 }.forEach { p ->
-            RuntimeLog.app(4, "паузы линии: 2–5 с ${p.steps[0]}, 5–10 с ${p.steps[1]}, 10–23 с ${p.steps[2]}, дольше ${p.steps[3]}, самая длинная ${p.longestMillis / 1000} с, мимо VPN тоже молчало ${p.besideDead}, не ожило ${p.broken}")
+            RuntimeLog.app(4, "паузы линии: 2–5 с ${p.steps[0]}, 5–10 с ${p.steps[1]}, 10–23 с ${p.steps[2]}, дольше ${p.steps[3]}, самая длинная ${p.longestMillis / 1000} с, мимо VPN тоже молчало ${p.besideDead}, не узнать ${p.besideUnknown}, не ожило ${p.broken}")
         }
         said.forEach { (line, pauses) -> runCatching { breaksSink?.invoke(line, pauses) } }
         linePauses.observe(said, now).forEach(::tellPauses)
+    }
+
+    private val phoneTraffic = io.github.zapretkvn.clientreports.PhoneTraffic()
+
+    /** The counters of the network card and of this app, beside the sample that is taken anyway: what the phone gets past the VPN (docs/ARCHITECTURE.md). */
+    private fun notePhoneTraffic() {
+        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.S) return
+        val card = networkMonitor.current.interfaceName ?: return
+        val own = android.os.Process.myUid()
+        phoneTraffic.note(
+            System.currentTimeMillis(), card, android.net.TrafficStats.getTxBytes(card), android.net.TrafficStats.getRxBytes(card),
+            android.net.TrafficStats.getUidTxBytes(own), android.net.TrafficStats.getUidRxBytes(own),
+        )
     }
 
     /** Where the breaks of a line go for the person's own history; null = nowhere. */
@@ -688,6 +703,7 @@ internal class CoreSession(
                 proxyConnections = proxy?.connections,
             ),
         )
+        runCatching { notePhoneTraffic() }
         // Снимок потоков через прокси: прямым вызовом в момент отсчёта, без подписки на соединения (I6-05).
         RuntimeLog.tunnelStats(runCatching { server?.tunnelStats() }.getOrNull())
         RuntimeLog.traffic(
@@ -800,6 +816,9 @@ internal class CoreSession(
             throw CancellationException("Запуск отменён до создания TUN.")
         }
     }
+
+    /** This session began while the TUN of the one before was open. */
+    @Volatile var startedOverOpenTun = false
 
     /** A TUN of this session is open. */
     val tunOpen: Boolean get() = platform?.tunOpen == true

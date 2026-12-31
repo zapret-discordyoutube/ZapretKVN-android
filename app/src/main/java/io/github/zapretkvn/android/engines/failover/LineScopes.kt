@@ -29,6 +29,12 @@ internal object LineScopes {
 
     fun dropsConnections(tag: String): Boolean = runCatching { drops(tag) }.getOrDefault(false)
 
+    /** The service says that the server has no room now, and where there is some (`state` = "full"); null = there is room. */
+    @Volatile
+    var full: (String) -> FullLine? = { null }
+
+    fun fullOf(tag: String): FullLine? = runCatching { full(tag) }.getOrNull()
+
     fun lineOf(tag: String): Pair<String, String>? = runCatching { line(tag) }.getOrNull()
 
     fun takesPackets(tag: String): Boolean = runCatching { packets(tag) }.getOrDefault(false)

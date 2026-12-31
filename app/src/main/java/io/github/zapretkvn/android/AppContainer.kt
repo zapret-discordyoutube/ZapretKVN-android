@@ -372,6 +372,7 @@ class AppContainer(
             io.github.zapretkvn.android.engines.failover.LineScopes.line = { tag -> serverIdStore.lineBefore(tag)?.let { it.serverId to it.via } }
             io.github.zapretkvn.android.engines.failover.LineScopes.packets = { tag -> store.of(serverIdStore.tagNow(tag))?.packets == true }
             io.github.zapretkvn.android.engines.failover.LineScopes.drops = { tag -> store.of(serverIdStore.tagNow(tag))?.drops == true }
+            io.github.zapretkvn.android.engines.failover.LineScopes.full = { tag -> store.of(serverIdStore.tagNow(tag))?.takeIf { it.fullAt > 0 }?.let { io.github.zapretkvn.android.engines.failover.FullLine(it.fullAt, it.fullTo) } }
             io.github.zapretkvn.android.engines.failover.PlannedRestart.source = { tag -> store.of(serverIdStore.tagNow(tag))?.restartAt?.takeIf { it > 0 }?.times(1000) }
             io.github.zapretkvn.android.engines.failover.LineScopes.words = { tag -> store.of(serverIdStore.tagNow(tag))?.takeIf { it.short.isNotEmpty() || it.full.isNotEmpty() }?.let { it.short to it.full.ifEmpty { it.short } } }
         }
@@ -380,6 +381,7 @@ class AppContainer(
         File(appContext.noBackupFilesDir, "subscriptions/drops-told.txt"),
         io.github.zapretkvn.android.engines.failover.LineScopes::dropsConnections,
     )
+    internal val fullHint = io.github.zapretkvn.android.engines.failover.FullHint(File(appContext.noBackupFilesDir, "subscriptions/full-told.txt"))
     internal val lineWeights = io.github.zapretkvn.android.clientreports.LineWeightStore(File(appContext.noBackupFilesDir, "subscriptions/line-weights.json"))
         .also { store -> io.github.zapretkvn.android.engines.failover.LineWeights.source = { tag -> store.of(serverIdStore.tagNow(tag)) } }
 
@@ -393,6 +395,7 @@ class AppContainer(
         // off so the JVM contract tests keep their schema 3 shape; the app turns them on once, before the reporter exists.
         io.github.zapretkvn.clientreports.ReportChecks.v4Live = true
         io.github.zapretkvn.clientreports.ReportChecks.attemptLive = true   // schema 7 intake live 30.12 01:19 MSK (c_s5x6fd41rt)
+        io.github.zapretkvn.clientreports.ReportChecks.tunOpenLive = true   // schema 8 intake live 01.01.2027 00:08 MSK (c_m0ioo1n8ee)
         io.github.zapretkvn.clientreports.ReportChecks.udpHourLive = true   // intake live 30.12 02:42 MSK (c_9wcs75e79j)
         io.github.zapretkvn.clientreports.ReportChecks.linePausesLive = true   // intake live 31.12 19:16 MSK (c_m0ioo1n8ee)
         io.github.zapretkvn.clientreports.ReportChecks.subscriptionNamesLive = true   // app_error schema 4, the same intake

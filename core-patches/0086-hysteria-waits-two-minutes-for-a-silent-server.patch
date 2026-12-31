@@ -1,0 +1,26 @@
+diff --git a/protocol/hysteria2/outbound.go b/protocol/hysteria2/outbound.go
+index 57a5003..9e21ca5 100644
+--- a/protocol/hysteria2/outbound.go
++++ b/protocol/hysteria2/outbound.go
+@@ -193,6 +193,12 @@ func describeHandshake(info *hyclient.HandshakeInfo, upMbps, downMbps int) strin
+ // usual 30 seconds of the server that is 15, so two questions still fit before the connection counts as dead.
+ const quietKeepAlive = 20 * time.Second
+ 
++// patientIdle: how long the server may be silent before the connection counts as dead. With the 30 seconds of Hysteria every open connection of the
++// person broke when the network was gone for 40 (a lift, a tunnel of the metro); with 120, the most the client takes, they go on, also from another
++// outside port (measured 2026-12-31, official client and server). QUIC takes the smaller number of the two sides: a server that says 30 keeps its 30.
++// A server that started again says so at once (its reset key stays the same), and a changed network renews the connection as before.
++const patientIdle = 120 * time.Second
++
+ func (h *Outbound) clientConfig(trial *familyTrial) (*hyclient.Config, error) {
+ 	factory, serverAddr, err := newProtectedConnFactory(trial.prepare(h.ctx), h.dialer, h.options)
+ 	if err != nil {
+@@ -215,7 +221,7 @@ func (h *Outbound) clientConfig(trial *familyTrial) (*hyclient.Config, error) {
+ 		// With it the response is parsed on the first Read(); a refusal surfaces
+ 		// there as a hysteria DialError.
+ 		FastOpen:   true,
+-		QUICConfig: hyclient.QUICConfig{KeepAlivePeriod: quietKeepAlive},
++		QUICConfig: hyclient.QUICConfig{KeepAlivePeriod: quietKeepAlive, MaxIdleTimeout: patientIdle},
+ 		BandwidthConfig: hyclient.BandwidthConfig{
+ 			MaxTx: uint64(max(h.options.UpMbps, 0)) * megabitBytesPerSecond,
+ 			MaxRx: uint64(max(h.options.DownMbps, 0)) * megabitBytesPerSecond,

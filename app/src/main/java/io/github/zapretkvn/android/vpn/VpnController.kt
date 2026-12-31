@@ -175,6 +175,12 @@ class VpnController(
     /** Set by the runtime: the person agreed to leave a line that loses connections. */
     @Volatile
     internal var onLeaveDropping: (() -> Unit)? = null
+    internal var onLeaveFull: ((to: String) -> Unit)? = null
+
+    /** «Перейти» of the hint about a server without room. */
+    internal fun leaveFullServer(to: String) {
+        if (mutableState.value is VpnConnectionState.Connected) onLeaveFull?.invoke(to)
+    }
 
     internal fun leaveDroppingLine() {
         if (mutableState.value is VpnConnectionState.Connected) onLeaveDropping?.invoke()

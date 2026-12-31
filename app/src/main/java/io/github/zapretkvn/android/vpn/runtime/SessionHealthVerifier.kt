@@ -44,6 +44,7 @@ internal class SessionHealthVerifier(private val container: AppContainer) {
             limitMs = VpnHealthPipeline.HEALTH_TIMEOUT_MILLIS,
             networkAgeMs = session.networkMonitor.networkAgeMillis?.coerceIn(0, AttemptBlock.MAX_NETWORK_AGE_MS),
             screenOn = container.screenOn,
+            tunOpen = session.startedOverOpenTun.takeIf { reportStages && io.github.zapretkvn.clientreports.ReportChecks.tunOpenLive },
         )
         val startedAt = System.currentTimeMillis()
         val startedElapsed = android.os.SystemClock.elapsedRealtime()

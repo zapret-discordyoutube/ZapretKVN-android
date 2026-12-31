@@ -155,6 +155,7 @@ internal class ServerSwitchCoordinator(
     private val restartSpread = Math.random()
 
     init {
+        controller.onLeaveFull = { to -> postToActor { sessions.active()?.let { leaveFullServer(it, to) } } }
         controller.onLeaveDropping = { postToActor { sessions.active()?.let(::leaveDropping) } }
     }
     @Volatile private var returnToPickEnabled = true
@@ -1246,6 +1247,60 @@ internal class ServerSwitchCoordinator(
     private enum class SpareReason(val words: String, val shown: String) {
         Restart("скоро перезапустится", "прежний скоро перезапустится"),
         Drops("временами теряет связь", "прежний терял связь"),
+        Full("переполнен", "прежний был переполнен"),
+    }
+
+    private var fullOfferNextAt = 0L
+    private var fullOfferJob: Job? = null
+
+    /**
+     * The service says that the server the person chose has no room ([io.github.zapretkvn.android.engines.failover.FullHint]): the servers it names are asked
+     * one after another, and the first that answers is offered. Nothing moves before the person says yes. A server the app took itself is left by [leaveFullTick].
+     */
+    private fun fullOfferTick(session: CoreSession) {
+        val now = epochClock()
+        if (now < fullOfferNextAt || fullOfferJob?.isActive == true) return
+        fullOfferNextAt = now + LEAVE_RESTARTING_LOOK_MILLIS
+        if (!isCurrent(session)) return
+        val plan = currentPlan(session) ?: return
+        val from = plan.currentId
+        val full = LineScopes.fullOf(from)
+        val hint = container.fullHint
+        hint.settle(from, full?.at ?: 0)
+        if (full == null || !screenInteractive || operationActive() || supervisor.busy || leaveRestartingJob?.isActive == true) return
+        bindFailback(session)
+        if (failback.pickId.isNotEmpty() && failback.pickId != from || !hint.mayAsk(from, full.at, now)) return
+        val lines = supervisor.candidates(plan, latencyHints(session.profileId))
+            .filterNot { PlannedRestart.noSpare(PlannedRestart.of(it.id), now) || LineScopes.dropsConnections(it.id) || LineScopes.onlyByHand(it.id) || LineScopes.fullOf(it.id) != null }
+        val spares = full.to.flatMap { id -> lines.filter { LineScopes.lineOf(it.id)?.first == id }.sortedBy { FailoverPlanner.typeOf(session.profileConfig, it.id) != plan.currentType }.take(2) }
+        if (spares.isEmpty()) return
+        fullOfferJob = scope.launch {
+            val answered = spares.firstOrNull { spare ->
+                try {
+                    session.checkServerFirst(plan.groupTag, spare.id) == RelayVerdict.Alive
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Throwable) {
+                    false
+                }
+            }
+            postToActor {
+                if (answered == null) {
+                    timeline("${server(from)} переполнен, серверы с местом пока не ответили: не предлагаем.")
+                } else if (isCurrent(session) && currentPlan(session)?.currentId == from) {
+                    timeline("${server(from)} переполнен: предлагаем ${server(answered.id)}.")
+                    hint.show(io.github.zapretkvn.android.engines.failover.FullHint.Offer(from, full.at, answered.id), epochClock())
+                }
+            }
+        }
+    }
+
+    private fun leaveFullServer(session: CoreSession, to: String) {
+        if (!isCurrent(session) || operationActive() || supervisor.busy || leaveRestartingJob?.isActive == true) {
+            controller.publishMessage(session.generation, "Сейчас уже идёт переключение сервера.")
+            return
+        }
+        currentPlan(session)?.let { moveToSpare(session, it, SpareReason.Full, to) }
     }
 
     /** «Перейти» of the hint about a line that loses connections ([io.github.zapretkvn.android.engines.failover.DropsHint]): the person said yes, so the other line becomes their choice. */
@@ -1258,10 +1313,11 @@ internal class ServerSwitchCoordinator(
     }
 
     /** New connections go to the first of the best lines that answers a check, the open ones live on where they began. */
-    private fun moveToSpare(session: CoreSession, plan: FailoverPlan, why: SpareReason) {
+    private fun moveToSpare(session: CoreSession, plan: FailoverPlan, why: SpareReason, only: String? = null) {
         bindFailback(session)
         val now = epochClock()
         val spares = supervisor.candidates(plan, latencyHints(session.profileId))
+            .filter { only == null || it.id == only }
             .filterNot { PlannedRestart.noSpare(PlannedRestart.of(it.id), now) || LineScopes.dropsConnections(it.id) }
             .sortedBy { it.weight == 0 }
             .take(SPARES_ASKED)
@@ -1281,7 +1337,7 @@ internal class ServerSwitchCoordinator(
 
     private fun onSpareChecked(session: CoreSession, groupTag: String, fromId: String, toId: String?, why: SpareReason) {
         if (!isCurrent(session) || operationActive() || supervisor.busy || currentPlan(session)?.currentId != fromId) return
-        val asked = why == SpareReason.Drops
+        val asked = why != SpareReason.Restart
         if (toId == null) {
             timeline("${server(fromId)} ${why.words}, запасная линия пока не ответила: остаёмся.")
             if (asked) controller.publishMessage(session.generation, "Другой сервер пока не ответил: остаёмся на этом.")
@@ -1359,7 +1415,7 @@ internal class ServerSwitchCoordinator(
                 val verdict = withContext(Dispatchers.IO) { runCatching { session.sampleFlows().verdict }.getOrNull() }
                 if (verdict != null) postToActor { onVideoVerdict(session, verdict) }
                 // The way back to the person's own server looks at its plan on the same step: no timer of its own, only while the screen is on.
-                postToActor { outageTick(session); failbackTick(session); leaveRestartingTick(session); leaveFullTick(session) }
+                postToActor { outageTick(session); failbackTick(session); leaveRestartingTick(session); leaveFullTick(session); fullOfferTick(session) }
                 homeReturnTick?.let { tick -> withContext(Dispatchers.IO) { runCatching { tick(session) } } }
             }
         }
