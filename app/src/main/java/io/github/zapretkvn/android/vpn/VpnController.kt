@@ -29,6 +29,7 @@ import io.github.zapretkvn.android.platform.VpnSystemPolicy
 import java.util.concurrent.atomic.AtomicLong
 import io.github.zapretkvn.android.tailnet.TailnetState
 import io.github.zapretkvn.android.vpn.runtime.RestartTriggers
+import io.github.zapretkvn.android.vpn.runtime.SettingRestart
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow

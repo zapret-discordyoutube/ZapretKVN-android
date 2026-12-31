@@ -1,4 +1,4 @@
-package io.github.zapretkvn.android.vpn
+package io.github.zapretkvn.android.vpn.runtime
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

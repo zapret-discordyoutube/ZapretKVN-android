@@ -75,7 +75,7 @@ import io.github.zapretkvn.android.ui.settings.SettingsPageRoute
 import io.github.zapretkvn.android.ui.settings.SettingsRoute
 import io.github.zapretkvn.android.ui.update.HomeWithUpdateBanner
 import io.github.zapretkvn.android.updates.UpdateController
-import io.github.zapretkvn.android.vpn.SettingRestart
+import io.github.zapretkvn.android.vpn.runtime.SettingRestart
 import io.github.zapretkvn.android.vpn.VpnController
 import io.github.zapretkvn.core.designsystem.Motion
 import io.github.zapretkvn.core.designsystem.ZapretTopBar

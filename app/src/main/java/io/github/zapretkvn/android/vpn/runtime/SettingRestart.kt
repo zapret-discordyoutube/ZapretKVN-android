@@ -1,4 +1,4 @@
-package io.github.zapretkvn.android.vpn
+package io.github.zapretkvn.android.vpn.runtime
 
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow

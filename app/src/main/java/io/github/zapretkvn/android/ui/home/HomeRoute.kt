@@ -21,7 +21,7 @@ import io.github.zapretkvn.android.ui.nav.AppTab
 import io.github.zapretkvn.android.ui.servers.RenewUi
 import io.github.zapretkvn.android.ui.servers.rememberRenewAction
 import io.github.zapretkvn.android.vpn.Ipv6OfferReason
-import io.github.zapretkvn.android.vpn.SettingRestart
+import io.github.zapretkvn.android.vpn.runtime.SettingRestart
 import io.github.zapretkvn.android.vpn.VpnConnectionState
 import io.github.zapretkvn.android.vpn.runtime.ServerFamilyReadout
 

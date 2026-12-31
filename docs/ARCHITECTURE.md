@@ -1157,7 +1157,8 @@ Owner 2026-12-31: «Связь рвать ни в коем случае нель
 ## The next generation of the same rule (0.8.0)
 
 - Xray closed every connection where nothing went either way for 300 s; now the limit is a day (core patch 0083, `protocol/xraycore/config.go`, the policy of
-  level 0; the 600 s in `app/policy/manager.go` are only for level 1). A dead side is found by TCP keep-alive and by the program itself. The server has a limit of its own.
+  level 0; the 600 s in `app/policy/manager.go` are only for level 1). A dead side is found by TCP keep-alive and by the program itself. The server has a limit of its own:
+  measured 2026-12-31, a silent connection is closed there after 3 to 6 minutes (ticks of 180 s, whatever the app says), so people gain only when that is raised too.
 - An entry that restarts (`state` {"word":"reboot","at":unix s} of a line in `zapret-server-ids`): `PlannedRestart` says when to go (10 to 5 minutes before, every
   app at its own moment), `ServerSwitchCoordinator.leaveRestartingTick` moves the new connections to a spare line that answered. Also from a line chosen by hand;
   the choice is kept, the way back opens 30 minutes after the restart. Only while the screen is on (no timer of our own); with the screen off the alarms of the core do it.
