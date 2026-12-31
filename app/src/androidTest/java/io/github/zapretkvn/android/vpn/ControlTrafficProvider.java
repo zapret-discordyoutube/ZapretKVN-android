@@ -106,7 +106,10 @@ public final class ControlTrafficProvider extends ContentProvider {
             result.putBoolean(RESULT_SUCCESS, true);
         } catch (Throwable error) {
             String message = error.getMessage();
-            result.putString(RESULT_ERROR, message != null ? message : error.getClass().getSimpleName());
+            StringBuilder causes = new StringBuilder(message != null ? message : error.getClass().getSimpleName());
+            for (Throwable cause = error.getCause(); cause != null; cause = cause.getCause()) causes.append(" <- ").append(cause.getClass().getSimpleName()).append(' ').append(cause.getMessage());
+            for (Throwable other : error.getSuppressed()) causes.append(" + ").append(other);
+            result.putString(RESULT_ERROR, causes.toString());
         }
         return result;
     }

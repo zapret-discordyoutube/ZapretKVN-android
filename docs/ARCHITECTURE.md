@@ -1164,6 +1164,9 @@ Owner 2026-12-31: «Связь рвать ни в коем случае нель
   the choice is kept, the way back opens 30 minutes after the restart. Only while the screen is on (no timer of our own); with the screen off the alarms of the core do it.
 - A changed setting asks before it cuts (`SettingRestart`, every `VpnController.restartIfConnected` goes through it): more than 160 KB in the last minute = the question,
   «Когда станет тихо» = the start comes with the first quiet minute, several settings are one start. What the app wants for itself waits without a question.
+- A restart with another TUN (a changed list of programs, routes, DNS) closes the old TUN right after the new one is created and before the core listens
+  (`RestartHold.replaced`): both have the same address, and Android destroys every socket on an address that ends. From 0.7.39 to 0.7.54 that was the listening
+  socket of the new core, and every TCP connection was refused until the next restart. Proof: `LineVerdictLiveInstrumentedTest#aRestartForASettingLeavesAWorkingConnection`.
 - A line that loses connections (`state` {"word":"drops"}): one hint on the main page for every time the word appears (`DropsHint`). The app counts nothing itself.
 
 ## Short breaks of a line (`line_pauses`, core patch 0081)

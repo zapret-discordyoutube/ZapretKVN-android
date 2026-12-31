@@ -264,6 +264,47 @@ class LineVerdictLiveInstrumentedTest {
         }
     }
 
+    /** A start the app makes for a setting leaves a connection that works, however long nothing went before it. Every phase says what the pages answered. */
+    @Test
+    fun aRestartForASettingLeavesAWorkingConnection() = runBlocking<Unit> {
+        connect(single = true)
+        fun asked(phase: String): Int = (0..3).count { n ->
+            val answer = program(ControlTrafficProvider.METHOD_HTTPS, "${PAGES[1]} 8000")
+            val ok = answer?.getBoolean(ControlTrafficProvider.RESULT_SUCCESS) == true
+            log("again: $phase page $n $ok ${answer?.getString(ControlTrafficProvider.RESULT_ERROR).orEmpty().replace(HIDE, "<x>").take(160)}")
+            ok
+        }
+        suspend fun restarted(reason: String) {
+            val before = container.vpnController.currentGeneration()
+            container.vpnController.restartIfConnected(reason)
+            withTimeout(60_000) { while (container.vpnController.currentGeneration() == before || container.vpnController.state.value !is VpnConnectionState.Connected) delay(200) }
+            log("again: restarted, ${container.vpnController.state.value::class.simpleName}, on ${selected()}")
+        }
+        val results = mutableListOf<Pair<String, Int>>()
+        val out = java.io.File(context.getExternalFilesDir(null), "again.log")
+        results += "first" to asked("first")
+        val mine = InstrumentationRegistry.getInstrumentation().context.packageName
+        suspend fun apps(phase: String) = container.appSelectionStore.selection.first().let { log("again: $phase apps ${it.mode} allowed ${it.allowedPackages.size}, the test is among them ${mine in it.allowedPackages}, blocked ${it.blockedPackages.size}") }
+        for ((n, reason) in listOf("Перезапуск пользователем", "Перезапуск пользователем", "Смена маскировки").withIndex()) {
+            apps("$n before")
+            if (n == 1) {
+                androidx.test.core.app.ActivityScenario.launch(io.github.zapretkvn.android.MainActivity::class.java)
+                delay(8_000)
+                apps("$n with the window")
+                results += "$n with the window" to asked("$n window")
+            }
+            restarted(reason)
+            apps("$n after")
+            results += "$n $reason" to asked("$n")
+            if (results.last().second < 3) {
+                out.writeText(io.github.zapretkvn.android.diagnostics.RuntimeLog.tailLines(600_000).joinToString("\n"))   // whole, for the private folder of the rig
+                break
+            }
+        }
+        log("again: $results")
+        assertTrue(results.toString(), results.size == 5 && results.all { it.second >= 3 })
+    }
+
     /** Nothing new is answered any more, though the old download goes on: the pages need another server, the download ends where it began. */
     @Test
     fun aServerThatAnswersNothingNewIsLeftAndTheDownloadGoesOn() = runBlocking<Unit> {

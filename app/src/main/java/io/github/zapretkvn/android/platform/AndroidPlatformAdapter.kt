@@ -167,8 +167,9 @@ internal class AndroidPlatformAdapter(
 
         // A restart: the same TUN is taken over from the session before, so there is no moment without one ([RestartHold]).
         val shape = TunShape(sessionName, options.mtu, inet4Addresses + inet6Addresses, dnsServers, routes, scopeMode, effective)
-        val descriptor = hold.take(shape) ?: builder.establish()
-            ?: error("Android не создал TUN: разрешение VPN отозвано.")
+        val descriptor = hold.take(shape) ?: (builder.establish() ?: error("Android не создал TUN: разрешение VPN отозвано.")).also {
+            hold.replaced { carriersOf(shape.addresses.map(RouteSpec::address)) }   // before the core listens on the address both have
+        }
         synchronized(pfdLock) {
             if (closed.get() || tunDescriptor != null) {
                 descriptor.close()
@@ -185,6 +186,12 @@ internal class AndroidPlatformAdapter(
             UnderlyingNetworkHint.network = it
         }
         return descriptor.fd
+    }
+
+    /** How many interfaces have one of these addresses: two while the TUN of the session before is still there. */
+    private fun carriersOf(addresses: List<String>): Int {
+        val own = addresses.mapTo(HashSet()) { InetAddress.getByName(it) }   // literals only, nothing is asked
+        return NetworkInterface.getNetworkInterfaces()?.toList().orEmpty().count { card -> card.inetAddresses.toList().any { it in own } }
     }
 
     // Connection ownership is resolved here, where the UID can be mapped to a package name through PackageManager
