@@ -642,14 +642,14 @@ internal class ClientReporter(
      * An app error not about any server (crash, start without a server, subscription, update, permission, storage):
      * a code and, for a crash, frames — never a message, path, address or URL. Goes with the next send.
      */
-    fun onAppError(error: AppError, atMillis: Long = now()) {
+    fun onAppError(error: AppError, atMillis: Long = now(), version: String = app.version) {
         if (!enabled) return
         scope.launch {
             runCatching {
                 val key = networkKey()
                 if (tokens.needsRefresh(key, now())) refreshToken(key)
                 val details = runCatching { context() }.getOrDefault(AttemptDetails())
-                val record = appErrors.add(error, app.version, tokens.current(key, now()), details, atMillis) ?: return@runCatching
+                val record = appErrors.add(error, version, tokens.current(key, now()), details, atMillis) ?: return@runCatching
                 log("client-report: ошибка приложения ${error.code} (${error.step}), раз: ${record.count}")
                 stoppedUntilNextAttempt = false
                 flushLocked()
@@ -695,25 +695,53 @@ internal class ClientReporter(
         }
     }
 
-    /** Crashes and exits of an earlier run, turned into app errors once ([AppErrorStore.seenUntil]). */
-    fun onPreviousRun(crash: Pair<Long, AppError>?, exit: Pair<Long, AppError>?, native: io.github.zapretkvn.clientreports.NativeCrash? = null, go: io.github.zapretkvn.clientreports.GoPanic? = null) {
+    /**
+     * Crashes and exits of an earlier run, turned into app errors once ([AppErrorStore.seenUntil]). [installedAtMillis]: when this version was installed;
+     * what happened before goes under the version that ran then ([io.github.zapretkvn.clientreports.VersionLog]). Where that one is not known
+     * (the first start with the log) only the signature goes, and its text says «before the update».
+     */
+    fun onPreviousRun(
+        crash: Pair<Long, AppError>?,
+        exit: Pair<Long, AppError>?,
+        native: io.github.zapretkvn.clientreports.NativeCrash? = null,
+        go: io.github.zapretkvn.clientreports.GoPanic? = null,
+        installedAtMillis: Long? = null,
+    ) {
+        val versions = io.github.zapretkvn.clientreports.VersionLog(File(root, "versions"))
+        if (installedAtMillis != null) versions.started(app.version, installedAtMillis)
         val seen = appErrors.seenUntil()
         // The core's text is taken from the disk once, so it is new even when the bare exit of the same crash was told by the version before.
         listOfNotNull(crash, exit).filter { it.first > seen || go != null && it === exit }.sortedBy { it.first }.forEach { (at, error) ->
-            onAppError(error, at)
+            val ran = if (installedAtMillis == null) app.version else versions.at(at)
+            if (ran != null) onAppError(error, at, ran)
             val kind = if (error.code == "crash:anr") "stall" else if (error.code == "crash:native_crash") "core" else "exception"
+            // Without the place every native crash ever was one signature (5 installs of 0.7.13-0.7.17 that nobody could tell apart, 2026-12-25).
+            // The core's own words come first: the tombstone of a Go panic names only the place where the process is ended (2026-12-26).
             val place = if (kind == "core") go?.let { it.text to it.sample } ?: native?.let { it.text to it.sample } else null
-            if (place != null) {
-                // Without the place every native crash ever was one signature (5 installs of 0.7.13-0.7.17 that nobody could tell apart, 2026-12-25).
-                // The core's own words come first: the tombstone of a Go panic names only the place where the process is ended (2026-12-26).
-                val (text, sample) = place
-                log("прошлый запуск: $sample")
-                onProblem(kind, "app", "ERROR", error.code, error.frames, text, sample, at)
-            } else onProblem(kind, "app", "ERROR", error.code, error.frames, error.code, error.code + " " + error.frames.take(ErrorSignatures.MAX_WHERE).joinToString(" < "), at)
+            val (said, sample) = place ?: (error.code to error.code + " " + error.frames.take(ErrorSignatures.MAX_WHERE).joinToString(" < "))
+            if (place != null) log("прошлый запуск: $sample")
+            val text = if (ran == null && BEFORE_UPDATE !in said) "$said $BEFORE_UPDATE" else said
+            if (ran == app.version) onProblem(kind, "app", "ERROR", error.code, error.frames, text, sample, at) else onPastProblem(ran ?: app.version, kind, error, text, sample, at)
         }
         listOfNotNull(crash?.first, exit?.first).maxOrNull()?.let {
             appErrors.see(it)
             closeWindow()
+        }
+    }
+
+    /** A problem of an earlier version: a window of its own, because a window goes under one version. */
+    private fun onPastProblem(version: String, kind: String, error: AppError, text: String, sample: String, atMillis: Long) {
+        val problem = io.github.zapretkvn.clientreports.ProblemCatalog.crash
+        problemJournal.note(problem, kind, "app", text, atMillis)
+        problemChanges.value++
+        if (!enabled) return
+        val past = io.github.zapretkvn.clientreports.ErrorCollector(now)
+        past.note(kind, "app", "ERROR", error.code, error.frames, text, sample, atMillis, problem)
+        scope.launch {
+            runCatching {
+                errorGroups.add(past.take(), version)
+                if (ErrorSignatures.live) flushLocked()
+            }
         }
     }
 
@@ -1315,6 +1343,9 @@ internal class ClientReporter(
 
         /** App errors per batch: 16 frames each keep a batch far under the ingest's body ceiling. */
         private const val APP_ERRORS_PER_BATCH = 20
+
+        /** A crash told after an update by a version that does not know which one failed; the words of a Go panic have it already (GoPanic). */
+        private const val BEFORE_UPDATE = "before the update"
 
         /** No answer about the lines: asked again by the next event of the screen after this. */
         private const val MARKS_RETRY_MILLIS = 60_000L
