@@ -1,0 +1,284 @@
+diff --git a/daemon/started_service.go b/daemon/started_service.go
+index 6748196202a922045fc293c914bd8b4c97bcd473..930227e930d71f69abe604e490e1a2d021b295cb 100644
+--- a/daemon/started_service.go
++++ b/daemon/started_service.go
+@@ -572,6 +572,21 @@ func (s *StartedService) WatchEntry(tag string, address string) {
+ 	}
+ }
+ 
++// SetQuiet: the screen went off (true) or on; the parts of the core that talk by themselves talk less (see tailscale.Endpoint.SetQuiet).
++func (s *StartedService) SetQuiet(quiet bool) {
++	s.serviceAccess.RLock()
++	nowService := s.instance
++	s.serviceAccess.RUnlock()
++	if nowService == nil || nowService.endpointManager == nil {
++		return
++	}
++	for _, endpoint := range nowService.endpointManager.Endpoints() {
++		if talking, loaded := endpoint.(interface{ SetQuiet(quiet bool) }); loaded {
++			talking.SetQuiet(quiet)
++		}
++	}
++}
++
+ func (s *StartedService) EntryAnswer(tag string, address string) int64 {
+ 	if record := s.entryRecord(tag, address); record != nil {
+ 		return record.Millis()
+diff --git a/experimental/libbox/command_server.go b/experimental/libbox/command_server.go
+index 6e69b559226a0bfe454713fdfbbcf4a6963729c8..7737a9f442589c1ccdb297092f8f0fc2cd8f3cbe 100644
+--- a/experimental/libbox/command_server.go
++++ b/experimental/libbox/command_server.go
+@@ -320,6 +320,11 @@ func (s *CommandServer) EntryAnswer(tag string, address string) int64 {
+ 	return s.StartedService.EntryAnswer(tag, address)
+ }
+ 
++// SetQuiet — экран погас (true) или включился (см. daemon.StartedService.SetQuiet).
++func (s *CommandServer) SetQuiet(quiet bool) {
++	s.StartedService.SetQuiet(quiet)
++}
++
+ // KeepConnections — столько миллисекунд смена сервера в селекторе не рвёт открытые соединения: они доживают на прежнем
+ // сервере, новые идут на выбранный (см. group.Selector.KeepFor).
+ func (s *CommandServer) KeepConnections(groupTag string, millis int64) error {
+diff --git a/protocol/tailscale/endpoint.go b/protocol/tailscale/endpoint.go
+index 843d482be925571974570194f109be4e0b08cd21..4c47b6bbf6cb45b4e7da13195dbbd7402ce92c0c 100644
+--- a/protocol/tailscale/endpoint.go
++++ b/protocol/tailscale/endpoint.go
+@@ -124,6 +124,7 @@ type Endpoint struct {
+ 	taildrop          *taildropManager
+ 	taildropDisabled  bool
+ 	peerPaths         peerPaths
++	quiet             atomic.Bool
+ 
+ 	systemInterface     bool
+ 	systemInterfaceName string
+@@ -1064,6 +1065,7 @@ func (t *Endpoint) Server() *tsnet.Server {
+ }
+ 
+ func (t *Endpoint) onReconfig(cfg *wgcfg.Config, routerCfg *router.Config, dnsCfg *tsDNS.Config) {
++	t.applyQuiet()
+ 	if cfg == nil || dnsCfg == nil {
+ 		return
+ 	}
+diff --git a/protocol/tailscale/quiet.go b/protocol/tailscale/quiet.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..f579a29684be5ca89c627bc955f3deb0ec2eec53
+--- /dev/null
++++ b/protocol/tailscale/quiet.go
+@@ -0,0 +1,26 @@
++package tailscale
++
++// SetQuiet: nobody looks at the device (the screen is off). While anything was sent to another device of the network within the last 45 seconds, Tailscale
++// asks that device every 3 seconds whether the way to it still works, and every answer wakes a sleeping phone (owner's Pixel, 2026-12-31: 17 413 wake-ups
++// by Wi-Fi in 17 hours with the screen off). In the quiet time the way is asked only together with a packet of a program, as after 45 idle seconds. The
++// questions of the other device come on: it asks for its own packets.
++func (t *Endpoint) SetQuiet(quiet bool) {
++	t.quiet.Store(quiet)
++	t.applyQuiet()
++}
++
++// applyQuiet: a new network map puts back what the control server wishes, so it is said again with every change of the configuration.
++func (t *Endpoint) applyQuiet() {
++	if t.server == nil {
++		return
++	}
++	system := t.server.Sys()
++	if system == nil {
++		return
++	}
++	connection, loaded := system.MagicSock.GetOK()
++	if !loaded {
++		return
++	}
++	connection.SetSilentDisco(t.quiet.Load() || system.ControlKnobs().SilentDisco.Load())
++}
+diff --git a/protocol/tailscale/quiet_test.go b/protocol/tailscale/quiet_test.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..53c594b064a411fd4d5a8b4de52c4d0ffc1b98e2
+--- /dev/null
++++ b/protocol/tailscale/quiet_test.go
+@@ -0,0 +1,184 @@
++//go:build with_gvisor && with_tailscale
++
++package tailscale_test
++
++import (
++	"context"
++	"encoding/json"
++	"fmt"
++	"io"
++	"net"
++	"net/http"
++	"net/netip"
++	"os"
++	"os/exec"
++	"path/filepath"
++	"strings"
++	"testing"
++	"time"
++
++	box "github.com/sagernet/sing-box"
++	"github.com/sagernet/sing-box/adapter"
++	"github.com/sagernet/sing-box/include"
++	"github.com/sagernet/sing-box/option"
++	singJSON "github.com/sagernet/sing/common/json"
++	M "github.com/sagernet/sing/common/metadata"
++	"github.com/sagernet/sing/service"
++	"github.com/sagernet/tailscale/util/clientmetric"
++
++	"github.com/stretchr/testify/require"
++)
++
++func metric(name string) int64 {
++	for _, m := range clientmetric.Metrics() {
++		if m.Name() == name {
++			return m.Value()
++		}
++	}
++	return -1
++}
++
++// Two devices of one network, and a program that says a word every 20 seconds: with the screen on Tailscale adds a question every 3 seconds in both
++// directions, in the quiet time only the other device asks. The connection of the program goes on through both changes. KVN_HEADSCALE as above.
++func TestZapretQuietNodeAsksLess(t *testing.T) {
++	headscale := os.Getenv("KVN_HEADSCALE")
++	if headscale == "" {
++		t.Skip("KVN_HEADSCALE is not set")
++	}
++	state, err := os.MkdirTemp("/tmp", "kvnhq")
++	require.NoError(t, err)
++	defer os.RemoveAll(state)
++	port := freePort(t)
++	controlURL := fmt.Sprint("http://127.0.0.1:", port)
++	config := filepath.Join(state, "headscale.yaml")
++	require.NoError(t, os.WriteFile(config, []byte(fmt.Sprintf(`
++server_url: %s
++listen_addr: 127.0.0.1:%d
++metrics_listen_addr: 127.0.0.1:%d
++grpc_listen_addr: 127.0.0.1:%d
++noise: {private_key_path: %[5]s/noise.key}
++prefixes: {v4: 100.64.0.0/10, v6: "fd7a:115c:a1e0::/48", allocation: sequential}
++derp:
++  server: {enabled: false}
++  urls: ["https://controlplane.tailscale.com/derpmap/default"]
++  auto_update_enabled: false
++disable_check_updates: true
++database: {type: sqlite, sqlite: {path: %[5]s/db.sqlite}}
++dns: {magic_dns: true, base_domain: home.test, override_local_dns: false}
++unix_socket: %[5]s/headscale.sock
++unix_socket_permission: "0770"
++`, controlURL, port, freePort(t), freePort(t), state)), 0o600))
++	server := exec.Command(headscale, "serve", "-c", config)
++	require.NoError(t, server.Start())
++	defer func() { server.Process.Kill(); server.Wait() }()
++	require.Eventually(t, func() bool {
++		response, getErr := http.Get(controlURL + "/health")
++		if getErr != nil {
++			return false
++		}
++		response.Body.Close()
++		return response.StatusCode == http.StatusOK
++	}, 30*time.Second, 200*time.Millisecond)
++	output, err := exec.Command(headscale, "-c", config, "users", "create", "owner").CombinedOutput()
++	require.NoError(t, err, string(output))
++
++	start := func(name string) adapter.Endpoint {
++		directory, _ := json.Marshal(filepath.Join(state, name))
++		ctx, cancel := context.WithCancel(include.Context(context.Background()))
++		options, optionsErr := singJSON.UnmarshalExtendedContext[option.Options](ctx, []byte(fmt.Sprintf(`{
++			"log": {"level": "error"},
++			"dns": {"servers": [{"type": "local", "tag": "local"}]},
++			"endpoints": [{"type": "tailscale", "tag": "tailnet", "state_directory": %s, "hostname": %q, "control_url": %q, "taildrop_disabled": true}],
++			"outbounds": [{"type": "direct", "tag": "direct"}],
++			"route": {"final": "direct", "default_domain_resolver": "local"}
++		}`, directory, name, controlURL)))
++		require.NoError(t, optionsErr)
++		instance, newErr := box.New(box.Options{Context: ctx, Options: options})
++		require.NoError(t, newErr)
++		require.NoError(t, instance.Start())
++		t.Cleanup(func() { cancel(); instance.Close() })
++		endpoint, loaded := service.FromContext[adapter.EndpointManager](ctx).Get("tailnet")
++		require.True(t, loaded)
++		links, running := make(chan string, 16), make(chan struct{}, 16)
++		go func() {
++			_ = endpoint.(adapter.TailscaleEndpoint).SubscribeTailscaleStatus(ctx, func(status *adapter.TailscaleEndpointStatus) {
++				if status.AuthURL != "" {
++					select {
++					case links <- status.AuthURL:
++					default:
++					}
++				}
++				if status.BackendState == "Running" {
++					select {
++					case running <- struct{}{}:
++					default:
++					}
++				}
++			})
++		}()
++		select {
++		case link := <-links:
++			said, registerErr := exec.Command(headscale, "-c", config, "auth", "register", "--auth-id", link[strings.LastIndex(link, "/")+1:], "--user", "owner").CombinedOutput()
++			require.NoError(t, registerErr, string(said))
++		case <-time.After(30 * time.Second):
++			t.Fatal("no login link")
++		}
++		select {
++		case <-running:
++		case <-time.After(60 * time.Second):
++			t.Fatal("not running")
++		}
++		return endpoint
++	}
++	phone := start("phone")
++	start("computer")
++	time.Sleep(5 * time.Second)
++
++	echo, err := net.Listen("tcp", "127.0.0.1:0")
++	require.NoError(t, err)
++	defer echo.Close()
++	go func() {
++		for {
++			conn, acceptErr := echo.Accept()
++			if acceptErr != nil {
++				return
++			}
++			go io.Copy(conn, conn)
++		}
++	}()
++	computer := M.SocksaddrFrom(netip.MustParseAddr("100.64.0.2"), uint16(echo.Addr().(*net.TCPAddr).Port))
++	dialing, cancelDial := context.WithTimeout(context.Background(), 30*time.Second)
++	defer cancelDial()
++	conn, err := phone.DialContext(dialing, "tcp", computer)
++	require.NoError(t, err)
++	defer conn.Close()
++	word := make([]byte, 1)
++	say := func() time.Duration {
++		started := time.Now()
++		require.NoError(t, conn.SetDeadline(time.Now().Add(20*time.Second)))
++		_, writeErr := conn.Write([]byte{7})
++		require.NoError(t, writeErr)
++		_, readErr := io.ReadFull(conn, word)
++		require.NoError(t, readErr)
++		return time.Since(started)
++	}
++	window := func(quiet bool) (pings int64, slowest time.Duration) {
++		phone.(interface{ SetQuiet(quiet bool) }).SetQuiet(quiet)
++		say()
++		time.Sleep(5 * time.Second)
++		before := metric("magicsock_disco_sent_ping")
++		for i := 0; i < 3; i++ {
++			slowest = max(slowest, say())
++			time.Sleep(20 * time.Second)
++		}
++		return metric("magicsock_disco_sent_ping") - before, slowest
++	}
++	loud, loudWord := window(false)
++	quiet, quietWord := window(true)
++	again, _ := window(false)
++	t.Logf("questions of both devices in 60 s: screen on %d (slowest word %v), off %d (%v), on again %d", loud, loudWord, quiet, quietWord, again)
++	require.Greater(t, loud, int64(30))
++	require.Less(t, quiet, loud*7/10)
++	require.Greater(t, again, int64(30))
++	require.Less(t, quietWord, 5*time.Second)
++}

@@ -75,3 +75,6 @@ e55659b48e5e347ddd2739aa80ea1858542ff0d6046acb884ac208fb6ff06861  core-patches/0
 8829dad87e74b43b6b53e099d0b69b5df49cb75b16337c0ed084bbc694ba9ed7  core-patches/0075-dial-race-goes-on-for-longer.patch
 aa2ba14ec8cdb833ef90e01e1fcd4ca95dc5695f78ebe3e9b9c94ba483e92f05  core-patches/0076-the-name-of-an-address-outlives-a-stale-answer.patch
 f4191d26343ba43b0d33b9686201377f10aa803950ba52fdb85df87a45504e77  core-patches/0077-the-first-word-of-an-entry.patch
+2c0c91eec08e951f969e9f714c3d7c8ef3afe4d490396aa9cae336fa05cac205  core-patches/0078-a-quiet-tailscale-node-with-the-screen-off.patch
+37024262efce81d96719e15da385f66afba6f8b1fa7e9c376405d50f547b95af  core-patches/0079-hysteria-asks-an-idle-server-less-often.patch
+c089f71caef0467169d9ae424ad763ab19c3109cbc3f9f292fb776d299774e7a  core-patches/0080-a-kept-fetch-socket-asks-nothing.patch

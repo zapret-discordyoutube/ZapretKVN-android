@@ -659,6 +659,8 @@ internal class CoreSession(
         screenInteractive = interactive
         coreLog?.pace(interactive, eager = diagnosticLogTap.enabled)
         runCatching { Libbox.setProcessors(if (interactive) 0 else SCREEN_OFF_PROCESSORS) }
+        // The Tailscale node asks its devices every 3 s while a program talks to them; each answer wakes a sleeping phone (core patch 0078).
+        runCatching { server?.setQuiet(!interactive) }
         if (closing.get()) return
         scope.launch { reconcileTrafficClient() }
     }

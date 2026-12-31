@@ -1,0 +1,15 @@
+diff --git a/common/browserfetch/engine_unix.go b/common/browserfetch/engine_unix.go
+index 3adc9e9147625414a716ad098fa60eb371ef06d9..7f307747cdff56dd225e994ca22ca2e35b8b9fa8 100644
+--- a/common/browserfetch/engine_unix.go
++++ b/common/browserfetch/engine_unix.go
+@@ -46,7 +46,9 @@ func isFakeDNS(address string, port uint16) bool {
+ 
+ func netDialer() net.Dialer {
+ 	control := currentSocketControl()
+-	dialer := net.Dialer{Timeout: dialTimeout}
++	// Без проверок связи. Движок держит соединение после ответа ещё около четырёх минут, а Go сам спрашивает сервер каждые 15 секунд, и каждый
++	// ответ будит спящий телефон (измерено 31.12.2026). Оборванное соединение движок и так заменяет новым при следующем запросе.
++	dialer := net.Dialer{Timeout: dialTimeout, KeepAlive: -1}
+ 	if control != nil {
+ 		dialer.Control = func(_, _ string, raw syscall.RawConn) error {
+ 			var controlErr error
