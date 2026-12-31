@@ -1,5 +1,5 @@
 # ADB/device checks actually run for one release (create-release-bundle.sh).
 # The first non-comment line must be "tag: vMAJOR.MINOR.PATCH"; for any other tag the default attestation is used.
-tag: v0.7.52
-Release attestation: host-verified; phone emulator (API 36, x86_64) ADB-verified on a debug build of the same sources with two real VLESS lines: the app left the chosen line after 7 s and went back to it after 213 s, a download of 24 MB that ran over the replacement the whole time ended complete, no core restart; a physical device not tested for this tag.
-Эмулятор телефона с Android 16 (31.12.2026), две настоящие линии VLESS: приложение ушло с выбранного сервера через 7 секунд и вернулось на него через 213, а загрузка 24 МБ, начатая на запасном, дошла до конца без обрыва. На настоящем телефоне эта версия до выпуска не проверялась.
+tag: v0.7.53
+Release attestation: host-verified; phone emulator (API 36, x86_64) ADB-verified on a debug build of the same sources with a real VLESS line whose road was cut for 3, 7 and 15 s under a talk with a public STUN server: the counter told one break of 5-10 s, one of 10-23 s and two of 2-5 s, one of them a break of 2.0 s of the network itself during the connect; the line was kept; a physical device not tested for this tag.
+Эмулятор телефона с Android 16 (31.12.2026), настоящая линия VLESS, дорогу к серверу закрывали на 3, 7 и 15 секунд во время разговора: счётчик показал один обрыв на 5–10 с, один на 10–23 с и два на 2–5 с, один из них был настоящей паузой сети при подключении. Приложение осталось на рабочем сервере. На настоящем телефоне эта версия до выпуска не проверялась.

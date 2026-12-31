@@ -78,3 +78,5 @@ f4191d26343ba43b0d33b9686201377f10aa803950ba52fdb85df87a45504e77  core-patches/0
 2c0c91eec08e951f969e9f714c3d7c8ef3afe4d490396aa9cae336fa05cac205  core-patches/0078-a-quiet-tailscale-node-with-the-screen-off.patch
 37024262efce81d96719e15da385f66afba6f8b1fa7e9c376405d50f547b95af  core-patches/0079-hysteria-asks-an-idle-server-less-often.patch
 c089f71caef0467169d9ae424ad763ab19c3109cbc3f9f292fb776d299774e7a  core-patches/0080-a-kept-fetch-socket-asks-nothing.patch
+4564984f19b7141bb655e3cbf751fa2ab32d159104a5feb8d26833cb9b3d656a  core-patches/0081-short-breaks-of-a-line-are-counted.patch
+82892e5a44d66e92d0541cb243f2b54c846e8ac044989612358b87da5be0293d  core-patches/0082-a-program-that-is-gone-is-no-error.patch

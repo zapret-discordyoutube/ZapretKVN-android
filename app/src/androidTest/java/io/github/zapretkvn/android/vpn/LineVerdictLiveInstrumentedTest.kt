@@ -123,6 +123,33 @@ class LineVerdictLiveInstrumentedTest {
         assertTrue("the download did not go on, nothing is proven", downloadedNow() - before > 1_000_000)
     }
 
+    /**
+     * Owner 2026-12-31: «системы должны даже короткие обрывы находить». A talk with a public STUN server (`/data/local/tmp/kvntalk`, 20 packets a second) while
+     * the road to the real server is cut for 3, 7 and 15 s: the core tells one break of each step, and none for the quiet minutes around them.
+     */
+    @Test
+    fun shortBreaksAreCountedOneOfEachStep() = runBlocking<Unit> {
+        assumeTrue("no talk program on the device", shell("ls /data/local/tmp/kvntalk") == "/data/local/tmp/kvntalk")
+        val server = connect(apps = setOf("com.android.shell"))
+        val talk = InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand("/data/local/tmp/kvntalk 100")
+        delay(10_000)
+        for (seconds in listOf(3L, 7L, 15L)) {
+            assertEquals("ok", relay("freeze"))
+            delay(seconds * 1_000)
+            assertEquals("ok", relay("thaw"))
+            delay(10_000)
+        }
+        val said = FileInputStream(talk.fileDescriptor).bufferedReader().readText().trim()
+        delay(70_000)   // the sums are read once a minute
+        val lines = io.github.zapretkvn.android.diagnostics.RuntimeLog.tailLines(400_000).filter { "паузы линии" in it }
+        log("talk $said")
+        lines.forEach { log("pauses: " + it.takeLast(200)) }
+        fun sum(name: String) = lines.sumOf { Regex("$name (\\d+)").find(it)?.groupValues?.get(1)?.toInt() ?: 0 }
+        assertEquals("the line was left", server, selected())
+        assertEquals("$said, $lines", listOf(1, 1, 0), listOf("5–10 с", "10–23 с", "дольше").map(::sum))
+        assertTrue("$said, $lines", sum("2–5 с") in 1..2)   // the real network of the connect may add one of its own (2.0 s, 2026-12-31)
+    }
+
     /** Nothing new is answered any more, though the old download goes on: the pages need another server, the download ends where it began. */
     @Test
     fun aServerThatAnswersNothingNewIsLeftAndTheDownloadGoesOn() = runBlocking<Unit> {
@@ -205,11 +232,11 @@ class LineVerdictLiveInstrumentedTest {
     }
 
     /** The tag of the server the profile is on. [single]: a line that opens a connection for every request (XHTTP puts them all into one). */
-    private suspend fun connect(single: Boolean = false): String {
+    private suspend fun connect(single: Boolean = false, apps: Set<String> = emptySet()): String {
         val body = shell("cat /data/local/tmp/kvn-test-sub-body")
         val text = if ("://" in body) body else String(android.util.Base64.decode(body, android.util.Base64.DEFAULT))
         io.github.zapretkvn.android.diagnostics.RuntimeLog.clear() // only what this test does counts
-        container.appSelectionStore.replaceAllowlist(setOf(InstrumentationRegistry.getInstrumentation().context.packageName))
+        container.appSelectionStore.replaceAllowlist(apps + InstrumentationRegistry.getInstrumentation().context.packageName)
         container.profileStore.initialize()
         container.vpnController.setDiagnosticsVisible(true)
         val real = text.lines().map(String::trim).filter { it.startsWith("vless://") && "sni=" in it }

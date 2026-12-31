@@ -70,6 +70,10 @@ object ReportChecks {
     @Volatile
     var udpHourLive = false
 
+    /** `line_pauses` records (the short breaks of a line, agreed 2026-12-31). Off until the intake says it takes them. Same flag as Windows `LinePausesLive`. */
+    @Volatile
+    var linePausesLive = false
+
     @Volatile
     var subscriptionNamesLive = false
 

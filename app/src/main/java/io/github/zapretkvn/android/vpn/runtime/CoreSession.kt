@@ -325,6 +325,7 @@ internal class CoreSession(
     }
 
     fun onNetworkChanged() {
+        readPauses(newNetwork = true)
         latencyStore.onNetwork(networkMonitor.current.identity)
         latencyProbeCoordinator.onNetworkChanged()
         serviceAvailabilityCoordinator.markStale()
@@ -439,6 +440,7 @@ internal class CoreSession(
         if (io.github.zapretkvn.clientreports.ReportChecks.zeroDownLive) runCatching { observeZeroDown(sample) }
         if (io.github.zapretkvn.clientreports.ReportChecks.videoNodesLive) runCatching { observeVideoNodes(sample) }
         if (io.github.zapretkvn.clientreports.ReportChecks.udpHourLive) runCatching { observePackets(sample) }
+        if (System.currentTimeMillis() - pausesReadAt >= io.github.zapretkvn.clientreports.LinePausesTracker.READ_EVERY_MILLIS) readPauses()
         if (io.github.zapretkvn.clientreports.ReportChecks.foreignConnectedLive) runCatching { observeServerCarries(sample) }
         // Refused before the flow is closed: its next packet would only begin another one, and the program would hear nothing.
         if (sample.silentPackets.isNotEmpty()) {
@@ -551,6 +553,34 @@ internal class CoreSession(
     private fun tellPackets(window: io.github.zapretkvn.clientreports.UdpHourWindow) {
         val keyFp = runCatching { io.github.zapretkvn.android.clientreports.KeyCredential.fingerprint(profileConfig, window.line) }.getOrDefault("")
         udpHourSink?.invoke(window.line, FailoverPlanner.typeOf(profileConfig, window.line), keyFp, window)
+    }
+
+    /** Where the windows of [readPauses] go (the client reporter); null = nowhere. */
+    var linePausesSink: ((tag: String, outboundType: String?, keyFp: String, transport: String, window: io.github.zapretkvn.clientreports.LinePausesWindow) -> Unit)? = null
+    private val linePauses = io.github.zapretkvn.clientreports.LinePausesTracker()
+
+    @Volatile private var pausesReadAt = 0L
+
+    /**
+     * The short breaks of the lines (core patch 0081): the core counts them by itself while data moves, here its sums are taken once a minute with the
+     * sample of the flows. [newNetwork]: a silence that is going on now belongs to the change of the network.
+     */
+    private fun readPauses(newNetwork: Boolean = false) {
+        if (closing.get()) return
+        val now = System.currentTimeMillis()
+        pausesReadAt = now
+        val said = io.github.zapretkvn.clientreports.LinePauses.parse(runCatching { server?.linePauses(newNetwork) }.getOrNull())
+        said.values.filter { it.count > 0 }.forEach { p ->
+            RuntimeLog.app(4, "паузы линии: 2–5 с ${p.steps[0]}, 5–10 с ${p.steps[1]}, 10–23 с ${p.steps[2]}, дольше ${p.steps[3]}, самая длинная ${p.longestMillis / 1000} с, мимо VPN тоже молчало ${p.besideDead}, не ожило ${p.broken}")
+        }
+        linePauses.observe(said, now).forEach(::tellPauses)
+    }
+
+    private fun tellPauses(window: io.github.zapretkvn.clientreports.LinePausesWindow) {
+        if (!io.github.zapretkvn.clientreports.ReportChecks.linePausesLive) return
+        val keyFp = runCatching { io.github.zapretkvn.android.clientreports.KeyCredential.fingerprint(profileConfig, window.line) }.getOrDefault("")
+        val transport = io.github.zapretkvn.android.clientreports.ProbeTargets.of(profileConfig, window.line)?.transport ?: return
+        linePausesSink?.invoke(window.line, FailoverPlanner.typeOf(profileConfig, window.line), keyFp, io.github.zapretkvn.clientreports.LinePausesRecord.transportOf(transport), window)
     }
 
     /** What the WireGuard servers of this session answered, from the stream of the core's log that is open anyway. */
@@ -839,6 +869,10 @@ internal class CoreSession(
             val now = System.currentTimeMillis()
             packetLines.forEach { line -> packetNumbers(line, probe = false)?.let { udpHour.observe(line, it, 0, now).forEach(::tellPackets) } }
             udpHour.take(now).forEach(::tellPackets)
+        }
+        runCatching {
+            readPauses()
+            linePauses.take(System.currentTimeMillis()).forEach(::tellPauses)
         }
         closing.set(true)
         if (!tunCloseStarted.compareAndSet(false, true)) return

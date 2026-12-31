@@ -1137,6 +1137,19 @@ the reports of 2026-12-30/31 the stay on the replacement had a sharp peak at 150
 it is asked again in a minute, nothing is cut. The promise ends with the move: a server that fails right after it is left with everything closed.
 Proof: `FailbackInstrumentedTest`, a download of 24 MB over the replacement through the whole return. The Windows twin: `ReturnToPickAsync`.
 
+## Short breaks of a line (`line_pauses`, core patch 0081)
+
+Owner 2026-12-31: «системы должны даже короткие обрывы находить»; until then a silence was seen from 23 s on. The core counts them in the byte counters
+of the connections (`common/linepause`): no timer, a break is told by the first byte after it.
+
+- A break is a conversation (ten portions each way in two seconds, as a call) that gets nothing for 2 s or more while it goes on sending; or two streams
+  and three requests that wait together while nothing comes for any stream of the line.
+- Not a break: a long upload, one slow site, a sleeping phone (the sender was silent too), a change of the network (`linePauses(newNetwork = true)`).
+- The witness is a connection of a program past the VPN; the home network is none. On Android most breaks have no witness (`beside_unknown`).
+- `CoreSession.readPauses` takes the sums once a minute with the sample of the flows that is taken anyway (screen on), writes one line in the runtime log
+  when there was a break, and `LinePausesTracker` tells one record an hour. With the screen off the core goes on counting, the sums wait.
+- The record goes out only while `ReportChecks.linePausesLive` is on. The Windows twin: `Reports/LinePauses.cs`.
+
 ## Lines only the person may choose
 
 The line «🇷🇺 Сайты РФ · <вход>» (owner 2026-12-27) has a Russian exit without any bypass: banks and state sites open there, YouTube and ChatGPT do not. For a person in Russia it is the fastest one by the ping, so the app never takes it by itself.

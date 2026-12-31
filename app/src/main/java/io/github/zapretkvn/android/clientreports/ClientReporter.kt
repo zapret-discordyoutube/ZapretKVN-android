@@ -842,6 +842,25 @@ internal class ClientReporter(
         }
     }
 
+    /** The short breaks of one line during a window ([io.github.zapretkvn.clientreports.LinePausesTracker]). */
+    fun onLinePauses(tag: String, outboundType: String?, keyFp: String, transport: String, window: io.github.zapretkvn.clientreports.LinePausesWindow) {
+        if (!enabled || !io.github.zapretkvn.clientreports.ReportChecks.linePausesLive) return
+        scope.launch {
+            runCatching {
+                val ref = serverIds.lookupRunning(tag, outboundType) ?: return@runCatching
+                val record = io.github.zapretkvn.clientreports.LinePausesRecord(
+                    reportId = ClientReportContract.newReportId(), line = ref, keyFp = keyFp, observedAtMillis = now(), window = window, transport = transport,
+                    networkType = runCatching { context().cleaned().networkType }.getOrNull()?.takeIf { it in io.github.zapretkvn.clientreports.UdpHourRecord.NETWORKS } ?: "other", appVersion = app.version, networkToken = tokens.current(networkKey(), now()),
+                )
+                if (!record.valid) return@runCatching
+                keepLineFact(record)
+                log("client-report: line_pauses: пауз ${window.pauses.count} за ${window.pauses.watchedSeconds} с работы линии")
+                stoppedUntilNextAttempt = false
+                flush()
+            }.onFailure { log("client-report: line_pauses не записан: ${it.javaClass.simpleName}") }
+        }
+    }
+
     private val foreignGate = io.github.zapretkvn.clientreports.ForeignConnectedGate()
 
     /** The server [tag] carried data: for one of the person's own, the protocol and the version of the app go out, nothing about the server ([io.github.zapretkvn.clientreports.ForeignConnectedRecord]). */
