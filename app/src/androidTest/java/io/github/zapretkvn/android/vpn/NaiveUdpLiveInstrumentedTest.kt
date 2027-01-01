@@ -9,6 +9,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import io.github.zapretkvn.android.AppContainer
 import io.github.zapretkvn.android.ZapretApplication
+import io.github.zapretkvn.android.engines.failover.LineScopes
 import io.github.zapretkvn.android.importer.ImportCandidate
 import io.github.zapretkvn.android.importer.ImportParser
 import io.github.zapretkvn.android.profiles.ManagedProfileFactory
@@ -20,6 +21,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Before
@@ -73,8 +75,42 @@ class NaiveUdpLiveInstrumentedTest {
         assertTrue("a refusal that took long or never came: ${told(quicPort)}", quicPort.all { it in -200..-1 })
     }
 
+    /**
+     * A call, names and the time through the exit of the key, alone and beside a download, with a small program of its own (`$UDP_PROGRAM`: call with or without downloads, dns, quic).
+     * PACKETS=true stands for the word «uot2-own» of the service. Without it the packets are refused at once, as before the exits took UDP (2027-01-01).
+     */
+    @Test
+    fun aCallGoesThroughAnExitThatTakesPackets() = runBlocking<Unit> {
+        assumeTrue("no program for the packets on the device", shell("ls $UDP_PROGRAM") == UDP_PROGRAM)
+        val takes = arguments.getString("PACKETS", "true").toBoolean()
+        val source = LineScopes.packets
+        try {
+            LineScopes.packets = { takes }
+            connect(blockQuic = true)
+            assertTrue("the line carries nothing", (1..8).any { answers() || run { delay(2_000); false } })
+            val name = arguments.getString("LINE", "?")
+            Log.i(TAG, "$name takes=$takes dns: ${shell("$UDP_PROGRAM dns")}")
+            val quic = shell("$UDP_PROGRAM quic")
+            Log.i(TAG, "$name takes=$takes port 443: $quic")
+            val alone = shell("$UDP_PROGRAM call 20")
+            Log.i(TAG, "$name takes=$takes call alone: $alone")
+            val beside = shell("$UDP_PROGRAM call 20 3")   // three downloads at full speed beside it
+            Log.i(TAG, "$name takes=$takes call beside downloads: $beside")
+            val speed = Regex("([\\d.]+) Mbit").find(beside)!!.groupValues[1].toDouble()
+            assertTrue("the downloads did not go on, nothing is proven: $beside", speed > 5)
+            assertTrue("no page after the calls", (1..3).any { answers() })
+            assertTrue("port 443 was not refused at once: $quic", quic.split(";").filter { it.isNotBlank() }.all { Regex("refused (\\d+) ms").find(it)?.groupValues?.get(1)?.toInt() in 0..200 })
+            for (said in listOf(alone, beside)) {
+                val (sent, heard) = Regex("sent (\\d+) answered (\\d+)").find(said)!!.destructured
+                if (takes) assertTrue("packets were lost: $said", heard.toInt() >= sent.toInt() * 95 / 100) else assertEquals(said, 0, heard.toInt())
+            }
+        } finally {
+            LineScopes.packets = source
+        }
+    }
+
     private fun answers(): Boolean = context.contentResolver.call(
-        Uri.parse("content://" + ControlTrafficProvider.AUTHORITY), ControlTrafficProvider.METHOD_HTTPS, "https://cp.cloudflare.com/generate_204 10000", null,
+        Uri.parse("content://" + ControlTrafficProvider.AUTHORITY), ControlTrafficProvider.METHOD_HTTPS, "https://www.gstatic.com/generate_204 10000", null,
     )?.getBoolean(ControlTrafficProvider.RESULT_SUCCESS) == true
 
     private fun told(values: IntArray): String {
@@ -91,7 +127,7 @@ class NaiveUdpLiveInstrumentedTest {
 
     private suspend fun connect(blockQuic: Boolean) {
         container.uiSettingsStore.setBlockQuic(blockQuic)
-        container.appSelectionStore.replaceAllowlist(setOf("com.android.chrome", instrumentation.context.packageName))
+        container.appSelectionStore.replaceAllowlist(setOf("com.android.chrome", "com.android.shell", instrumentation.context.packageName))
         container.profileStore.initialize()
         val servers = (ImportParser.parse(shell("cat $KEY_FILE"), ProfileSource.Link) as ImportCandidate.Managed).servers
         profile = container.profileStore.create(name = "NaiveProxy UDP", rawJson = ManagedProfileFactory.subscription(servers), source = ProfileSource.RawJson)
@@ -109,6 +145,7 @@ class NaiveUdpLiveInstrumentedTest {
 
     private companion object {
         const val TAG = "UdpNaive"
+        const val UDP_PROGRAM = "/data/local/tmp/kvnudp"
         const val KEY_FILE = "/data/local/tmp/kvn-test-naive-key"
     }
 }
