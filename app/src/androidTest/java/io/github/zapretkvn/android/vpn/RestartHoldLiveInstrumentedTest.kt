@@ -25,6 +25,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -146,7 +147,11 @@ class RestartHoldLiveInstrumentedTest {
                 val watch = asking(own) { kind, down, from -> seen += kind; if (down) gap.incrementAndGet(); line += "${from - zero}-${at()} $kind${if (down) "*" else ""}" }
                 delay(2_000)
                 val from = System.currentTimeMillis()
-                val done = runCatching { restarted(name, act) }
+                // since 0.8.4 a change of the network is a new start only when the line does not answer on the new one
+                val done = runCatching {
+                    if (!name.startsWith("network")) restarted(name, act)
+                    else { act(); withTimeoutOrNull(15_000) { container.vpnController.state.first { it !is VpnConnectionState.Connected } }; connected(name) }
+                }
                 val took = System.currentTimeMillis() - from
                 delay(12_000)
                 states.cancel()
@@ -160,7 +165,7 @@ class RestartHoldLiveInstrumentedTest {
             }
         }
         val told = "$counts, asked in the gap $inTheGap"
-        assertTrue("nobody asked while the VPN was down, the run proves nothing: $told", inTheGap.values.all { it >= 4 })
+        assertTrue("nobody asked while the VPN was down, the run proves nothing: $told", inTheGap.filterKeys { it.startsWith("restart") }.values.all { it >= 4 })
         if (Build.VERSION.SDK_INT >= 29) assertTrue("the leak is not reproduced without the hold: $told", counts.filterKeys { "hold=false" in it }.values.sumOf { it["OWN"] ?: 0 } > 0)
         assertEquals("a program went past the VPN: $told", 0, counts.filterKeys { "hold=true" in it }.values.sumOf { it["OWN"] ?: 0 })
         assertTrue("the VPN does not carry the program: $told", counts.values.all { (it["vpn"] ?: 0) > 0 })

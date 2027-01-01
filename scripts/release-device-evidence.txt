@@ -1,5 +1,5 @@
 # ADB/device checks actually run for one release (create-release-bundle.sh).
 # The first non-comment line must be "tag: vMAJOR.MINOR.PATCH"; for any other tag the default attestation is used.
-tag: v0.8.5
-Release attestation: host-verified; phone emulator (API 36, x86_64) ADB-verified on a debug build of the same sources with real servers: twelve starts on VLESS gRPC, VLESS ws, NaiveProxy, Hysteria 2 and AmneziaWG, two of them from a dead server to a live one; a counting server saw no connection of the app before the core, with a fresh, a remembered and a literal address. A physical device not tested for this tag.
-Эмулятор телефона с Android 16 (01.01.2027), настоящие серверы: двенадцать подключений через VLESS gRPC, VLESS ws, NaiveProxy, Hysteria 2 и AmneziaWG, два из них с неработающего сервера на рабочий. Проверено, что до настоящего подключения приложение к серверу не обращается. На физическом телефоне не проверялось.
+tag: v0.8.6
+Release attestation: host-verified; phone emulator (API 36, x86_64) ADB-verified on a debug build of the same sources with real servers: six changes between Wi-Fi and mobile without a new start (median 2.1 s without a page instead of 2.9 s); with the protection on no request left past the VPN during restarts and changes of the network; the real AmneziaWG server live, silent and without a network. A physical device not tested for this tag.
+Эмулятор телефона с Android 16 (01.01.2027), настоящие серверы: шесть переходов между Wi-Fi и мобильной сетью без перезапуска VPN, связь возвращалась в среднем за 2,1 секунды вместо 2,9. При перезапусках и смене сети ни один запрос не ушёл мимо VPN. На физическом телефоне не проверялось.
