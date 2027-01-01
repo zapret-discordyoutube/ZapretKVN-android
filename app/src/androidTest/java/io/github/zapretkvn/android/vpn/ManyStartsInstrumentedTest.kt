@@ -90,6 +90,7 @@ class ManyStartsInstrumentedTest {
                     else -> "HUNG"
                 }
                 Log.i(TAG, "$file ${number + 1}: $word ${SystemClock.elapsedRealtime() - from} ms")
+                io.github.zapretkvn.android.diagnostics.RuntimeLog.tailLines(100_000).filter { "шаги до входа" in it || "первый байт от входа" in it }.takeLast(2).forEach { Log.i(TAG, it.takeLast(140)) }
                 if (word != if (dead) "MOVED" else "ok") wrong += "$file ${number + 1}: $word"
                 stop()
                 container.profileStore.delete(profile.id)
