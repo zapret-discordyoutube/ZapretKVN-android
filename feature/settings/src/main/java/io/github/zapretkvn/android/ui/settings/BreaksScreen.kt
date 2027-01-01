@@ -19,8 +19,13 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -53,6 +58,9 @@ fun BreaksScreen(
     /** null = no break on a line of our service: there is nobody to send it to. */
     onSend: (() -> Unit)? = null,
 ) {
+    // the last ten first: with a long list «Отправить в поддержку» would lie a hundred rows below
+    var all by rememberSaveable { mutableStateOf(false) }
+    val lines = if (all) ui.lines else ui.lines.take(FEW)
     LazyColumn(
         modifier = Modifier.testTag("breaks-screen"),
         contentPadding = PaddingValues(start = Spacing.screen, end = Spacing.screen, top = contentPadding.calculateTopPadding() + Spacing.s, bottom = contentPadding.calculateBottomPadding() + Spacing.l),
@@ -71,11 +79,11 @@ fun BreaksScreen(
         }
         item { Box(Modifier.height(Spacing.cardGap)) }
         if (ui.lines.isEmpty()) item { Text("Обрывов не было", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(Spacing.m)) }
-        itemsIndexed(ui.lines) { index, line ->
+        itemsIndexed(lines) { index, line ->
             Column(
                 Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(topStart = if (index == 0) 16.dp else 0.dp, topEnd = if (index == 0) 16.dp else 0.dp, bottomStart = if (index == ui.lines.lastIndex) 16.dp else 0.dp, bottomEnd = if (index == ui.lines.lastIndex) 16.dp else 0.dp))
+                    .clip(RoundedCornerShape(topStart = if (index == 0) 16.dp else 0.dp, topEnd = if (index == 0) 16.dp else 0.dp, bottomStart = if (index == lines.lastIndex) 16.dp else 0.dp, bottomEnd = if (index == lines.lastIndex) 16.dp else 0.dp))
                     .background(MaterialTheme.colorScheme.surfaceContainer)
                     .padding(horizontal = Spacing.l),
             ) {
@@ -87,6 +95,7 @@ fun BreaksScreen(
                 Text("${line.server} · ${line.end}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = Spacing.m))
             }
         }
+        if (lines.size < ui.lines.size) item { TextButton(onClick = { all = true }, modifier = Modifier.testTag("breaks-all")) { Text("Показать все (${ui.lines.size})") } }
         item { Text(ui.note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = Spacing.s, vertical = Spacing.m)) }
         if (answer != null) {
             item {
@@ -108,6 +117,8 @@ fun BreaksScreen(
         }
     }
 }
+
+private const val FEW = 10
 
 @Composable
 private fun DayBars(ui: BreaksUi) {
