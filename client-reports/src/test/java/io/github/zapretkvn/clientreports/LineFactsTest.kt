@@ -122,7 +122,7 @@ class LineFactsTest {
         assertEquals(LineFacts("2b490e866ec4", "v4", phase = LineFacts.START), ClientReportJson.parseQueueLine(ClientReportJson.queueLine(record))!!.line)
     }
 
-    /** Schema 9 (intake 2027-01-01): the steps of the first connection. The line of the core: the numbers of a real VLESS ws line on the emulator (2027-01-01), a race of two sockets made of it, and an old connection. */
+    /** Schema 9 (intake 2027-01-01): the steps of the first connection. The line of the core: the numbers of a real VLESS ws line on the emulator (2027-01-01), a second socket added, and an old connection. */
     @Test
     fun theStepsOfTheEntryGoAsSchema9OnlyWhileTheIntakeTakesThem() {
         ReportChecks.v4Live = true

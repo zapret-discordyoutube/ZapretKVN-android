@@ -85,4 +85,4 @@ aa6fe81429539bb8efc5a6319e13bf8a3870617b971c66d391e23b452dfbb5a3  core-patches/0
 87cca3a43de0abb10f804af8a19bfb9acae786db88b5677a66021ea2f6f5a267  core-patches/0085-a-break-is-counted-at-any-moment.patch
 b548f92c64ebbb9e19060fb8e25e1727db983be8235acc1b830e98b3a77e55f3  core-patches/0086-hysteria-waits-two-minutes-for-a-silent-server.patch
 4d7194fb851d5a0274bb6e7b84c9557700e349a0ecb215afd8d793c27dd72979  core-patches/0087-a-udp-flow-nobody-takes-opens-seldom.patch
-fb500851ccb0d65abc0305681ad962ceb56c11c1ad04fd354d66c766aac0faf9  core-patches/0088-the-steps-of-an-attempt.patch
+b35dd29154b98d1b85f2bac356e36f9db3a93bc4abcb89931e09b91a31254078  core-patches/0088-the-steps-of-an-attempt.patch
