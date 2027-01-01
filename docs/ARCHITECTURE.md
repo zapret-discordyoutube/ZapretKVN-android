@@ -1143,7 +1143,7 @@ Until 0.8.4 every start of a TCP line first opened a connection to the entry and
 answers. Windows never did that. On the entry Rumax the first attempt after a pause failed in 40 % of the starts of Android and in 3 % of Windows (the server
 side, 2027-01-01): an empty connection looks like a scan. Its only use was the choice of the address, and a start went on even when it failed. Now
 `AddressPlan` chooses: a remembered address up to an hour old is used at once, one up to a day old gives way to a fresh answer that comes within 700 ms, and
-DNS that is silent leaves the remembered one (up to a week). False addresses are excluded by the certificate of the server, as before. `BlockProbe` after a
+DNS that is silent leaves the remembered one (up to a week). After a start that did not succeed with a remembered address the next one asks, however young the address is. False addresses are excluded by the certificate of the server, as before. `BlockProbe` after a
 FAILED start still asks the entry, with its old limits. Test: `NetworkDnsInstrumentedTest` counts the connections the entry sees before the core: none.
 
 ## The way back to the person's own server cuts nothing (0.7.52)

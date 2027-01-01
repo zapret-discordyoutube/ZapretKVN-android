@@ -174,9 +174,9 @@ internal sealed interface AddressPlan {
         const val YOUNG_MILLIS = 60L * 60 * 1_000
         const val WAIT_MILLIS = 700L
 
-        /** [ageMillis]: of the remembered address, null when there is none that may be used. */
-        fun of(ageMillis: Long?): AddressPlan = when {
-            ageMillis == null || ageMillis > BootstrapCacheEntry.FRESH_MILLIS -> Ask
+        /** [ageMillis]: of the remembered address, null when there is none that may be used. [doubted]: the last start with it did not end well, and entries do change their address. */
+        fun of(ageMillis: Long?, doubted: Boolean): AddressPlan = when {
+            ageMillis == null || doubted || ageMillis > BootstrapCacheEntry.FRESH_MILLIS -> Ask
             ageMillis <= YOUNG_MILLIS -> Remembered
             else -> AskBriefly(WAIT_MILLIS)
         }
@@ -194,6 +194,9 @@ class ProxyBootstrapper(
     private val refreshScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
 ) {
     private val refreshJobs = ConcurrentHashMap<String, Job>()
+
+    /** Profiles whose last start took a remembered address and has not succeeded with it. */
+    private val doubted: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
     suspend fun prepare(
         profileId: String,
@@ -218,9 +221,12 @@ class ProxyBootstrapper(
         val lkg = cache.find(profileId, target.hostname, now)
         val stored = lkg?.let { numericAddresses(it.addresses) }.orEmpty()
         val age = if (stored.isNotEmpty() && target.staleAddressAllowed) lkg?.ageAt(now) else null
-        fun remembered() = PreparedBootstrap(target, stored, checkNotNull(lkg).resolvedAtEpochMillis, lkg.overlay(target), fromCache = true)
+        fun remembered(): PreparedBootstrap {
+            doubted += profileId   // until a start with it succeeds
+            return PreparedBootstrap(target, stored, checkNotNull(lkg).resolvedAtEpochMillis, lkg.overlay(target), fromCache = true)
+        }
         // noCacheLookup — явная просьба о свежем ответе: сохранённый адрес тогда только на случай, когда DNS молчит.
-        val resolved = when (val plan = if (noCacheLookup) AddressPlan.Ask else AddressPlan.of(age)) {
+        val resolved = when (val plan = if (noCacheLookup) AddressPlan.Ask else AddressPlan.of(age, profileId in doubted)) {
             AddressPlan.Remembered -> {
                 refresh(profileId, target, underlying)
                 return remembered()
@@ -249,6 +255,7 @@ class ProxyBootstrapper(
     }
 
     suspend fun recordSuccess(profileId: String, prepared: PreparedBootstrap) {
+        doubted -= profileId
         val target = prepared.target ?: return
         if (!target.staleAddressAllowed || prepared.addresses.isEmpty()) return
         // Кэш-адреса не перезаписываем: фоновое обновление могло уже записать новее.

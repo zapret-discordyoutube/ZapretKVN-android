@@ -127,6 +127,11 @@ class NetworkDnsInstrumentedTest {
                 }
 
                 assertLkgAccepted(ageMillis = 60_000)
+                // that start was never told to have succeeded: the young address is not taken again without a question, and DNS is silent here
+                val asked = System.currentTimeMillis()
+                VpnTestHooks.failNextBootstrapResolution()
+                assertTrue(echo.reachableAddress in bootstrapper.prepare(profileId, rawJson, underlying).overlay!!.addresses)
+                println("bootstrap: after a failed start the question took ${System.currentTimeMillis() - asked} ms")
                 assertLkgAccepted(ageMillis = 2L * 24 * 60 * 60 * 1_000)
 
                 cache.removeProfile(profileId)
