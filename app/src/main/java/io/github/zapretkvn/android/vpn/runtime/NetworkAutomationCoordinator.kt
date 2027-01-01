@@ -52,6 +52,9 @@ internal class NetworkAutomationCoordinator(
     private val clock: () -> Long,
     /** The profile a restart after a network change runs (the home computer is left or returned to, see [HomeLanPolicy]). */
     private val chooseProfile: (suspend (currentProfileId: String, network: UnderlyingNetworkState) -> String)? = null,
+    private val uplinkHasIpv6: (UnderlyingNetworkState) -> Boolean = { false },
+    /** One real request through the running line; null = every change of the network is a new start. */
+    private val lineAnswers: (suspend () -> Boolean)? = null,
 ) {
     private data class PausedSession(
         val profileId: String,
@@ -71,6 +74,8 @@ internal class NetworkAutomationCoordinator(
     @Volatile private var pausedObserver: AutoCloseable? = null
     private var networkChangeSince = 0L
     private var debounceJob: Job? = null
+    private var keepJob: Job? = null
+    private var keepAsked: io.github.zapretkvn.android.network.UnderlyingPolicyKey? = null
 
     val debouncing: Boolean get() = debounceJob?.isActive == true
 
@@ -159,7 +164,42 @@ internal class NetworkAutomationCoordinator(
         }
     }
 
+    /** The session goes on over the new network when nothing of it depended on the old one and the line answers; otherwise a new start. */
     private fun restartAfterNetworkChange(session: CoreSession, profileId: String) {
+        val state = monitor().current
+        val key = state.policyKey()
+        val ask = lineAnswers
+        if (ask == null || profileId != session.profileId ||
+            !NetworkRestartPolicy.mayKeep(session.networkPolicyKey, key, session.startedWithIpv6, uplinkHasIpv6(state), session.networkBound)
+        ) {
+            startAgain(session, profileId)
+            return
+        }
+        if (keepJob?.isActive == true && keepAsked == key) return   // the same network told once more (signal, validation)
+        keepJob?.cancel()
+        keepAsked = key
+        keepJob = scope.launch {
+            val began = clock()
+            val answered = kotlinx.coroutines.withTimeoutOrNull(NetworkRestartPolicy.KEEP_CHECK_MILLIS) { runCatching { ask() }.getOrDefault(false) } == true
+            postToActor {
+                // another change meanwhile has a check of its own
+                if (sessions.active() !== session || session.generation != controller.currentGeneration() || monitor().current.policyKey() != key) return@postToActor
+                io.github.zapretkvn.android.diagnostics.RuntimeLog.app(
+                    4,
+                    if (answered) "Сеть сменилась: линия ответила за ${clock() - began} мс, VPN работает дальше без перезапуска."
+                    else "Сеть сменилась: линия не ответила за ${clock() - began} мс, подключаюсь заново.",
+                )
+                if (answered) {
+                    session.adoptNetwork(key)
+                    networkChangeSince = 0L
+                } else {
+                    startAgain(session, profileId)
+                }
+            }
+        }
+    }
+
+    private fun startAgain(session: CoreSession, profileId: String) {
         ops.restart(
             profileId = profileId,
             reason = if (profileId == session.profileId) "Смена сети Android" else RestartTriggers.HOME_NETWORK_REASON,

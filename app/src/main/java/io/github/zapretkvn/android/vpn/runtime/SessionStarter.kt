@@ -799,6 +799,8 @@ internal class SessionStarter(
             dnsIpv4Applied = dnsIpv4Only,
             ipv4ModeReady = io.github.zapretkvn.android.config.AppsIpv4Mode.ready(runtimeConfig.root),
             tailnetOn = tailnet != null,
+            startedWithIpv6 = uplinkIpv6,
+            networkBound = runtimeReady.hopChained > 0,
         )
         session.startedOverOpenTun = request.overOpenTun
         session.zeroDownSink = container.clientReporter::onZeroDown   // destination networks the line cannot reach (zero_down, owner 2026-12-17)
@@ -1282,7 +1284,7 @@ internal class SessionStarter(
             ?.trim()?.takeIf { it.isNotEmpty() }
 
     /** Собственный глобальный IPv6 у основной сети (LinkProperties, без зондов); любая ошибка — «нет». */
-    private fun uplinkHasIpv6(network: android.net.Network?): Boolean {
+    fun uplinkHasIpv6(network: android.net.Network?): Boolean {
         network ?: return false
         if (VpnTestHooks.rowIpv6() != null) return true
         return runCatching {

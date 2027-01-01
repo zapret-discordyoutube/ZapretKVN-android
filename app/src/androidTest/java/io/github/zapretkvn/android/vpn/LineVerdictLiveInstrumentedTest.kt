@@ -473,6 +473,38 @@ class LineVerdictLiveInstrumentedTest {
         log("dead: the page came ${System.currentTimeMillis() - began} ms after the silence began")
     }
 
+    /**
+     * k21i: Wi-Fi ↔ mobile. How long nothing opens after the change, and is the core started again? `-e kvnBody /data/local/tmp/<file>`: another list of keys (Hysteria 2), without the relay.
+     */
+    @Test
+    fun aChangeOfTheNetwork() = runBlocking<Unit> {
+        connect(apps = setOf("com.android.shell"))
+        browse(download = true)
+        delay(5_000)
+        val gaps = mutableListOf<String>()
+        try {
+            repeat(6) { n ->
+                val wifi = n % 2 == 1
+                val session = container.vpnController.currentGeneration()
+                val begun = downloads.get()
+                shell("svc wifi ${if (wifi) "enable" else "disable"}")
+                val began = System.currentTimeMillis()
+                // the old network goes a moment later: the gap is the longest wait for a page that is asked anew all the time
+                var last = began
+                var longest = 0L
+                while (System.currentTimeMillis() - began < 25_000) {
+                    if (page(PAGES[1], 2)) { val now = System.currentTimeMillis(); longest = maxOf(longest, now - last); last = now }
+                    delay(100)
+                }
+                gaps += "to ${if (wifi) "wifi" else "mobile"}: $longest ms, sessions ${container.vpnController.currentGeneration() - session}, downloads begun again ${downloads.get() - begun}"
+                log("net: ${gaps.last()}")
+                io.github.zapretkvn.android.diagnostics.RuntimeLog.tailLines(200_000).lastOrNull { "Сеть сменилась" in it }?.let { log("net: ${it.takeLast(110)}") }
+            }
+        } finally {
+            shell("svc wifi enable")
+        }
+    }
+
     /** Is it the IPv6 of the test that breaks pages? The same line, with the word «this server has IPv6» and without it by turns; the reason of every failure. */
     @Test
     fun pagesOnALineWithAndWithoutTheWordOfIpv6() = runBlocking<Unit> {

@@ -42,6 +42,18 @@ internal object NetworkRestartPolicy {
      */
     const val MAX_SETTLING_WAIT_MILLIS = 12_000L
 
+    /** How long the running line gets to answer on the new network before the session is started again. */
+    const val KEEP_CHECK_MILLIS = 4_000L
+
+    /**
+     * May the running session simply go on over the new network? The core follows the change by itself; a new start is needed only when something of the
+     * config was taken from the old network: a strict Private DNS, IPv6 of the network (what apps are told, which family the server is dialled over), a WARP
+     * entry ([networkBound]). Until 0.8.4 every change was a new start: 2.5 to 3.3 s without a page each time (emulator, 2027-01-01).
+     */
+    fun mayKeep(start: UnderlyingPolicyKey, now: UnderlyingPolicyKey, startIpv6: Boolean, nowIpv6: Boolean, networkBound: Boolean): Boolean =
+        now.identity != null && !networkBound && startIpv6 == nowIpv6 &&
+            listOf(start, now).none { it.captivePortal || it.strictPrivateDns }
+
     fun <T> decide(sessionBaseline: T, observed: T): NetworkRestartDecision =
         if (sessionBaseline == observed) {
             NetworkRestartDecision.KeepSession

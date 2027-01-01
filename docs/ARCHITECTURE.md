@@ -1208,6 +1208,15 @@ word for word and gets only the route half, exactly what the restart changed the
 move stays a restart: a profile with `clash_mode` rules or a `default_mode` of its own, our DNS with rules that hold the core's old mode (`DnsRuleStrategy.newMode`). Proof on real servers:
 `aMoveToAServerWithoutIpv6RestartsNothing`. Windows: `Ipv6Refusal.Prepare`, `ConnectionService.TellFamilyAsync`.
 
+## A change of the network keeps the session (0.8.4)
+
+Until 0.8.4 every change between Wi-Fi and the mobile network was a new start of the core. The core follows the change by itself (`AndroidPlatformAdapter.startDefaultInterfaceMonitor`), so
+`NetworkRestartPolicy.mayKeep` asks only whether the config holds something of the old network: a strict Private DNS, a login page, another answer to «has the network IPv6» (what apps are told,
+the family the server is dialled over), a WARP entry, another profile for the home network. If not, one real request goes through the line (4 s at most) and the session is adopted by the new
+network; without an answer the session is started again as before. Emulator, six changes, VLESS: no new start instead of six, the line answers after 0.7 to 1.0 s, the longest wait for a page
+2.1 s instead of 2.9 s (median; the measurement itself cannot see less than about 2 s). Open connections still end: the core closes all of them when the interface changes
+(`NetworkManager.ResetNetwork`). Those over Hysteria 2 and AmneziaWG could survive it with a core patch on both platforms. Test: `aChangeOfTheNetwork`.
+
 ## Short breaks of a line (`line_pauses`, core patch 0081)
 
 Owner 2026-12-31: «системы должны даже короткие обрывы находить»; until then a silence was seen from 23 s on. The core counts them in the byte counters

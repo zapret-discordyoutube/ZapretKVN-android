@@ -85,7 +85,7 @@ internal class CoreSession(
     val profileConfig: ParsedConfig,
     val generation: Long,
     val networkMonitor: DefaultNetworkMonitor,
-    val networkPolicyKey: UnderlyingPolicyKey,
+    networkPolicyKey: UnderlyingPolicyKey,
     val outboundDescriptions: Map<String, OutboundDescription>,
     private val selectorGroups: List<SelectorGroup>,
     val primaryGroupTag: String?,
@@ -109,7 +109,20 @@ internal class CoreSession(
     val ipv4ModeReady: Boolean = false,
     /** The Tailscale node runs inside this core. */
     val tailnetOn: Boolean = false,
+    /** Whether the network had IPv6 when the config was made. */
+    val startedWithIpv6: Boolean = false,
+    /** The config holds something of the network of its start ([io.github.zapretkvn.android.network.NetworkRestartPolicy.mayKeep]). */
+    val networkBound: Boolean = true,
 ) : AutoCloseable {
+    /** The network this session belongs to; another one after [adoptNetwork]. */
+    @Volatile var networkPolicyKey: UnderlyingPolicyKey = networkPolicyKey
+        private set
+
+    /** The line answered over the new network: the session goes on there. */
+    fun adoptNetwork(key: UnderlyingPolicyKey) {
+        networkPolicyKey = key
+    }
+
     /** JSON профиля этой сессии (текст [profileConfig]). */
     val profileJson: String get() = profileConfig.raw
 

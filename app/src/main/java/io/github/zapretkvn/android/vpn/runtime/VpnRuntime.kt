@@ -100,6 +100,8 @@ internal class VpnRuntime(
         postToActor = ::postCall,
         clock = { monotonicNow() },
         chooseProfile = { current, network -> homeLan.chooseFor(current, network) },
+        uplinkHasIpv6 = { starter.uplinkHasIpv6(it.network) },
+        lineAnswers = { container.vpnLivenessProbe.check() is io.github.zapretkvn.android.network.probes.LivenessResult.Alive },
     )
     private val recovery = RecoveryCoordinator(
         scope = scope,
