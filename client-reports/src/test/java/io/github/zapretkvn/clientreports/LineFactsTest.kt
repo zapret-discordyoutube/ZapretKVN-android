@@ -122,27 +122,28 @@ class LineFactsTest {
         assertEquals(LineFacts("2b490e866ec4", "v4", phase = LineFacts.START), ClientReportJson.parseQueueLine(ClientReportJson.queueLine(record))!!.line)
     }
 
-    /** Schema 9 (intake 2027-01-01): the steps of the first connection. The line of the core is what it said about a real VLESS line (emulator) and about an old connection. */
+    /** Schema 9 (intake 2027-01-01): the steps of the first connection. The line of the core: the numbers of a real VLESS ws line on the emulator (2027-01-01), a race of two sockets made of it, and an old connection. */
     @Test
     fun theStepsOfTheEntryGoAsSchema9OnlyWhileTheIntakeTakesThem() {
         ReportChecks.v4Live = true
+        ReportChecks.phaseLive = true
         ReportChecks.attemptLive = true
-        val steps = EntrySteps.ofCore("2 0 1180 1940 1377 1381", "firefox")
-        assertEquals(EntrySteps(2, false, 1180, 1940, 1377, 1381, "firefox"), steps)
+        val steps = EntrySteps.ofCore("2 0 1229 1937 1419 1427", "firefox")
+        assertEquals(EntrySteps(2, false, 1229, 1937, 1419, 1427, "firefox"), steps)
         assertEquals(EntrySteps.REUSED, EntrySteps.ofCore("0 1 -1 -1 -1 -1", "firefox"))
         assertEquals("a silent entry", EntrySteps(3, false), EntrySteps.ofCore("3 0 -1 -1 -1 -1", "chrome"))
         for (nothing in listOf("", "0 0 -1 -1 -1 -1", "1 2", "a b c d e f")) assertEquals(nothing, EntrySteps.NONE, EntrySteps.ofCore(nothing, "chrome"))
         assertEquals(EntrySteps(20, false, 600_000, 65_535, null, null, "other"), EntrySteps.ofCore("35 0 700000 90000 -1 -1", "other"))
         assertEquals(listOf("", "chrome", "firefox", "random", "other", "safari"), listOf("", "Chrome", "hellofirefox_120", "randomized", "360", "hellosafari_auto").map(EntrySteps::kindOf))
 
-        val record = failed(LineFacts("2b490e866ec4", "v4", phase = LineFacts.START, attempt = AttemptBlock("user", entryAnswerMs = 1377, steps = steps)))
+        val record = failed(LineFacts("2b490e866ec4", "v4", phase = LineFacts.START, attempt = AttemptBlock("user", entryAnswerMs = 1419, steps = steps)))
         assertFalse("not before the intake takes it", ClientReportContract.isValid(record))
         ReportChecks.entryStepsLive = true
         assertTrue(ClientReportContract.isValid(record))
         assertEquals(9, record.schema)
         assertEquals(steps, ClientReportJson.parseQueueLine(ClientReportJson.queueLine(record))!!.line.attempt.steps)
         assertEquals(
-            """{"trigger":"user","entry_answer_ms":1377,"dials":2,"reused":false,"tcp_open_ms":1180,"hello_bytes":1940,"tls_first_ms":1377,"tls_done_ms":1381,"hello_kind":"firefox"}""",
+            """{"trigger":"user","entry_answer_ms":1419,"dials":2,"reused":false,"tcp_open_ms":1229,"hello_bytes":1937,"tls_first_ms":1419,"tls_done_ms":1427,"hello_kind":"firefox"}""",
             record.line.attempt.json().toString(),
         )
         for (bad in listOf(EntrySteps(0), EntrySteps(21), EntrySteps(helloBytes = 0), EntrySteps(helloKind = "go"), EntrySteps(reused = true, tcpOpenMs = 5), EntrySteps(tlsFirstMs = 600_001))) {

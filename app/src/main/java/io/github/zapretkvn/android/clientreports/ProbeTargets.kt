@@ -26,6 +26,11 @@ internal object ProbeTargets {
             val udp = type in UDP_TYPES
             val tlsOn = (tls?.get("enabled") as? JsonPrimitive)?.booleanOrNull == true
             val reality = ((tls?.get("reality") as? JsonObject)?.get("enabled") as? JsonPrimitive)?.booleanOrNull == true
+            val carrier = ReportChecks.carrierOf(
+                type,
+                (outbound["transport"] as? JsonObject)?.string("type"),
+                (tls?.get("alpn") as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.content }.orEmpty(),
+            )
             return ProbeTarget(
                 host = host,
                 port = port,
@@ -41,13 +46,9 @@ internal object ProbeTargets {
                     tlsOn || type in QUIC_TYPES -> "tls"
                     else -> "none"
                 },
-                carrier = ReportChecks.carrierOf(
-                    type,
-                    (outbound["transport"] as? JsonObject)?.string("type"),
-                    (tls?.get("alpn") as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.content }.orEmpty(),
-                ),
+                carrier = carrier,
                 helloKind = when {
-                    udp || type in QUIC_TYPES -> ""
+                    udp || carrier == "udp" -> ""   // QUIC has another hello
                     type == "naive" -> EntrySteps.CHROME   // the stock client of Chromium
                     !tlsOn -> ""
                     // Xray gets chrome where the config names nothing (RuntimeConfigBuilder); the TLS of sing-box itself is the one of Go

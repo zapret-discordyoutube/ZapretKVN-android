@@ -27,7 +27,7 @@ class ProbeTargetsTest {
     @Test
     fun aRealityServerIsProbedWithItsTlsName() {
         assertEquals(
-            ProbeTarget("nl.node.example", 8443, "www.microsoft.com", usesTls = true, udp = false, protocol = "vless", transport = "tcp", security = "reality"),
+            ProbeTarget("nl.node.example", 8443, "www.microsoft.com", usesTls = true, udp = false, protocol = "vless", transport = "tcp", security = "reality", helloKind = "chrome"),
             ProbeTargets.of(config, "nl"),
         )
         assertEquals(
@@ -58,6 +58,16 @@ class ProbeTargetsTest {
         assertEquals("udp", ProbeTargets.of(config, "awg")?.carrier)
         // XHTTP over HTTP/3 only: QUIC, so UDP (vpnbot «carrier», schema 3).
         assertEquals("udp", ProbeTargets.of(config, "h3")?.carrier)
+    }
+
+    /** Whose TLS hello goes to the entry: the browser the config names, chrome where Xray gets no name, nothing where there is no TLS over TCP. */
+    @Test
+    fun theHelloIsNamedFromTheConfig() {
+        fun kind(outbound: String) = ProbeTargets.of(ParsedConfig.parse("""{"outbounds":[$outbound]}"""), "x")?.helloKind
+        assertEquals("firefox", kind("""{"type":"vless","tag":"x","server":"a.example","server_port":443,"tls":{"enabled":true,"utls":{"enabled":true,"fingerprint":"firefox"}},"transport":{"type":"grpc"}}"""))
+        assertEquals("chrome", kind("""{"type":"naive","tag":"x","server":"a.example","server_port":443}"""))
+        assertEquals("other", kind("""{"type":"http","tag":"x","server":"a.example","server_port":443,"tls":{"enabled":true}}"""))
+        assertEquals(listOf("chrome", "", "", "", ""), listOf("nl", "plain", "hy", "h3", "awg").map { ProbeTargets.of(config, it)?.helloKind })
     }
 
     @Test
