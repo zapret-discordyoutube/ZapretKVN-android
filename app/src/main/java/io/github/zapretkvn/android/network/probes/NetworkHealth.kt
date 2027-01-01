@@ -52,6 +52,7 @@ import javax.net.ssl.SSLPeerUnverifiedException
 import javax.net.ssl.SSLSocket
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -59,6 +60,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.selects.select
@@ -150,18 +152,36 @@ data class PreparedBootstrap(
     val overlay: BootstrapHostOverlay? = null,
     /** Адреса взяты из свежего LKG-кэша без ожидания резолва; кэш обновляет фоновая задача. */
     val fromCache: Boolean = false,
-    /**
-     * Пустое TCP-соединение к серверу не установилось за [ProxyBootstrapper] тайм-аут.
-     * Это не приговор: подключение всё равно идёт, решают рукопожатие ядра и проверка
-     * связи после запуска (а при мёртвом сервере — резерв группы).
-     */
-    val tcpPreflightFailed: Boolean = false,
-    /**
-     * Schema 3 `tcp_preflight` of the client report: the first address's result and time. The check is part of the
-     * start anyway (no extra probe); a refusal must not read as silence (a RST proves the address is alive).
-     */
-    val tcpPreflight: ReportCheck? = null,
 )
+
+/**
+ * Which address of the entry a start takes: the remembered one or a fresh answer. No connection of ours asks the entry first. Until 0.8.4 every TCP start opened an
+ * empty connection to it and closed it without a byte to see whether the remembered address still answers; such a connection looks like a scan, and on the entry
+ * Rumax the first attempt after a pause failed in 40 % of the starts of Android against 3 % of Windows, which never did it (the server side, 2027-01-01).
+ * A false remembered address cannot hurt: it is used only where the server proves itself by its certificate. Pure, tested in `AddressPlanTest`.
+ */
+internal sealed interface AddressPlan {
+    /** Young enough: no wait, a fresh answer is asked for the next start. */
+    data object Remembered : AddressPlan
+
+    /** The entry may have moved: the fresh answer wins if it comes in time. */
+    data class AskBriefly(val waitMillis: Long) : AddressPlan
+
+    /** Nothing to go on with (or too old to prefer): the answer is waited for. */
+    data object Ask : AddressPlan
+
+    companion object {
+        const val YOUNG_MILLIS = 60L * 60 * 1_000
+        const val WAIT_MILLIS = 700L
+
+        /** [ageMillis]: of the remembered address, null when there is none that may be used. */
+        fun of(ageMillis: Long?): AddressPlan = when {
+            ageMillis == null || ageMillis > BootstrapCacheEntry.FRESH_MILLIS -> Ask
+            ageMillis <= YOUNG_MILLIS -> Remembered
+            else -> AskBriefly(WAIT_MILLIS)
+        }
+    }
+}
 
 class ProxyBootstrapper(
     private val resolver: BootstrapResolver,
@@ -193,81 +213,39 @@ class ProxyBootstrapper(
         if (!target.requiresDns) {
             val literal = numericAddresses(listOf(target.hostname))
             if (literal.isEmpty()) error("Некорректный IP-адрес VPN-сервера.")
-            val reach = if (target.tcpPreflightSupported) reach(underlying, target, literal) else null
-            return PreparedBootstrap(
-                target, literal, now,
-                tcpPreflightFailed = reach != null && reach.address == null,
-                tcpPreflight = reach?.first,
-            )
+            return PreparedBootstrap(target, literal, now)
         }
         val lkg = cache.find(profileId, target.hostname, now)
-        // Stale-while-revalidate: свежий (до 24 ч) адрес из кэша берём сразу, если сервер
-        // отвечает на TCP-preflight и подмена исключена TLS-аутентификацией
-        // (staleAddressAllowed). Резолв (DoH + система, до 3 с) уходит в фон и обновляет
-        // кэш. Для UDP-транспортов (Hysteria2, TUIC) preflight невозможен, поэтому без
-        // ожидания берём только совсем недавний ответ (UDP_CACHE_FAST_PATH_MILLIS):
-        // повторное подключение в течение часа не платит за резолв.
-        // noCacheLookup — явная просьба о свежем ответе: кэш тогда не используется.
-        val fastPathEligible = lkg != null && if (target.tcpPreflightSupported) {
-            lkg.isFreshAt(now)
-        } else {
-            lkg.ageAt(now) <= UDP_CACHE_FAST_PATH_MILLIS
-        }
-        if (!noCacheLookup && target.staleAddressAllowed && fastPathEligible) {
-            val cached = numericAddresses(lkg!!.addresses)
-            val reachable = cached.isNotEmpty() &&
-                (!target.tcpPreflightSupported || firstReachable(underlying, target, cached) != null)
-            if (reachable) {
-                scheduleRefresh(profileId, target, underlying, cached)
-                return PreparedBootstrap(
-                    target,
-                    cached,
-                    lkg.resolvedAtEpochMillis,
-                    lkg.overlay(target),
-                    fromCache = true,
-                )
+        val stored = lkg?.let { numericAddresses(it.addresses) }.orEmpty()
+        val age = if (stored.isNotEmpty() && target.staleAddressAllowed) lkg?.ageAt(now) else null
+        fun remembered() = PreparedBootstrap(target, stored, checkNotNull(lkg).resolvedAtEpochMillis, lkg.overlay(target), fromCache = true)
+        // noCacheLookup — явная просьба о свежем ответе: сохранённый адрес тогда только на случай, когда DNS молчит.
+        val resolved = when (val plan = if (noCacheLookup) AddressPlan.Ask else AddressPlan.of(age)) {
+            AddressPlan.Remembered -> {
+                refresh(profileId, target, underlying)
+                return remembered()
             }
-        }
-        val resolved = try {
-            Result.success(resolver.resolve(underlying, target.hostname, noCacheLookup))
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (error: Throwable) {
-            Result.failure(error)
-        }
-        if (resolved.isSuccess) {
-            val addresses = resolved.getOrThrow()
-            val reach = if (target.tcpPreflightSupported) reach(underlying, target, addresses) else null
-            if (reach == null || reach.address != null) {
-                return PreparedBootstrap(target, addresses, now, target.overlay(addresses), tcpPreflight = reach?.first)
-            }
-            if (target.staleAddressAllowed && lkg?.isFreshAt(now) == true) {
-                val cached = numericAddresses(lkg.addresses)
-                if (firstReachable(underlying, target, cached) != null) {
-                    return PreparedBootstrap(target, cached, lkg.resolvedAtEpochMillis, lkg.overlay(target))
+            is AddressPlan.AskBriefly -> {
+                val asked = refresh(profileId, target, underlying)
+                val answer = try {
+                    withTimeoutOrNull(plan.waitMillis) { asked.await() }
+                } catch (replaced: CancellationException) {
+                    currentCoroutineContext().ensureActive()   // another start of this profile took the question over: this one is not cancelled
+                    null
                 }
+                answer ?: return remembered()
             }
-            // Пустое TCP-соединение не ответило за 1,5 с — раньше подключение на этом
-            // обрывалось («VPN-сервер не отвечает»), хотя сервер работал: медленная сеть,
-            // потерянный SYN, ТСПУ, не отвечающий на пустые соединения. Решает настоящее
-            // рукопожатие ядра, как в других клиентах.
-            return PreparedBootstrap(
-                target,
-                addresses,
-                now,
-                target.overlay(addresses),
-                tcpPreflightFailed = true,
-                tcpPreflight = reach.first,
-            )
-        }
-
-        if (target.staleAddressAllowed && lkg?.isUsableAt(now) == true) {
-            val cached = numericAddresses(lkg.addresses)
-            if (!target.tcpPreflightSupported || firstReachable(underlying, target, cached) != null) {
-                return PreparedBootstrap(target, cached, lkg.resolvedAtEpochMillis, lkg.overlay(target))
+            AddressPlan.Ask -> try {
+                Result.success(resolver.resolve(underlying, target.hostname, noCacheLookup))
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Throwable) {
+                Result.failure(error)
             }
         }
-        throw checkNotNull(resolved.exceptionOrNull())
+        resolved.getOrNull()?.takeIf(List<InetAddress>::isNotEmpty)?.let { return PreparedBootstrap(target, it, now, target.overlay(it)) }
+        if (age != null && age <= BootstrapCacheEntry.EMERGENCY_MILLIS) return remembered()
+        throw resolved.exceptionOrNull() ?: IllegalStateException("DNS не назвал адрес сервера.")
     }
 
     suspend fun recordSuccess(profileId: String, prepared: PreparedBootstrap) {
@@ -283,71 +261,26 @@ class ProxyBootstrapper(
         )
     }
 
-    private fun scheduleRefresh(
-        profileId: String,
-        target: ProxyBootstrapTarget,
-        underlying: Network,
-        used: List<InetAddress>,
-    ) {
+    /** Asks for the address and keeps it for the next start; whoever waits for it may go on without it. */
+    private fun refresh(profileId: String, target: ProxyBootstrapTarget, underlying: Network): Deferred<Result<List<InetAddress>>> {
         refreshJobs.remove(profileId)?.cancel()
-        val job = refreshScope.launch {
+        val job = refreshScope.async {
             try {
                 val addresses = resolver.resolve(underlying, target.hostname)
-                if (addresses.isEmpty()) return@launch
-                val sameSet = addresses.mapNotNull(InetAddress::getHostAddress).toSet() ==
-                    used.mapNotNull(InetAddress::getHostAddress).toSet()
-                // Новые адреса попадают в кэш, только если сервер на них отвечает;
-                // совпавший набор уже проверен preflight и лишней проверки не требует.
-                // Для UDP-транспортов TCP-проверка невозможна: свежий ответ DNS пишем сразу
-                // (подмену исключает TLS сервера), чтобы повтор после отказа не взял старый IP.
-                if (!sameSet && target.tcpPreflightSupported &&
-                    firstReachable(underlying, target, addresses) == null
-                ) return@launch
-                cache.recordSuccess(
-                    profileId = profileId,
-                    hostname = target.hostname,
-                    addresses = addresses,
-                    resolvedAtEpochMillis = System.currentTimeMillis(),
-                )
+                // The certificate of the server excludes a false answer (staleAddressAllowed), so it needs no check of ours.
+                if (addresses.isNotEmpty()) {
+                    cache.recordSuccess(profileId = profileId, hostname = target.hostname, addresses = addresses, resolvedAtEpochMillis = System.currentTimeMillis())
+                }
+                Result.success(addresses)
             } catch (cancelled: CancellationException) {
                 throw cancelled
-            } catch (_: Throwable) {
-                // Фоновое обновление best-effort: подключение уже идёт на кэш-адресах.
+            } catch (error: Throwable) {
+                Result.failure(error)   // the start goes on with the remembered address
             }
         }
         refreshJobs[profileId] = job
         job.invokeOnCompletion { refreshJobs.remove(profileId, job) }
-    }
-
-    private suspend fun firstReachable(
-        network: Network,
-        target: ProxyBootstrapTarget,
-        addresses: List<InetAddress>,
-    ): InetAddress? = reach(network, target, addresses).address
-
-    /** The first address that takes a TCP connection, and the first address's own result for the report. */
-    private class Reach(val address: InetAddress?, val first: ReportCheck?)
-
-    private suspend fun reach(
-        network: Network,
-        target: ProxyBootstrapTarget,
-        addresses: List<InetAddress>,
-    ): Reach = withContext(Dispatchers.IO) {
-        var first: ReportCheck? = null
-        val found = addresses.take(MAX_SOCKET_CANDIDATES).firstOrNull { address ->
-            val started = System.nanoTime()
-            val outcome = runCatching {
-                network.socketFactory.createSocket().use { socket ->
-                    socket.connect(InetSocketAddress(address, target.port), SOCKET_TIMEOUT_MILLIS)
-                }
-            }
-            if (first == null) {
-                val result = outcome.exceptionOrNull()?.let { ProbeErrors.result(it, connected = false) } ?: ReportChecks.ANSWERED
-                first = ReportCheck(result, ReportChecks.clampMillis((System.nanoTime() - started) / 1_000_000))
-            }
-            outcome.isSuccess
-        }
-        Reach(found, first)
+        return job
     }
 
     private fun numericAddresses(values: List<String>): List<InetAddress> = values.mapNotNull { value ->
@@ -368,10 +301,6 @@ class ProxyBootstrapper(
     )
 
     private companion object {
-        /** Без проверки достижимости (UDP) кэш берётся без ожидания резолва только такой давности. */
-        const val UDP_CACHE_FAST_PATH_MILLIS = 60L * 60 * 1_000
-        const val SOCKET_TIMEOUT_MILLIS = 1_500
-        const val MAX_SOCKET_CANDIDATES = 3
         val IPV4 = Regex("(?:\\d{1,3}\\.){3}\\d{1,3}")
     }
 }

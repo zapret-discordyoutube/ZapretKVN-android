@@ -89,8 +89,7 @@ a line that the service renamed (2026-12-27) went out as a foreign server until 
   `report_id`) and `NetworkTokenCache`. No rule and no verdict text: vpnbot judges.
 - `app/.../clientreports/ClientReporter.kt`: network and Android glue only.
 - The hook is `SessionHealthVerifier.verify`, the single DNS/HTTPS check of the selected server for
-  start, fallback and switch; the bootstrap TCP preflight (part of every start, `ProxyBootstrapper.reach`)
-  records the first address's result and time, sent as `tcp_preflight` when the path was not checked.
+  start, fallback and switch. The probe `tcp_preflight` ended with 0.8.4: the start opens no connection of its own to the entry any more.
 
 ## How it is sent
 

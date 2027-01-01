@@ -446,7 +446,7 @@ internal class SessionStarter(
         foreground(ForegroundState.CheckingNetwork)
         val monitor = networkMonitor()
         monitor.start()
-        controller.startConnectionDiagnosticStage(token, "bootstrap", "Bootstrap DNS и доступность сервера")
+        controller.startConnectionDiagnosticStage(token, "bootstrap", "Адрес сервера")
         // До bootstrap: его ошибки («VPN-сервер не отвечает: host:port») уже
         // показывают адрес сервера как «<сервер ep-…>».
         ServerAddressRedactor.registerProfile(profileId, effectiveConfig)
@@ -497,14 +497,7 @@ internal class SessionStarter(
         } else {
             null
         }
-        if (preparedBootstrap.tcpPreflightFailed) {
-            controller.publishDiagnosticWarning(
-                "Сервер не ответил на пустое TCP-соединение за 1,5 с; подключаемся всё равно — " +
-                    "решают рукопожатие ядра и проверка связи.",
-            )
-        }
         preparedBootstrap.target?.let { target ->
-            container.clientReporter.notePreflight(token, target.outboundTag, preparedBootstrap.tcpPreflight)
             container.clientReporter.noteAddress(target.hostname, preparedBootstrap.addresses.firstOrNull()?.hostAddress)
         }
         preparedBootstrap.target?.let { target ->

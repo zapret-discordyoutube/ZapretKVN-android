@@ -209,10 +209,6 @@ internal class ClientReporter(
     /** report_id → the offset it was accepted with: its completion copy keeps the same `attempted_at`. */
     private val sentOffsets = LinkedHashMap<String, Long>()
     private val flushing = Mutex()
-    private val preflight = object : LinkedHashMap<String, ReportCheck>() {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ReportCheck>?) = size > 32
-    }
-
     @Volatile
     private var stoppedUntilNextAttempt = false
 
@@ -250,17 +246,6 @@ internal class ClientReporter(
 
     /** Последний отказ для экрана ошибки: что нашла проверка пути и что с отчётом. */
     val failureReport: StateFlow<FailureReport?> = failureState.asStateFlow()
-
-    /** Итог предварительного TCP-соединения к [tag] в сессии [generation] (только для его же отчёта). */
-    fun notePreflight(generation: Long, tag: String, check: ReportCheck?) {
-        if (check == null) return
-        synchronized(preflight) { preflight["$generation|$tag"] = check }
-    }
-
-    fun preflightFailed(generation: Long, tag: String): Boolean =
-        synchronized(preflight) { preflight["$generation|$tag"] }?.let { it.result != ReportChecks.ANSWERED } == true
-
-    private fun preflightOf(generation: Long, tag: String): ReportCheck? = synchronized(preflight) { preflight["$generation|$tag"] }
 
     /** Адрес сервера [host], выбранный запуском (DoH, система или кэш). */
     fun noteAddress(host: String, address: String?) {
@@ -325,7 +310,7 @@ internal class ClientReporter(
                     }
                     return@runCatching
                 }
-                onFailure(PendingFailure(generation, tag, ref, facts, elapsedMs, attemptedAtMillis, target, outboundType, stillServing, preflightOf(generation, tag), warp = warp, keyFp = if (ref != null) keyFp else ""))
+                onFailure(PendingFailure(generation, tag, ref, facts, elapsedMs, attemptedAtMillis, target, outboundType, stillServing, warp = warp, keyFp = if (ref != null) keyFp else ""))
             }.onFailure { log("client-report: запись не удалась: ${it.javaClass.simpleName}") }
         }
     }
@@ -345,7 +330,7 @@ internal class ClientReporter(
                     udpTransport = target?.udp == true,
                 )
                 val ref = serverIds.lookupRunning(tag, outboundType)
-                onFailure(PendingFailure(generation, tag, ref, facts, 0, startedAt, target, outboundType, null, preflightOf(generation, tag), keyFp = if (ref != null) keyFp else ""))
+                onFailure(PendingFailure(generation, tag, ref, facts, 0, startedAt, target, outboundType, null, keyFp = if (ref != null) keyFp else ""))
             }.onFailure { log("client-report: отказ запуска не записан: ${it.javaClass.simpleName}") }
         }
     }
@@ -416,9 +401,6 @@ internal class ClientReporter(
             pending.probedAddress = facts.probedAddress
             if (listOf("control_front", "control_neutral").any { facts.checks[it]?.result == ReportChecks.ANSWERED }) onInternetProven?.invoke()
             facts.probedAddress?.let { takeSlot(probedAt, "ip:$it", PATH_CHECK_PER_SERVER_MILLIS) }
-        } else if (!pending.facts.udpTransport && pending.preflight != null) {
-            // Предпроверка TCP уже была частью запуска (не новая проба): её факт идёт, когда путь не проверялся.
-            pending.checks["tcp_preflight"] = pending.preflight
         }
         if (pending.checking) {
             pending.checking = false
@@ -1463,7 +1445,6 @@ private class PendingFailure(
     /** Туннель той же попытки ещё обслуживает этот сервер (для проб «нет данных»). */
     val stillServing: (() -> Boolean)? = null,
     /** Предпроверка TCP запуска (уже сделанная, не новая проба). */
-    val preflight: ReportCheck? = null,
     /** Факты входа через WARP на конец подключения. */
     val warp: WarpHopFacts? = null,
     /** Reports v4: the fingerprint of the line's key (only for a server of the service). */

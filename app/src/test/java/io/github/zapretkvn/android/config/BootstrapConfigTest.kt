@@ -24,13 +24,12 @@ class BootstrapConfigTest {
         assertEquals("a", target.outboundTag)
         assertEquals("vpn.example", target.hostname)
         assertEquals(443, target.port)
-        assertTrue(target.tcpPreflightSupported)
         assertTrue(target.staleAddressAllowed)
         assertFalse(target.toString().contains("secret"))
     }
 
     @Test
-    fun `plaintext server cannot use stale addresses and literal skips DNS but keeps socket preflight`() {
+    fun `plaintext server cannot use stale addresses and literal skips DNS`() {
         val plaintext = BootstrapConfig.target(
             """{"outbounds":[{"type":"socks","tag":"p","server":"proxy.example","server_port":1080}],"route":{"final":"p"}}""",
         )!!
@@ -40,7 +39,6 @@ class BootstrapConfigTest {
 
         assertFalse(plaintext.staleAddressAllowed)
         assertFalse(literal!!.requiresDns)
-        assertTrue(literal.tcpPreflightSupported)
     }
 
     @Test
@@ -58,7 +56,6 @@ class BootstrapConfigTest {
         assertEquals("wireguard", target.outboundType)
         assertEquals("wg.example", target.hostname)
         assertEquals(51820, target.port)
-        assertFalse(target.tcpPreflightSupported)
         assertFalse(target.staleAddressAllowed)
         assertEquals(ProxyIpFamily.Ipv4Only, BootstrapConfig.selectedProxyIpFamily(raw))
     }

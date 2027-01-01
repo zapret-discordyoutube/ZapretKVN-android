@@ -208,6 +208,9 @@ internal class GateEchoServer : Closeable {
     private val tcpServer = ServerSocket(0)
     private val udpServer = DatagramSocket(tcpServer.localPort)
     private val running = AtomicBoolean(true)
+
+    /** TCP connections taken so far. */
+    val accepted = java.util.concurrent.atomic.AtomicInteger()
     private val tcpThread = worker("gate-tcp-echo", ::serveTcp)
     private val udpThread = worker("gate-udp-echo", ::serveUdp)
 
@@ -239,7 +242,7 @@ internal class GateEchoServer : Closeable {
     private fun serveTcp() {
         while (running.get()) {
             val socket = try {
-                tcpServer.accept()
+                tcpServer.accept().also { accepted.incrementAndGet() }
             } catch (_: SocketException) {
                 return
             }

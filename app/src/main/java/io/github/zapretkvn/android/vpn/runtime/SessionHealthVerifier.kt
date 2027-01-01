@@ -239,14 +239,11 @@ internal class SessionHealthVerifier(private val container: AppContainer) {
         runCatching {
             val (tag, type) = selected(session, config) ?: return
             val udp = type.lowercase() in ProbeTargets.UDP_TYPES
-            val withPreflight = facts.copy(
-                udpTransport = udp,
-                tcpPreflightFailed = container.clientReporter.preflightFailed(session.generation, tag),
-            )
+            val known = facts.copy(udpTransport = udp)
             container.clientReporter.onAttempt(
                 tag = tag,
                 outboundType = type,
-                facts = withPreflight,
+                facts = known,
                 elapsedMs = android.os.SystemClock.elapsedRealtime() - startedElapsed,
                 attemptedAtMillis = startedAt,
                 generation = session.generation,

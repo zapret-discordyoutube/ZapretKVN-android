@@ -60,7 +60,7 @@ class NetworkDnsInstrumentedTest {
     }
 
     @Test
-    fun proxyBootstrapPerformsSocketPreflightOnUnderlyingNetwork() = runBlocking {
+    fun aStartNeverOpensAConnectionToTheEntryBeforeTheCore() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val monitor = DefaultNetworkMonitor(context)
         GateEchoServer().use { echo ->
@@ -88,6 +88,8 @@ class NetworkDnsInstrumentedTest {
                 assertEquals("server-a", prepared.target?.outboundTag)
                 assertTrue(prepared.addresses.isNotEmpty())
                 assertEquals(null, prepared.overlay)
+                Thread.sleep(300)
+                assertEquals("the entry saw an empty connection", 0, echo.accepted.get())
             } finally {
                 monitor.close()
             }
@@ -150,6 +152,7 @@ class NetworkDnsInstrumentedTest {
                     BootstrapFailureCode.DnsSystem,
                     (missing as? BootstrapFailureException)?.reason,
                 )
+                assertEquals("the entry saw an empty connection", 0, echo.accepted.get())
             } finally {
                 VpnTestHooks.reset()
                 monitor.close()

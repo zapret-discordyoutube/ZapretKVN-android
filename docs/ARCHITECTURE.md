@@ -1137,6 +1137,15 @@ client speaks again after the first answer. The apps never dial an entry by them
 is the same on Windows and Android (1974 to 2070 bytes, two TCP segments, X25519MLKEM768), a VLESS line sends 1937 to 1940 bytes.
 Live at the intake since 2027-01-01 11:22 MSK (`ReportChecks.entryStepsLive`).
 
+### No empty connection to the entry before the real one (0.8.5)
+
+Until 0.8.4 every start of a TCP line first opened a connection to the entry and closed it without a byte, to see whether the remembered address still
+answers. Windows never did that. On the entry Rumax the first attempt after a pause failed in 40 % of the starts of Android and in 3 % of Windows (the server
+side, 2027-01-01): an empty connection looks like a scan. Its only use was the choice of the address, and a start went on even when it failed. Now
+`AddressPlan` chooses: a remembered address up to an hour old is used at once, one up to a day old gives way to a fresh answer that comes within 700 ms, and
+DNS that is silent leaves the remembered one (up to a week). False addresses are excluded by the certificate of the server, as before. `BlockProbe` after a
+FAILED start still asks the entry, with its old limits. Test: `NetworkDnsInstrumentedTest` counts the connections the entry sees before the core: none.
+
 ## The way back to the person's own server cuts nothing (0.7.52)
 
 Until 0.7.51 the return after a failure (`FailbackPlan`: 3 min ±25 %, then 5, 10, …) switched the selector and with it closed every open connection. In

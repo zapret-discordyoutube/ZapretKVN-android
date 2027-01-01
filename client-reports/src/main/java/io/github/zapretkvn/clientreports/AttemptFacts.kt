@@ -16,7 +16,6 @@ data class AttemptFacts(
     /** Не прошёл трафик через сервер: HTTPS-проба или срок проверки. */
     val trafficFailed: Boolean = false,
     /** Пустое TCP-соединение к серверу перед запуском не установилось. */
-    val tcpPreflightFailed: Boolean = false,
     /** Протокол сервера идёт по UDP (Hysteria 2, WireGuard): TCP-предпроверка к нему ничего не значит. */
     val udpTransport: Boolean = false,
     /** WireGuard/AmneziaWG: the core asked the server for a handshake more than once and no answer came, so nothing could go through it. */

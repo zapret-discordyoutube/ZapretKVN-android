@@ -14,7 +14,6 @@ data class ProxyBootstrapTarget(
     val hostname: String,
     val port: Int,
     val requiresDns: Boolean,
-    val tcpPreflightSupported: Boolean,
     val staleAddressAllowed: Boolean,
 )
 
@@ -152,7 +151,6 @@ object BootstrapConfig {
                 hostname = hostname,
                 port = port,
                 requiresDns = requiresDns,
-                tcpPreflightSupported = type !in UDP_TRANSPORTS,
                 staleAddressAllowed = requiresDns && authenticatedTls,
             )
         }
@@ -202,7 +200,6 @@ object BootstrapConfig {
             hostname = hostname,
             port = port,
             requiresDns = !looksNumeric(hostname),
-            tcpPreflightSupported = false,
             staleAddressAllowed = false,
         )
     }
