@@ -1,5 +1,6 @@
 package io.github.zapretkvn.android.clientreports
 
+import io.github.zapretkvn.clientreports.EntrySteps
 import io.github.zapretkvn.clientreports.ReportChecks
 import io.github.zapretkvn.android.config.ParsedConfig
 import io.github.zapretkvn.android.config.string
@@ -13,6 +14,7 @@ import kotlinx.serialization.json.intOrNull
 internal object ProbeTargets {
     val UDP_TYPES = setOf("hysteria2", "hysteria", "tuic", "wireguard", "awg", "amneziawg")
     private val QUIC_TYPES = setOf("hysteria2", "hysteria", "tuic")
+    private val XRAY_TYPES = setOf("vless", "vmess", "trojan")
 
     fun of(config: ParsedConfig, tag: String): ProbeTarget? {
         val root = config.root ?: return null
@@ -44,6 +46,13 @@ internal object ProbeTargets {
                     (outbound["transport"] as? JsonObject)?.string("type"),
                     (tls?.get("alpn") as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.content }.orEmpty(),
                 ),
+                helloKind = when {
+                    udp || type in QUIC_TYPES -> ""
+                    type == "naive" -> EntrySteps.CHROME   // the stock client of Chromium
+                    !tlsOn -> ""
+                    // Xray gets chrome where the config names nothing (RuntimeConfigBuilder); the TLS of sing-box itself is the one of Go
+                    else -> EntrySteps.kindOf((tls?.get("utls") as? JsonObject)?.string("fingerprint").orEmpty()).ifEmpty { if (type in XRAY_TYPES) EntrySteps.CHROME else EntrySteps.OTHER }
+                },
             )
         }
         val endpoint = (root["endpoints"] as? JsonArray)?.firstTagged(tag) ?: return null

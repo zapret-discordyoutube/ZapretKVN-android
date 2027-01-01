@@ -35,6 +35,8 @@ object ClientReportContract {
     const val SCHEMA_V7 = 7
     /** Schema 8 (agreed 2026-12-31) = 7 where `attempt` may say `tun_open` ([AttemptBlock.tunOpen]); a live schema never changes, so 7 goes on refusing it. */
     const val SCHEMA_V8 = 8
+    /** Schema 9 (agreed 2027-01-01) = 8 where `attempt` may hold the steps of the first connection ([EntrySteps]). */
+    const val SCHEMA_V9 = 9
     const val LEGACY_SCHEMA = 2
     const val MAX_BATCH = 50
     const val MAX_ELAPSED_MS = 600_000L
@@ -302,6 +304,7 @@ data class AttemptRecord(
         get() = when {
             carrier.isEmpty() -> ClientReportContract.LEGACY_SCHEMA
             !ReportChecks.v4Live -> ClientReportContract.SCHEMA
+            !line.attempt.steps.isEmpty -> ClientReportContract.SCHEMA_V9
             line.attempt.tunOpen != null -> ClientReportContract.SCHEMA_V8
             !line.attempt.isEmpty -> ClientReportContract.SCHEMA_V7
             line.phase.isNotEmpty() -> ClientReportContract.SCHEMA_V6

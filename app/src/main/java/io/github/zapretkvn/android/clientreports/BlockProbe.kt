@@ -45,6 +45,8 @@ internal data class ProbeTarget(
     val security: String? = null,
     /** Schema 3 `carrier`: по чему идёт первый шаг ядра к серверу. */
     val carrier: String = if (udp) "udp" else "tcp",
+    /** Whose TLS hello the core sends to this server ([io.github.zapretkvn.clientreports.EntrySteps.KINDS]); empty: no TLS over TCP. */
+    val helloKind: String = "",
 )
 
 /** Итог проверки пути: пробы и адрес, который проверялся (`server_ip` отчёта, если запуск его не назвал). */

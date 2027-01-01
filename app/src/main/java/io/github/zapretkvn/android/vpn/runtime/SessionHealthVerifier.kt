@@ -19,6 +19,8 @@ import io.github.zapretkvn.android.clientreports.ProbeTargets
 import io.github.zapretkvn.clientreports.AttemptBlock
 import io.github.zapretkvn.clientreports.AttemptFacts
 import io.github.zapretkvn.clientreports.ClientReportContract
+import io.github.zapretkvn.clientreports.EntrySteps
+import io.github.zapretkvn.clientreports.ReportChecks
 import io.github.zapretkvn.networkbootstrap.CodedFailure
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.coroutineScope
@@ -50,12 +52,16 @@ internal class SessionHealthVerifier(private val container: AppContainer) {
         val startedElapsed = android.os.SystemClock.elapsedRealtime()
         val data = FirstData(startedElapsed)
         val line = runCatching { selected(session, config)?.first }.getOrNull().orEmpty()
-        val entry = runCatching { ProbeTargets.of(config, line) }.getOrNull()?.let { if (':' in it.host) "[${it.host}]:${it.port}" else "${it.host}:${it.port}" }.orEmpty()
+        val target = runCatching { ProbeTargets.of(config, line) }.getOrNull()
+        val entry = target?.let { if (':' in it.host) "[${it.host}]:${it.port}" else "${it.host}:${it.port}" }.orEmpty()
         session.watchEntry(line, entry)
         fun reportAttempt(session: CoreSession, config: ParsedConfig, startedAt: Long, startedElapsed: Long, facts: AttemptFacts) {
             val answered = session.entryAnswerMillis(line, entry)?.coerceAtMost(ClientReportContract.MAX_ELAPSED_MS)
             RuntimeLog.app(5, "первый байт от входа: ${answered?.let { "$it мс" } ?: "не пришёл"}")
-            this.reportAttempt(session, config, startedAt, startedElapsed, facts.copy(attempt = around.copy(entryAnswerMs = answered, firstDataMs = data.millis)))
+            val hello = target?.helloKind.orEmpty()
+            val steps = if (hello.isEmpty()) EntrySteps.NONE else session.entrySteps(line, entry, hello)
+            if (!steps.isEmpty) RuntimeLog.app(5, "шаги до входа: ${steps.say()}")
+            this.reportAttempt(session, config, startedAt, startedElapsed, facts.copy(attempt = around.copy(steps = steps.takeIf { ReportChecks.entryStepsLive } ?: EntrySteps.NONE, entryAnswerMs = answered, firstDataMs = data.millis)))
         }
         val result = try {
             withListedServer(session, config, reportStages) { runPipeline(session, config, dnsServer, reportStages, data) }.also { data.seen() }

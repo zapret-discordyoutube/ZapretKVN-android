@@ -27,12 +27,15 @@ data class AttemptBlock(
     val tunnelLine: String = "",
     /** The TUN of a session before was open when the attempt began: the VPN was working and starts again, whoever asked for it ([ReportChecks.tunOpenLive]). */
     val tunOpen: Boolean? = null,
+    /** How far the first connection to the entry came ([ReportChecks.entryStepsLive]). */
+    val steps: EntrySteps = EntrySteps.NONE,
 ) {
     val isEmpty: Boolean get() = this == EMPTY
 
     val isValid: Boolean
         get() = (trigger.isEmpty() || trigger in TRIGGERS) && listOf(limitMs, entryAnswerMs, firstDataMs).all { it == null || it in 0..ClientReportContract.MAX_ELAPSED_MS } &&
-            (networkAgeMs == null || networkAgeMs in 0..MAX_NETWORK_AGE_MS) && (tunnelLine.isEmpty() || tunnelLine in TUNNEL_LINES) && (tunOpen == null || ReportChecks.tunOpenLive)
+            (networkAgeMs == null || networkAgeMs in 0..MAX_NETWORK_AGE_MS) && (tunnelLine.isEmpty() || tunnelLine in TUNNEL_LINES) && (tunOpen == null || ReportChecks.tunOpenLive) &&
+            (steps.isEmpty || ReportChecks.entryStepsLive && steps.isValid)
 
     fun json(): JsonObject = buildJsonObject {
         if (trigger.isNotEmpty()) put("trigger", trigger)
@@ -43,6 +46,7 @@ data class AttemptBlock(
         screenOn?.let { put("screen", if (it) "on" else "off") }
         if (tunnelLine.isNotEmpty()) put("tunnel_line", tunnelLine)
         tunOpen?.let { put("tun_open", it) }
+        steps.putInto(this)
     }
 
     companion object {
@@ -65,6 +69,7 @@ data class AttemptBlock(
                 word("trigger"), number("limit_ms"), number("entry_answer_ms"), number("first_data_ms"), number("network_age_ms"),
                 when (word("screen")) { "on" -> true; "off" -> false; else -> null }, word("tunnel_line"),
                 if (ReportChecks.tunOpenLive) (json?.get("tun_open") as? JsonPrimitive)?.booleanOrNull else null,
+                if (ReportChecks.entryStepsLive) EntrySteps.parse(json) else EntrySteps.NONE,
             )
         }
     }

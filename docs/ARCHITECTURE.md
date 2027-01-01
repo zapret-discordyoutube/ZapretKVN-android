@@ -1128,6 +1128,15 @@ entry» and «it reached it and vanished» looked the same. The field `entry_ans
   runtime log. Measured with a real VLESS line: the entry after 890 ms and the site after 1461 ms, the next request 203 and 212 ms.
 - It does not say whether the SYN or the answer was lost.
 
+### The steps of an attempt (core patch 0088, schema 9)
+
+Asked for on 2027-01-01: on one entry the first attempt of a phone after a pause failed 13 to 16 points more often, on Wi-Fi and mobile alike; TCP
+opened and no report said what followed. `EntrySteps` in `attempt`: sockets started, TCP open, bytes of the hello, first answer, end of the hello, whose
+hello it is, or «an old connection». One connection, the first that opened; the clock of `entry_answer_ms`. The end of the hello is seen from outside: the
+client speaks again after the first answer. The apps never dial an entry by themselves before «Подключить». Measured the same day: the hello of NaiveProxy
+is the same on Windows and Android (1974 to 2070 bytes, two TCP segments, X25519MLKEM768), a VLESS line sends 1937 to 1940 bytes.
+`ReportChecks.entryStepsLive` stays off until the intake takes schema 9.
+
 ## The way back to the person's own server cuts nothing (0.7.52)
 
 Until 0.7.51 the return after a failure (`FailbackPlan`: 3 min ±25 %, then 5, 10, …) switched the selector and with it closed every open connection. In

@@ -100,6 +100,10 @@ object ReportChecks {
     /** `attempt.tun_open` ([AttemptBlock.tunOpen], asked of the intake 2026-12-31). Off until it says that it takes it: one unknown key refuses the whole batch. */
     @Volatile
     var tunOpenLive = false
+
+    /** The steps of an attempt ([EntrySteps], schema 9, agreed with the intake 2027-01-01). Off until the intake says that it takes them. */
+    @Volatile
+    var entryStepsLive = false
     const val TUNNEL_C = "tunnel_c"
     const val TUNNEL_DNS = "tunnel_dns"
     /** `core_err`: the agreed closed set; vpnbot refuses any other value. */

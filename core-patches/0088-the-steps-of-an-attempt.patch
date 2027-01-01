@@ -1,0 +1,511 @@
+diff --git a/common/dialer/race.go b/common/dialer/race.go
+index 579fc988743f3d6d7cff84029b1374bf7140b4e7..46bad6ddb1d655234485ceca678dec96ae9b59d4 100644
+--- a/common/dialer/race.go
++++ b/common/dialer/race.go
+@@ -5,6 +5,7 @@ import (
+ 	"net"
+ 	"time"
+ 
++	"github.com/sagernet/sing-box/common/entryanswer"
+ 	C "github.com/sagernet/sing-box/constant"
+ 	"github.com/sagernet/sing-box/log"
+ 	M "github.com/sagernet/sing/common/metadata"
+@@ -117,6 +118,7 @@ func dialRace(ctx context.Context, dialer *net.Dialer, network string, address M
+ 	defer cancel()
+ 	startedAt := time.Now()
+ 	conn, index, err := raceTCP(raceCtx, raceDelays(timeout), func(ctx context.Context) (net.Conn, error) {
++		entryanswer.Socket(ctx)
+ 		return dialer.DialContext(ctx, network, address.String())
+ 	})
+ 	if err == nil && index > 0 {
+diff --git a/common/dialer/race_count_linux_test.go b/common/dialer/race_count_linux_test.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..5e9a3767b5ae79bb2befeab8d2b743b8c765bc7a
+--- /dev/null
++++ b/common/dialer/race_count_linux_test.go
+@@ -0,0 +1,29 @@
++//go:build linux
++
++package dialer
++
++import (
++	"context"
++	"net"
++	"testing"
++	"time"
++
++	"github.com/sagernet/sing-box/common/entryanswer"
++	M "github.com/sagernet/sing/common/metadata"
++)
++
++// Every socket of the race to a silent server is counted for the attempt that waits.
++func TestTheSocketsOfARaceAreCounted(t *testing.T) {
++	before := RaceDelays
++	RaceDelays = []time.Duration{100 * time.Millisecond, 200 * time.Millisecond}
++	defer func() { RaceDelays = before }()
++	record := new(entryanswer.Record)
++	record.Watch()
++	_, err := dialRace(entryanswer.Dialing(context.Background(), record), &net.Dialer{Timeout: 500 * time.Millisecond}, "tcp4", M.ParseSocksaddr(silentListener(t)))
++	if err == nil {
++		t.Fatal("a silent server connected")
++	}
++	if got := record.Steps(); got.Dials != 3 || got.Open != -1 || got.Reused {
++		t.Fatalf("%+v", got)
++	}
++}
+diff --git a/common/entryanswer/entryanswer.go b/common/entryanswer/entryanswer.go
+index 37ff013fa3cccaa474ccab5840754d25ce89a76d..ac5fed39bb2fa4809c0cebe27b793b4e857e2eb3 100644
+--- a/common/entryanswer/entryanswer.go
++++ b/common/entryanswer/entryanswer.go
+@@ -11,8 +11,10 @@ import (
+ 
+ // Record belongs to one line. The zero value watches nothing.
+ type Record struct {
+-	began atomic.Int64
+-	first atomic.Int64
++	began  atomic.Int64
++	first  atomic.Int64
++	dials  atomic.Int32
++	opened atomic.Pointer[Conn]
+ }
+ 
+ var start = time.Now()
+@@ -21,8 +23,10 @@ func now() int64 { return int64(time.Since(start)) + 1 } // the monotonic clock,
+ 
+ // Watch begins anew: what the server said before does not count.
+ func (r *Record) Watch() {
+-	r.began.Store(now())
++	r.opened.Store(nil)
++	r.dials.Store(0)
+ 	r.first.Store(0)
++	r.began.Store(now())
+ }
+ 
+ // Heard is called at every portion of data from the server; after the first one it costs a single load.
+diff --git a/common/entryanswer/steps.go b/common/entryanswer/steps.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..48f3990368cfcbbe5072a4d8a8f69e447e0ac288
+--- /dev/null
++++ b/common/entryanswer/steps.go
+@@ -0,0 +1,112 @@
++package entryanswer
++
++import (
++	"context"
++	"fmt"
++	"sync/atomic"
++	"time"
++)
++
++// Conn is ONE connection to the server: the one that opened first after Watch. What it says and hears are the steps between «TCP is open» and
++// «the line carries», where an attempt may die without a word (asked for by the server side on 2027-01-01: on one entry the first attempt of a
++// phone after a pause fails, TCP opens, and no report says what follows). Nil watches nothing; after the last step a call costs one load.
++type Conn struct {
++	began int64
++	open  int64
++	hello atomic.Int64
++	first atomic.Int64
++	done  atomic.Int64
++}
++
++// Opened is called for every new TCP connection to the server; only the first one of an attempt gets a Conn.
++func (r *Record) Opened() *Conn {
++	if r == nil {
++		return nil
++	}
++	began := r.began.Load()
++	if began == 0 || r.opened.Load() != nil {
++		return nil
++	}
++	c := &Conn{began: began, open: now()}
++	if !r.opened.CompareAndSwap(nil, c) {
++		return nil
++	}
++	return c
++}
++
++// Wrote: bytes before the first answer are the hello; the client that speaks again after it has what it needed from the server, which for TLS is
++// the end of the handshake. Seen from outside, so it holds for a client whose inside is not ours too.
++func (c *Conn) Wrote(n int) {
++	if c == nil || n <= 0 || c.done.Load() != 0 {
++		return
++	}
++	if c.first.Load() == 0 {
++		c.hello.Add(int64(n))
++		return
++	}
++	c.done.CompareAndSwap(0, now())
++}
++
++// Heard: bytes of the server.
++func (c *Conn) Heard() {
++	if c != nil && c.first.Load() == 0 {
++		c.first.CompareAndSwap(0, now())
++	}
++}
++
++// Steps of the attempt; -1: this step did not come (Hello: nothing was sent).
++type Steps struct {
++	Dials  int32 // TCP sockets started for the server, the spare ones of a silent connect included; 0: not counted
++	Reused bool  // the server spoke and no connection was opened: an older one carried the attempt
++	Open   int64
++	Hello  int64
++	First  int64
++	Done   int64
++}
++
++func (r *Record) Steps() Steps {
++	s := Steps{Open: -1, Hello: -1, First: -1, Done: -1}
++	if r == nil || r.began.Load() == 0 {
++		return s
++	}
++	s.Dials = r.dials.Load()
++	c := r.opened.Load()
++	if c == nil {
++		s.Reused = s.Dials == 0 && r.first.Load() != 0
++		return s
++	}
++	since := func(at int64) int64 {
++		if at == 0 {
++			return -1
++		}
++		return max(0, at-c.began) / int64(time.Millisecond)
++	}
++	s.Open, s.First, s.Done = since(c.open), since(c.first.Load()), since(c.done.Load())
++	if hello := c.hello.Load(); hello > 0 {
++		s.Hello = hello
++	}
++	return s
++}
++
++// String is what the apps read: sockets, 1 = an old connection, ms to TCP, bytes of the hello, ms to the first answer, ms to the end of the hello.
++func (s Steps) String() string {
++	reused := 0
++	if s.Reused {
++		reused = 1
++	}
++	return fmt.Sprint(s.Dials, " ", reused, " ", s.Open, " ", s.Hello, " ", s.First, " ", s.Done)
++}
++
++type recordKey struct{}
++
++// Dialing marks the dials made with this context as dials to the server of r, for the place that starts the sockets.
++func Dialing(ctx context.Context, r *Record) context.Context {
++	return context.WithValue(ctx, recordKey{}, r)
++}
++
++// Socket counts one TCP socket started with this context.
++func Socket(ctx context.Context) {
++	if r, _ := ctx.Value(recordKey{}).(*Record); r != nil {
++		r.dials.Add(1)
++	}
++}
+diff --git a/common/entryanswer/steps_test.go b/common/entryanswer/steps_test.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..1a287486fc6c217ae5b6f14823e008caab6d5d7a
+--- /dev/null
++++ b/common/entryanswer/steps_test.go
+@@ -0,0 +1,111 @@
++package entryanswer_test
++
++import (
++	"context"
++	"crypto/tls"
++	"net"
++	"net/http/httptest"
++	"testing"
++	"time"
++
++	"github.com/sagernet/sing-box/common/entryanswer"
++	"github.com/sagernet/sing-box/common/servergate"
++)
++
++// A real TLS handshake through the server gate; the server is slow where the test says.
++func TestStepsOfARealHandshake(t *testing.T) {
++	site := httptest.NewTLSServer(nil)
++	defer site.Close()
++	listener, err := net.Listen("tcp4", "127.0.0.1:0")
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer listener.Close()
++	silent := make(chan time.Duration, 4)
++	go func() {
++		for {
++			conn, err := listener.Accept()
++			if err != nil {
++				return
++			}
++			go func() {
++				time.Sleep(<-silent)
++				server := tls.Server(conn, site.TLS)
++				buffer := make([]byte, 64)
++				for {
++					n, err := server.Read(buffer)
++					if err != nil {
++						return
++					}
++					_, _ = server.Write(buffer[:n])
++				}
++			}()
++		}
++	}()
++	gate, address := servergate.New(servergate.Limits{}), listener.Addr().String()
++	record := entryanswer.Of(address)
++	dial := func() *tls.Conn {
++		conn, err := gate.Dial(context.Background(), address, func(ctx context.Context) (net.Conn, error) {
++			return new(net.Dialer).DialContext(ctx, "tcp4", address)
++		})
++		if err != nil {
++			t.Fatal(err)
++		}
++		t.Cleanup(func() { conn.Close() })
++		return tls.Client(conn, &tls.Config{InsecureSkipVerify: true})
++	}
++
++	if got := record.Steps(); got != (entryanswer.Steps{Open: -1, Hello: -1, First: -1, Done: -1}) {
++		t.Fatalf("nobody watches: %+v", got)
++	}
++	record.Watch()
++	silent <- 400 * time.Millisecond
++	client := dial()
++	shaken := make(chan error, 1)
++	go func() { shaken <- client.Handshake() }()
++	time.Sleep(150 * time.Millisecond)
++	if got := record.Steps(); got.Open < 0 || got.Hello < 200 || got.First != -1 || got.Done != -1 || got.Reused {
++		t.Fatalf("TCP is open, the server is silent: %+v", got)
++	}
++	if err := <-shaken; err != nil {
++		t.Fatal(err)
++	}
++	whole := record.Steps()
++	if whole.First < 399 || whole.Done < whole.First || whole.Hello > 65535 || whole.Reused {
++		t.Fatalf("after the handshake: %+v", whole)
++	}
++	if text := (entryanswer.Steps{Dials: 2, Open: 1180, Hello: 1940, First: 1377, Done: -1}).String(); text != "2 0 1180 1940 1377 -1" {
++		t.Fatal(text)
++	}
++	// What follows on this connection, and another connection, belong to other steps.
++	silent <- 0
++	second := dial()
++	if err := second.Handshake(); err != nil {
++		t.Fatal(err)
++	}
++	if got := record.Steps(); got != whole {
++		t.Fatalf("a later connection moved the steps from %+v to %+v", whole, got)
++	}
++	// The next attempt goes over the connection that is open.
++	record.Watch()
++	if _, err := client.Write([]byte("again")); err != nil {
++		t.Fatal(err)
++	}
++	if _, err := client.Read(make([]byte, 16)); err != nil {
++		t.Fatal(err)
++	}
++	if got := record.Steps(); !got.Reused || got.Open != -1 || got.Hello != -1 {
++		t.Fatalf("carried by an old connection: %+v", got)
++	}
++}
++
++func TestStepsOfNobody(t *testing.T) {
++	var conn *entryanswer.Conn
++	conn.Wrote(5)
++	conn.Heard()
++	var record *entryanswer.Record
++	if record.Opened() != nil || record.Steps().Open != -1 {
++		t.Fatal("a nil record watches")
++	}
++	entryanswer.Socket(context.Background())
++}
+diff --git a/common/servergate/conn.go b/common/servergate/conn.go
+index 8c7e89d6bbb1a024b0c8fe0f09babdf96fb66b2e..1f7b93cd715c90a855fb1b9748b7ee7584bca1e5 100644
+--- a/common/servergate/conn.go
++++ b/common/servergate/conn.go
+@@ -20,10 +20,12 @@ type watchedConn struct {
+ 	close sync.Once
+ 	ended atomic.Bool
+ 	entry *entryanswer.Record
++	steps *entryanswer.Conn
+ }
+ 
+ func newConn(conn net.Conn, pass *Pass) *watchedConn {
+-	return &watchedConn{Conn: conn, pass: pass, entry: entryanswer.Of(pass.address)}
++	entry := entryanswer.Of(pass.address)
++	return &watchedConn{Conn: conn, pass: pass, entry: entry, steps: entry.Opened()}
+ }
+ 
+ func (c *watchedConn) moved() { c.pass.last.Store(c.pass.gate.now().UnixNano()) }
+@@ -33,6 +35,7 @@ func (c *watchedConn) Read(p []byte) (int, error) {
+ 	if n > 0 {
+ 		c.moved()
+ 		c.entry.Heard()
++		c.steps.Heard()
+ 	}
+ 	if c.heard.Load() {
+ 		return n, err
+@@ -59,7 +62,9 @@ func (c *watchedConn) Write(p []byte) (int, error) {
+ 		}
+ 	})
+ 	c.moved()
+-	return c.Conn.Write(p)
++	n, err := c.Conn.Write(p)
++	c.steps.Wrote(n)
++	return n, err
+ }
+ 
+ func (c *watchedConn) stop() {
+diff --git a/common/servergate/gate.go b/common/servergate/gate.go
+index 284e6d8eb509d279ce212771302620dd1fb6aa4f..87cffeb075819a68d19a1840c975e86a83bb7b3b 100644
+--- a/common/servergate/gate.go
++++ b/common/servergate/gate.go
+@@ -22,6 +22,8 @@ import (
+ 	"sync"
+ 	"sync/atomic"
+ 	"time"
++
++	"github.com/sagernet/sing-box/common/entryanswer"
+ )
+ 
+ // Limits of one server. Zero fields take the value of Default.
+@@ -451,7 +453,7 @@ func (g *Gate) Dial(ctx context.Context, address string, dial func(ctx context.C
+ 	if err != nil {
+ 		return nil, err
+ 	}
+-	conn, err := dial(ctx)
++	conn, err := dial(entryanswer.Dialing(ctx, entryanswer.Of(pass.address)))
+ 	if err != nil {
+ 		if !errors.Is(ctx.Err(), context.Canceled) {
+ 			pass.Failed()
+diff --git a/daemon/started_service.go b/daemon/started_service.go
+index 829e8838340576a945602dca62a41be9bd43267d..3b6379f31d96dc8f7ed3f5f29a571ba786df29ac 100644
+--- a/daemon/started_service.go
++++ b/daemon/started_service.go
+@@ -594,6 +594,11 @@ func (s *StartedService) EntryAnswer(tag string, address string) int64 {
+ 	return -1
+ }
+ 
++// EntrySteps: what the first connection to the server went through since WatchEntry (see entryanswer.Steps).
++func (s *StartedService) EntrySteps(tag string, address string) entryanswer.Steps {
++	return s.entryRecord(tag, address).Steps()
++}
++
+ // ProxyFlowsJSON — снимок потоков через прокси (см. trafficcontrol.Manager.ProxyFlows). Ошибка вместо флага
+ // доступности: gobind принимает у метода только второй результат типа error.
+ func (s *StartedService) ProxyFlowsJSON(closedAfterMillis int64, limit int) ([]byte, error) {
+diff --git a/experimental/libbox/command_server.go b/experimental/libbox/command_server.go
+index 1bec0319ede2f81307536d811c420842e141e526..fc9549b5537e69e5a10a9e189e322c9c80b7f1b6 100644
+--- a/experimental/libbox/command_server.go
++++ b/experimental/libbox/command_server.go
+@@ -320,6 +320,13 @@ func (s *CommandServer) EntryAnswer(tag string, address string) int64 {
+ 	return s.StartedService.EntryAnswer(tag, address)
+ }
+ 
++// EntrySteps — шаги первого соединения со входом этой линии с момента WatchEntry, числами через пробел: сколько сокетов начато (0 — не
++// считали), 1 если попытка шла по прежнему соединению, мс до открытия TCP, байт приветствия, мс до первого ответа, мс до конца приветствия;
++// -1 — шага не было (см. entryanswer.Steps).
++func (s *CommandServer) EntrySteps(tag string, address string) string {
++	return s.StartedService.EntrySteps(tag, address).String()
++}
++
+ // SetQuiet — экран погас (true) или включился (см. daemon.StartedService.SetQuiet).
+ func (s *CommandServer) SetQuiet(quiet bool) {
+ 	s.StartedService.SetQuiet(quiet)
+diff --git a/protocol/naivecore/fresh.go b/protocol/naivecore/fresh.go
+index 81afab188a53b7c8c89c3055dc370b29c4ee2bc9..b4ad1dfb920ac2d5d471df94172fa6bf19c6a493 100644
+--- a/protocol/naivecore/fresh.go
++++ b/protocol/naivecore/fresh.go
+@@ -37,6 +37,7 @@ type answerConn struct {
+ 	net.Conn
+ 	answered *atomic.Bool
+ 	entry    *entryanswer.Record
++	steps    *entryanswer.Conn
+ 	heard    atomic.Int64 // Unix ns: the last byte from the server, at first the connect
+ }
+ 
+@@ -46,10 +47,17 @@ func (c *answerConn) Read(p []byte) (int, error) {
+ 		c.heard.Store(time.Now().UnixNano())
+ 		c.answered.Store(true)
+ 		c.entry.Heard()
++		c.steps.Heard()
+ 	}
+ 	return n, err
+ }
+ 
++func (c *answerConn) Write(p []byte) (int, error) {
++	n, err := c.Conn.Write(p)
++	c.steps.Wrote(n)
++	return n, err
++}
++
+ func (u *upstreams) keep(conn net.Conn, answered *atomic.Bool) *answerConn {
+ 	c := &answerConn{Conn: conn, answered: answered}
+ 	c.heard.Store(time.Now().UnixNano())
+diff --git a/protocol/naivecore/outbound.go b/protocol/naivecore/outbound.go
+index 494a83b34f78be955df6a6ca152cbebb6e094026..297e3dabc409670554c823c4ef90eb73a8fa9a87 100644
+--- a/protocol/naivecore/outbound.go
++++ b/protocol/naivecore/outbound.go
+@@ -382,7 +382,7 @@ func (o *Outbound) serveForwarder(listener net.Listener, upstreams *upstreams) {
+ 				if conn := upstreams.take(); conn != nil {
+ 					return conn, nil
+ 				}
+-				return o.dialer.DialContext(o.ctx, N.NetworkTCP, destination)
++				return o.dialer.DialContext(entryanswer.Dialing(o.ctx, &o.entry), N.NetworkTCP, destination)
+ 			})
+ 			if err != nil {
+ 				// A connection that only waited for a failed dial is not logged: that dial's line counts it.
+@@ -396,7 +396,7 @@ func (o *Outbound) serveForwarder(listener net.Listener, upstreams *upstreams) {
+ 				return
+ 			}
+ 			kept := upstreams.keep(upstream, &o.answered)
+-			kept.entry = &o.entry
++			kept.entry, kept.steps = &o.entry, o.entry.Opened()
+ 			defer upstreams.drop(kept)
+ 			defer kept.Close()
+ 			_ = singbufio.CopyConn(o.ctx, local, kept)
+diff --git a/protocol/xraycore/outbound.go b/protocol/xraycore/outbound.go
+index 35d2f92ecbc1e5a21f9e0d2ca360a9f10a663006..33fcc40b21670547e0dcf0df294f117bd1268bcf 100644
+--- a/protocol/xraycore/outbound.go
++++ b/protocol/xraycore/outbound.go
+@@ -297,6 +297,7 @@ type ownedConn struct {
+ 	net.Conn
+ 	stop  func() bool
+ 	entry *entryanswer.Record
++	steps *entryanswer.Conn
+ }
+ 
+ type ownedPacketConn struct {
+@@ -305,10 +306,17 @@ type ownedPacketConn struct {
+ 	entry *entryanswer.Record
+ }
+ 
++func (c *ownedConn) Write(p []byte) (int, error) {
++	n, err := c.Conn.Write(p)
++	c.steps.Wrote(n)
++	return n, err
++}
++
+ func (c *ownedConn) Read(p []byte) (int, error) {
+ 	n, err := c.Conn.Read(p)
+ 	if n > 0 {
+ 		c.entry.Heard()
++		c.steps.Heard()
+ 	}
+ 	return n, err
+ }
+@@ -392,14 +400,14 @@ func (protectedSystemDialer) Dial(ctx context.Context, _ xnet.Address, destinati
+ 		owned := &ownedPacketConn{PacketConn: conn, stop: context.AfterFunc(owner.ctx, func() { _ = conn.Close() }), entry: owner.entry}
+ 		return &xnet.PacketConnWrapper{PacketConn: owned, Dest: target.UDPAddr()}, nil
+ 	}
+-	conn, err := owner.dialer.DialContext(dialContext, destination.Network.SystemString(), target)
++	conn, err := owner.dialer.DialContext(entryanswer.Dialing(dialContext, owner.entry), destination.Network.SystemString(), target)
+ 	if err != nil {
+ 		return nil, err
+ 	}
+ 	if owner.desync != nil {
+ 		conn = kvndesync.Client(conn, owner.desync, owner.report)
+ 	}
+-	return &ownedConn{Conn: conn, stop: context.AfterFunc(owner.ctx, func() { _ = conn.Close() }), entry: owner.entry}, nil
++	return &ownedConn{Conn: conn, stop: context.AfterFunc(owner.ctx, func() { _ = conn.Close() }), entry: owner.entry, steps: owner.entry.Opened()}, nil
+ }
+ func (protectedSystemDialer) DestIpAddress() net.IP { return nil }
+ 

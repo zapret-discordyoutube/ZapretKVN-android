@@ -417,6 +417,10 @@ internal class CoreSession(
     fun entryAnswerMillis(tag: String, address: String): Long? =
         runCatching { server?.entryAnswer(tag, address) }.getOrNull()?.takeIf { it >= 0 }
 
+    /** How far the first connection to that server came since [watchEntry] (core patch 0088); [kind]: whose hello its client sends. */
+    fun entrySteps(tag: String, address: String, kind: String): io.github.zapretkvn.clientreports.EntrySteps =
+        io.github.zapretkvn.clientreports.EntrySteps.ofCore(runCatching { server?.entrySteps(tag, address) }.getOrNull().orEmpty(), kind)
+
     /** Who uses the VPN through one inbound of the home share: the core's JSON (core patch 0047), "" when it cannot say. */
     fun inboundDevices(inbound: String): String =
         if (closing.get()) "" else runCatching { server?.inboundDevices(inbound) }.getOrNull().orEmpty()
