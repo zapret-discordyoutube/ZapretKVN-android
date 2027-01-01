@@ -90,7 +90,7 @@ class WireGuardWithoutNetworkLiveInstrumentedTest {
     fun theCoreLivesWithoutAWayToTheServerAndCarriesAgainWithOne() = runBlocking {
         container.appSelectionStore.replaceAllowlist(setOf("com.android.shell"))
         container.profileStore.initialize()
-        val conf = JSONObject(shell("cat /data/local/tmp/kvn-test-subscription")).getString("awg_conf_finohost")
+        val conf = JSONObject(shell("cat /data/local/tmp/kvn-test-subscription")).getString("awg_conf")
         val site = InetAddress.getAllByName("ams.download.datapacket.com").first { it is Inet4Address }.hostAddress!!
         addresses = InetAddress.getAllByName(conf.lines().first { it.trim().startsWith("Endpoint", ignoreCase = true) }.substringAfter('=').trim().substringBeforeLast(':')).filterIsInstance<Inet4Address>().map { it.hostAddress!! }
         val candidate = ImportParser.parse(conf, ProfileSource.Link) as ImportCandidate.WireGuard

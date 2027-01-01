@@ -117,7 +117,7 @@ class RestartHoldLiveInstrumentedTest {
         assertTrue("no network before the VPN", own.isNotEmpty())
         container.appSelectionStore.replaceAllowlist(setOf("com.android.shell"))
         container.profileStore.initialize()
-        val conf = JSONObject(shell("cat /data/local/tmp/kvn-test-subscription")).getString("awg_conf_finohost")
+        val conf = JSONObject(shell("cat /data/local/tmp/kvn-test-subscription")).getString("awg_conf")
         val candidate = ImportParser.parse(conf, ProfileSource.Link) as ImportCandidate.WireGuard
         val made = container.profileStore.create(name = "hold", rawJson = candidate.json, source = ProfileSource.RawJson)
         profile = made

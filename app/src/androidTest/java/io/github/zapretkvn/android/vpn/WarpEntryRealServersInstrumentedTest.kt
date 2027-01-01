@@ -107,7 +107,7 @@ class WarpEntryRealServersInstrumentedTest {
         container.appSelectionStore.replaceAllowlist(setOf(SHELL_PACKAGE))
         container.uiSettingsStore.setWarpEntryHop(false)
         val all = JSONObject(subscription()!!)
-        val results = listOf("awg_conf", "awg_conf_rusina", "awg_conf_finohost", "awg_conf_cluk").filter { all.optString(it).isNotEmpty() }.map { key ->
+        val results = listOf("awg_conf", "awg_conf_rusina", "awg_conf_cluk").filter { all.optString(it).isNotEmpty() }.map { key ->
             answers((ImportParser.parse(all.getString(key), ProfileSource.Link) as ImportCandidate.WireGuard).json, echo, direct)
         }
         println("AmneziaWG without the hop: answered ${results.count { it }} of ${results.size}")

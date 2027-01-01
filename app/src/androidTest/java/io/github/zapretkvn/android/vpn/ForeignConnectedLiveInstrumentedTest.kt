@@ -98,7 +98,7 @@ class ForeignConnectedLiveInstrumentedTest {
         container.appSelectionStore.replaceAllowlist(setOf("com.android.shell"))
         container.profileStore.initialize()
         val all = JSONObject(shell("cat /data/local/tmp/kvn-test-subscription"))
-        val conf = all.getString("awg_conf_finohost")
+        val conf = all.getString("awg_conf")
         val site = InetAddress.getAllByName("ams.download.datapacket.com").first { it is Inet4Address }.hostAddress!!
         val listed = conf.lines().joinToString("\n") { if (it.trim().startsWith("AllowedIPs", ignoreCase = true)) "AllowedIPs = $site/32" else it }
         val silent = listed.lines().joinToString("\n") { if (it.trim().startsWith("Endpoint", ignoreCase = true)) it.substringBeforeLast(':') + ":9" else it }
