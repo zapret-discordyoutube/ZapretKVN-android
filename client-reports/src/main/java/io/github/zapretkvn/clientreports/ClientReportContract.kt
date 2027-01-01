@@ -37,6 +37,8 @@ object ClientReportContract {
     const val SCHEMA_V8 = 8
     /** Schema 9 (agreed 2027-01-01) = 8 where `attempt` may hold the steps of the first connection ([EntrySteps]). */
     const val SCHEMA_V9 = 9
+    /** Schema 11 (agreed 2027-01-01) = 10 where `attempt` may hold the way from the press to the first data ([StartFacts]). */
+    const val SCHEMA_V11 = 11
     const val LEGACY_SCHEMA = 2
     const val MAX_BATCH = 50
     const val MAX_ELAPSED_MS = 600_000L
@@ -304,6 +306,7 @@ data class AttemptRecord(
         get() = when {
             carrier.isEmpty() -> ClientReportContract.LEGACY_SCHEMA
             !ReportChecks.v4Live -> ClientReportContract.SCHEMA
+            !line.attempt.start.isEmpty -> ClientReportContract.SCHEMA_V11
             !line.attempt.steps.isEmpty -> ClientReportContract.SCHEMA_V9
             line.attempt.tunOpen != null -> ClientReportContract.SCHEMA_V8
             !line.attempt.isEmpty -> ClientReportContract.SCHEMA_V7

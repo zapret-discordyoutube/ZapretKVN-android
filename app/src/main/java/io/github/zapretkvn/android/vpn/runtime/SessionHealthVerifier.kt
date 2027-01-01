@@ -21,6 +21,7 @@ import io.github.zapretkvn.clientreports.AttemptFacts
 import io.github.zapretkvn.clientreports.ClientReportContract
 import io.github.zapretkvn.clientreports.EntrySteps
 import io.github.zapretkvn.clientreports.ReportChecks
+import io.github.zapretkvn.clientreports.StartFacts
 import io.github.zapretkvn.networkbootstrap.CodedFailure
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.coroutineScope
@@ -40,6 +41,8 @@ internal class SessionHealthVerifier(private val container: AppContainer) {
         reportStages: Boolean,
         /** Who began this attempt ([AttemptBlock.trigger]). */
         trigger: String,
+        /** Set by a start: nothing of this core carries yet, so its silent connections may be opened anew ([StartRelief]). Null for a check in a running session. */
+        start: StartFacts? = null,
     ): HealthCheckResult {
         val around = AttemptBlock(
             trigger = trigger,
@@ -55,16 +58,32 @@ internal class SessionHealthVerifier(private val container: AppContainer) {
         val target = runCatching { ProbeTargets.of(config, line) }.getOrNull()
         val entry = target?.let { if (':' in it.host) "[${it.host}]:${it.port}" else "${it.host}:${it.port}" }.orEmpty()
         session.watchEntry(line, entry)
+        val before = session.proxyDownlink() ?: 0L
+        val relief = start?.let { StartRelief(startedElapsed) }
         fun reportAttempt(session: CoreSession, config: ParsedConfig, startedAt: Long, startedElapsed: Long, facts: AttemptFacts) {
             val answered = session.entryAnswerMillis(line, entry)?.coerceAtMost(ClientReportContract.MAX_ELAPSED_MS)
             RuntimeLog.app(5, "первый байт от входа: ${answered?.let { "$it мс" } ?: "не пришёл"}")
             val hello = target?.helloKind.orEmpty()
             val steps = if (hello.isEmpty()) EntrySteps.NONE else session.entrySteps(line, entry, hello)
             if (!steps.isEmpty) RuntimeLog.app(5, "шаги до входа: ${steps.say()}")
-            this.reportAttempt(session, config, startedAt, startedElapsed, facts.copy(attempt = around.copy(steps = steps.takeIf { ReportChecks.entryStepsLive } ?: EntrySteps.NONE, entryAnswerMs = answered, firstDataMs = data.millis)))
+            this.reportAttempt(session, config, startedAt, startedElapsed, facts.copy(attempt = around.copy(start = startFacts(start, relief, facts.succeeded), steps = steps.takeIf { ReportChecks.entryStepsLive } ?: EntrySteps.NONE, entryAnswerMs = answered, firstDataMs = data.millis)))
         }
         val result = try {
-            withListedServer(session, config, reportStages) { runPipeline(session, config, dnsServer, reportStages, data) }.also { data.seen() }
+            coroutineScope {
+                val reopening = relief?.let {
+                    launch {
+                        it.run(carries = { (session.proxyDownlink() ?: 0L) > before }) { quiet ->
+                            val closed = session.freshStart(line, entry, quiet)
+                            RuntimeLog.app(4, "запуск молчит ${waitedSince(startedElapsed)} мс: соединения открыты заново, закрыто $closed")
+                        }
+                    }
+                }
+                try {
+                    withListedServer(session, config, reportStages) { runPipeline(session, config, dnsServer, reportStages, data) }.also { data.seen() }
+                } finally {
+                    reopening?.cancel()
+                }
+            }
         } catch (cancelled: CancellationException) {
             // Бюджет запуска кончился на проверке: сервер не дал рабочего трафика за отведённое время.
             // Это отказ, а не отмена; отмена — переключение или остановка. Отказ и линия, которую обогнала запасная (StartRace).
@@ -80,6 +99,8 @@ internal class SessionHealthVerifier(private val container: AppContainer) {
         } catch (error: Throwable) {
             reportAttempt(session, config, startedAt, startedElapsed, failureFacts(session, config, error, startedElapsed))
             throw error
+        } finally {
+            session.freshStart(line, entry, 0)
         }
         reportAttempt(session, config, startedAt, startedElapsed, AttemptFacts(succeeded = true))
         return result
@@ -288,6 +309,11 @@ internal class SessionHealthVerifier(private val container: AppContainer) {
         fun seen() {
             if (millis == null) millis = (android.os.SystemClock.elapsedRealtime() - from).coerceAtLeast(0)
         }
+    }
+
+    private fun startFacts(start: StartFacts?, relief: StartRelief?, succeeded: Boolean): StartFacts {
+        if (start == null || relief == null || !ReportChecks.startFactsLive) return StartFacts.NONE
+        return start.copy(fresh = relief.times, freshMs = relief.firstMillis, freshWon = if (relief.times > 0) succeeded else null)
     }
 
     private fun waitedSince(startedElapsed: Long): Long = android.os.SystemClock.elapsedRealtime() - startedElapsed

@@ -426,6 +426,10 @@ internal class CoreSession(
         runCatching { server?.watchEntry(tag, address) }
     }
 
+    /** Opens the connections of a start anew on which the server has said nothing for [quietMillis] (core patch 0089); 0: the start is over, nothing is closed any more. */
+    fun freshStart(tag: String, address: String, quietMillis: Long): Int =
+        if (closing.get()) 0 else runCatching { server?.freshStart(tag, address, quietMillis) ?: 0 }.getOrDefault(0)
+
     /** How long after [watchEntry] that byte came; null: nothing came. */
     fun entryAnswerMillis(tag: String, address: String): Long? =
         runCatching { server?.entryAnswer(tag, address) }.getOrNull()?.takeIf { it >= 0 }

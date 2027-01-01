@@ -82,6 +82,8 @@ import io.nekohasekai.libbox.CommandClientOptions
 import io.nekohasekai.libbox.Libbox
 import io.nekohasekai.libbox.OverrideOptions
 import io.github.zapretkvn.clientreports.AttemptBlock
+import io.github.zapretkvn.clientreports.ClientReportContract
+import io.github.zapretkvn.clientreports.StartFacts
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
@@ -267,6 +269,11 @@ internal class SessionStarter(
                 attempt = { candidate ->
                     candidateAttemptId += 1
                     controller.beginConnectionCandidate(request.token, candidateAttemptId)
+                    saidOfStart = StartFacts(
+                        pressMs = controller.diagnostics.value.connectionAttempt?.startedAtEpochMillis?.let { (System.currentTimeMillis() - it).coerceIn(0, ClientReportContract.MAX_ELAPSED_MS) },
+                        dnsWay = when (candidate) { DnsMode.Android -> StartFacts.ANDROID; DnsMode.FromJson -> StartFacts.JSON; else -> StartFacts.NODE },
+                        repeat = (candidateAttemptId - 1).coerceIn(0, 9),
+                    )
                     start(request, candidate, budget)
                     true
                 },
@@ -1024,6 +1031,10 @@ internal class SessionStarter(
         return null
     }
 
+    /** What the report says about the way from the press to this attempt ([StartFacts]). */
+    @Volatile
+    private var saidOfStart = StartFacts.NONE
+
     private class VerifiedServer(val health: HealthCheckResult, val switched: Boolean)
 
     /**
@@ -1067,8 +1078,9 @@ internal class SessionStarter(
         session: CoreSession,
         config: ParsedConfig,
         dnsServer: String,
-        trigger: String = if (controller.diagnostics.value.connectionAttempt?.trigger == USER_START) AttemptBlock.USER else AttemptBlock.RESTART,
-    ): HealthCheckResult = healthVerifier.verify(session, config, dnsServer, reportStages = true, trigger = trigger)
+        // A second way of DNS is the app's own new beginning, not the person's (until 0.8.5 it was told as «user»).
+        trigger: String = if (controller.diagnostics.value.connectionAttempt?.trigger == USER_START && (saidOfStart.repeat ?: 0) == 0) AttemptBlock.USER else AttemptBlock.RESTART,
+    ): HealthCheckResult = healthVerifier.verify(session, config, dnsServer, reportStages = true, trigger = trigger, start = saidOfStart)
 
     /**
      * Проверяет выбранный сервер; если мёртв именно он

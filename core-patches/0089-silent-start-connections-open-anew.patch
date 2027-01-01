@@ -1,0 +1,265 @@
+diff --git a/common/entryanswer/entryanswer.go b/common/entryanswer/entryanswer.go
+index ac5fed39bb2fa4809c0cebe27b793b4e857e2eb3..367b1ac41a2c43b414c43c186e810010e270cb04 100644
+--- a/common/entryanswer/entryanswer.go
++++ b/common/entryanswer/entryanswer.go
+@@ -15,6 +15,7 @@ type Record struct {
+ 	first  atomic.Int64
+ 	dials  atomic.Int32
+ 	opened atomic.Pointer[Conn]
++	links  atomic.Pointer[links]
+ }
+ 
+ var start = time.Now()
+@@ -24,6 +25,7 @@ func now() int64 { return int64(time.Since(start)) + 1 } // the monotonic clock,
+ // Watch begins anew: what the server said before does not count.
+ func (r *Record) Watch() {
+ 	r.opened.Store(nil)
++	r.links.Store(&links{open: make(map[*Link]struct{})})
+ 	r.dials.Store(0)
+ 	r.first.Store(0)
+ 	r.began.Store(now())
+diff --git a/common/entryanswer/silent.go b/common/entryanswer/silent.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..d17c5407a3d5b60bc14f788eaa6a6eec9aa208cc
+--- /dev/null
++++ b/common/entryanswer/silent.go
+@@ -0,0 +1,91 @@
++package entryanswer
++
++import (
++	"sync"
++	"sync/atomic"
++	"time"
++)
++
++// Link is one connection to the server that an attempt opened. TEMPORARY (2027-01-01): every third first attempt of a phone hangs until its limit
++// although the same line works a second later over new connections; until the cause is found, the connections of an attempt that have said nothing for
++// some seconds are opened anew (Record.CloseSilent). Nil is kept by nobody.
++type Link struct {
++	record *Record
++	close  func() error
++	heard  atomic.Int64
++}
++
++// links of the running attempt: kept from Watch until the line carries (Settled), so an ordinary connection costs one load.
++type links struct {
++	sync.Mutex
++	open map[*Link]struct{}
++}
++
++// Keep is called for every new connection to the server.
++func (r *Record) Keep(closeConn func() error) *Link {
++	if r == nil {
++		return nil
++	}
++	kept := r.links.Load()
++	if kept == nil {
++		return nil
++	}
++	l := &Link{record: r, close: closeConn}
++	l.heard.Store(now())
++	kept.Lock()
++	kept.open[l] = struct{}{}
++	kept.Unlock()
++	return l
++}
++
++// Heard: bytes of the server on this connection.
++func (l *Link) Heard() {
++	if l != nil && l.record.links.Load() != nil {
++		l.heard.Store(now())
++	}
++}
++
++// Gone: the connection was closed by its owner.
++func (l *Link) Gone() {
++	if l == nil {
++		return
++	}
++	if kept := l.record.links.Load(); kept != nil {
++		kept.Lock()
++		delete(kept.open, l)
++		kept.Unlock()
++	}
++}
++
++// CloseSilent closes the connections of this attempt on which the server has said nothing for quiet, whatever step they had come to, and returns how
++// many. What was opened a moment ago stays. The caller asks only while nothing at all has come through the line: no connection that carries is here.
++func (r *Record) CloseSilent(quiet time.Duration) int {
++	if r == nil {
++		return 0
++	}
++	kept := r.links.Load()
++	if kept == nil {
++		return 0
++	}
++	before := now() - int64(quiet)
++	var silent []*Link
++	kept.Lock()
++	for l := range kept.open {
++		if l.heard.Load() <= before {
++			silent = append(silent, l)
++			delete(kept.open, l)
++		}
++	}
++	kept.Unlock()
++	for _, l := range silent {
++		_ = l.close()
++	}
++	return len(silent)
++}
++
++// Settled: the line carries, or the attempt is over: from now on nobody closes anything here.
++func (r *Record) Settled() {
++	if r != nil {
++		r.links.Store(nil)
++	}
++}
+diff --git a/common/entryanswer/silent_test.go b/common/entryanswer/silent_test.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..abd9c8f9951469d10ed73f8f56643e0fb367d802
+--- /dev/null
++++ b/common/entryanswer/silent_test.go
+@@ -0,0 +1,53 @@
++package entryanswer
++
++import (
++	"sync"
++	"sync/atomic"
++	"testing"
++	"time"
++)
++
++func TestCloseSilentTakesOnlyWhatIsSilent(t *testing.T) {
++	r := new(Record)
++	if r.Keep(func() error { return nil }) != nil {
++		t.Fatal("kept although nobody watches")
++	}
++	r.Watch()
++	var closed [3]atomic.Bool
++	link := func(i int) *Link { return r.Keep(func() error { closed[i].Store(true); return nil }) }
++	stuck, talking, gone := link(0), link(1), link(2)
++	gone.Gone()
++	time.Sleep(30 * time.Millisecond)
++	talking.Heard()
++	if n := r.CloseSilent(20 * time.Millisecond); n != 1 || !closed[0].Load() || closed[1].Load() || closed[2].Load() {
++		t.Fatal(n, closed[0].Load(), closed[1].Load(), closed[2].Load())
++	}
++	stuck.Heard()
++	stuck.Gone()
++	r.Settled()
++	time.Sleep(30 * time.Millisecond)
++	if r.CloseSilent(time.Millisecond) != 0 || closed[1].Load() {
++		t.Fatal("a line that carries was touched")
++	}
++}
++
++func TestCloseSilentTogetherWithNewConnections(t *testing.T) {
++	r := new(Record)
++	r.Watch()
++	var group sync.WaitGroup
++	for i := 0; i < 8; i++ {
++		group.Add(1)
++		go func() {
++			defer group.Done()
++			for n := 0; n < 300; n++ {
++				l := r.Keep(func() error { return nil })
++				l.Heard()
++				r.CloseSilent(0)
++				l.Gone()
++			}
++		}()
++	}
++	group.Add(1)
++	go func() { defer group.Done(); r.Watch(); r.Settled(); r.Watch() }()
++	group.Wait()
++}
+diff --git a/daemon/started_service.go b/daemon/started_service.go
+index 3b6379f31d96dc8f7ed3f5f29a571ba786df29ac..ffde977753309f4671590d217f108b9e76f43a39 100644
+--- a/daemon/started_service.go
++++ b/daemon/started_service.go
+@@ -572,6 +572,30 @@ func (s *StartedService) WatchEntry(tag string, address string) {
+ 	}
+ }
+ 
++// FreshStart opens the connections of a start anew that have said nothing for quiet: those of the line, and the questions for names inside it, which
++// wait on one connection of their own. Only for an attempt through which nothing has come yet (see entryanswer.Link). Returns how many connections to
++// the server were closed; quiet 0: the attempt is over, nothing is closed any more.
++func (s *StartedService) FreshStart(tag string, address string, quiet time.Duration) int {
++	record := s.entryRecord(tag, address)
++	if quiet <= 0 {
++		record.Settled()
++		return 0
++	}
++	closed := record.CloseSilent(quiet)
++	if changed, err := s.FreshConnection(tag, quiet, false); err == nil {
++		closed += changed
++	}
++	s.serviceAccess.RLock()
++	nowService := s.instance
++	s.serviceAccess.RUnlock()
++	if nowService != nil {
++		if names := service.FromContext[adapter.DNSRouter](nowService.ctx); names != nil {
++			names.ResetNetwork()
++		}
++	}
++	return closed
++}
++
+ // SetQuiet: the screen went off (true) or on; the parts of the core that talk by themselves talk less (see tailscale.Endpoint.SetQuiet).
+ func (s *StartedService) SetQuiet(quiet bool) {
+ 	s.serviceAccess.RLock()
+diff --git a/experimental/libbox/command_server.go b/experimental/libbox/command_server.go
+index fc9549b5537e69e5a10a9e189e322c9c80b7f1b6..ac60a9ebb51b33011b7dbb92c90958ae8f7ca066 100644
+--- a/experimental/libbox/command_server.go
++++ b/experimental/libbox/command_server.go
+@@ -352,6 +352,12 @@ func (s *CommandServer) FreshConnection(outboundTag string, quietMillis int64, b
+ 	return int32(changed), err
+ }
+ 
++// FreshStart — соединения запуска, по которым столько миллисекунд не пришло ни байта, открыть заново, вместе с вопросами об именах
++// внутри линии; сколько их было. 0 мс — запуск закончен, больше ничего не закрывать (см. daemon.StartedService.FreshStart).
++func (s *CommandServer) FreshStart(outboundTag string, address string, quietMillis int64) int32 {
++	return int32(s.StartedService.FreshStart(outboundTag, address, time.Duration(quietMillis)*time.Millisecond))
++}
++
+ // PacketReport — числа UDP-пакетов этого outbound с прошлого вызова (JSON, см. packetstats.Report); пусто — UDP он не несёт.
+ // probe — сначала измерить путь до выхода пятью короткими запросами, это до 8 с.
+ func (s *CommandServer) PacketReport(outboundTag string, probe bool) (string, error) {
+diff --git a/protocol/xraycore/outbound.go b/protocol/xraycore/outbound.go
+index 33fcc40b21670547e0dcf0df294f117bd1268bcf..cca4af89d61eb0f5fadc6d2cf74dd4d8c865b38d 100644
+--- a/protocol/xraycore/outbound.go
++++ b/protocol/xraycore/outbound.go
+@@ -298,6 +298,7 @@ type ownedConn struct {
+ 	stop  func() bool
+ 	entry *entryanswer.Record
+ 	steps *entryanswer.Conn
++	link  *entryanswer.Link
+ }
+ 
+ type ownedPacketConn struct {
+@@ -317,6 +318,7 @@ func (c *ownedConn) Read(p []byte) (int, error) {
+ 	if n > 0 {
+ 		c.entry.Heard()
+ 		c.steps.Heard()
++		c.link.Heard()
+ 	}
+ 	return n, err
+ }
+@@ -357,6 +359,7 @@ func (c *ownedPacketConn) Close() error {
+ }
+ 
+ func (c *ownedConn) Close() error {
++	c.link.Gone()
+ 	c.stop()
+ 	return c.Conn.Close()
+ }
+@@ -407,7 +410,7 @@ func (protectedSystemDialer) Dial(ctx context.Context, _ xnet.Address, destinati
+ 	if owner.desync != nil {
+ 		conn = kvndesync.Client(conn, owner.desync, owner.report)
+ 	}
+-	return &ownedConn{Conn: conn, stop: context.AfterFunc(owner.ctx, func() { _ = conn.Close() }), entry: owner.entry, steps: owner.entry.Opened()}, nil
++	return &ownedConn{Conn: conn, stop: context.AfterFunc(owner.ctx, func() { _ = conn.Close() }), entry: owner.entry, steps: owner.entry.Opened(), link: owner.entry.Keep(conn.Close)}, nil
+ }
+ func (protectedSystemDialer) DestIpAddress() net.IP { return nil }
+ 

@@ -190,4 +190,25 @@ class LineFactsTest {
         assertEquals("f1", link.follow("c|", 20_000, failedId = "f2"))    // a failure follows the one before and becomes the latest
         assertEquals("f2", link.follow("a|", 25_000))
     }
+
+    /** Schema 11 (agreed with the intake 2027-01-01): the way from the press to the first data. */
+    @Test
+    fun theWayOfAStartGoesAsSchema11OnlyWhileTheIntakeTakesIt() {
+        ReportChecks.v4Live = true
+        ReportChecks.phaseLive = true
+        ReportChecks.attemptLive = true
+        val start = StartFacts(pressMs = 640, dnsWay = StartFacts.NODE, repeat = 0, fresh = 1, freshMs = 3_502, freshWon = true)
+        val record = failed(LineFacts("2b490e866ec4", "v4", phase = LineFacts.START, attempt = AttemptBlock("user", start = start)))
+        assertFalse("not before the intake takes it", ClientReportContract.isValid(record))
+        ReportChecks.startFactsLive = true
+        assertTrue(ClientReportContract.isValid(record))
+        assertEquals(11, record.schema)
+        assertEquals(start, ClientReportJson.parseQueueLine(ClientReportJson.queueLine(record))!!.line.attempt.start)
+        assertEquals("""{"trigger":"user","press_ms":640,"dns_way":"node","repeat":0,"fresh":1,"fresh_ms":3502,"fresh_won":true}""", record.line.attempt.json().toString())
+        for (bad in listOf(StartFacts(pressMs = -1), StartFacts(dnsWay = "automatic"), StartFacts(repeat = 10), StartFacts(freshMs = 600_001))) {
+            assertFalse(bad.toString(), ClientReportContract.isValid(record.copy(line = record.line.copy(attempt = AttemptBlock(start = bad)))))
+        }
+        ReportChecks.startFactsLive = false
+        ReportChecks.attemptLive = false
+    }
 }
