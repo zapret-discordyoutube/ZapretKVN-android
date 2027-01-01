@@ -1135,7 +1135,7 @@ opened and no report said what followed. `EntrySteps` in `attempt`: sockets star
 hello it is, or «an old connection». One connection, the first that opened; the clock of `entry_answer_ms`. The end of the hello is seen from outside: the
 client speaks again after the first answer. The apps never dial an entry by themselves before «Подключить». Measured the same day: the hello of NaiveProxy
 is the same on Windows and Android (1974 to 2070 bytes, two TCP segments, X25519MLKEM768), a VLESS line sends 1937 to 1940 bytes.
-`ReportChecks.entryStepsLive` stays off until the intake takes schema 9.
+Live at the intake since 2027-01-01 11:22 MSK (`ReportChecks.entryStepsLive`).
 
 ## The way back to the person's own server cuts nothing (0.7.52)
 

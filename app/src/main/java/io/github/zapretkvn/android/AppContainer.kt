@@ -396,6 +396,7 @@ class AppContainer(
         io.github.zapretkvn.clientreports.ReportChecks.v4Live = true
         io.github.zapretkvn.clientreports.ReportChecks.attemptLive = true   // schema 7 intake live 30.12 01:19 MSK (c_s5x6fd41rt)
         io.github.zapretkvn.clientreports.ReportChecks.tunOpenLive = true   // schema 8 intake live 01.01.2027 00:08 MSK (c_m0ioo1n8ee)
+        io.github.zapretkvn.clientreports.ReportChecks.entryStepsLive = true   // schema 9 intake live 01.01.2027 11:22 MSK (c_m0ioo1n8ee)
         io.github.zapretkvn.clientreports.ReportChecks.udpHourLive = true   // intake live 30.12 02:42 MSK (c_9wcs75e79j)
         io.github.zapretkvn.clientreports.ReportChecks.linePausesLive = true   // intake live 31.12 19:16 MSK (c_m0ioo1n8ee)
         io.github.zapretkvn.clientreports.ReportChecks.subscriptionNamesLive = true   // app_error schema 4, the same intake

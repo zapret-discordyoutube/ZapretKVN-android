@@ -101,7 +101,7 @@ object ReportChecks {
     @Volatile
     var tunOpenLive = false
 
-    /** The steps of an attempt ([EntrySteps], schema 9, agreed with the intake 2027-01-01). Off until the intake says that it takes them. */
+    /** The steps of an attempt ([EntrySteps], schema 9, agreed with the intake 2027-01-01). Live at the intake since 2027-01-01 11:22 MSK; a real run turns it on. */
     @Volatile
     var entryStepsLive = false
     const val TUNNEL_C = "tunnel_c"
